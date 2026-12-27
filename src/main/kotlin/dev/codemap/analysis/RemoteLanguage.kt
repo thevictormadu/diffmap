@@ -58,12 +58,12 @@ internal class RemoteVersion(val path: String, val text: String?)
 
 /**
  * [classes] has the nested classes too, outer ones first. It is empty where only the place of something matters. [onlyClass]
- * is for [dev.codemap.model.MapFile.onlyClass]. A class that is spread over several files is one class in each of them.
+ * and [classNames] are for the same in [dev.codemap.model.MapFile]. A class that is spread over several files is one class in each of them.
  */
 @Serializable
 internal class RemoteFile(
     val path: String, val packageName: String = "", val module: String = "", val layer: String? = null, val test: Boolean = false,
-    val classes: List<RemoteClass> = emptyList(), val onlyClass: String? = null,
+    val classes: List<RemoteClass> = emptyList(), val onlyClass: String? = null, val classNames: Map<String, String> = emptyMap(),
 )
 
 /** [header], [facts] and [members] are only filled in by [RemoteLanguage.read]. */

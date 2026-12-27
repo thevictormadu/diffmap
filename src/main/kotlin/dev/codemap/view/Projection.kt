@@ -24,6 +24,9 @@ const val MAX_OPEN_METHODS = 40
  */
 const val MAX_ARROWS = 40
 
+/** How many classes that are not shown a file names. The rest are counted. */
+private const val MAX_NAMES = 20
+
 data class Toggles(val constructors: Boolean = false, val fields: Boolean = false, val accessors: Boolean = false) {
     fun shows(kind: MemberKind) = when (kind) {
         MemberKind.METHOD -> true
@@ -293,9 +296,13 @@ private class Projector(
             "Also has unstaged edits".takeIf { file.alsoUnstaged },
             "No class or member changed".takeIf { file.status == Status.CHANGED && !hasChanges && model.start == null },
         )
-        val tooltip = listOf(file.path, file.packageName, file.module).filter { it.isNotEmpty() }.joinToString("\n")
         val only = onlyClass(file)?.takeIf { it in shownClasses }?.let(classes::getValue)
-        return PictureFile(file.id, file.groupId, only?.kindInWords().orEmpty() + file.name, file.layerLabel, tooltip, file.status, notes, fileCollapsed(file), only = only?.id)
+        // A collapsed file shows none of its classes, and says how many methods it has instead.
+        val left = if (fileCollapsed(file)) emptyList() else file.classNames.filterKeys { it !in shownClasses }.values.toList()
+        val more = left.size.takeIf { it > 0 }?.let { "$it more " + if (it == 1) "class" else "classes" }
+        val names = left.take(MAX_NAMES).joinToString(", ") + if (left.size > MAX_NAMES) " and ${left.size - MAX_NAMES} more" else ""
+        val tooltip = listOfNotNull(file.path, file.packageName, file.module, more?.let { "$it in this file, not shown: $names" }).filter { it.isNotEmpty() }.joinToString("\n")
+        return PictureFile(file.id, file.groupId, only?.kindInWords().orEmpty() + file.name, file.layerLabel, tooltip, file.status, notes, fileCollapsed(file), only = only?.id, more = more)
     }
 
     /** Another class can still be on the map when it is only in another version of the file than the one that was read first. */

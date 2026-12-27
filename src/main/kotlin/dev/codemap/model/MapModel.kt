@@ -35,6 +35,7 @@ data class MapGroup(val id: String, val name: String, val kind: GroupKind)
  * [layer] comes from a Spring annotation, and is null when there is none.
  * [onlyClass] is the class that is all there is in the file and has its name. That is decided from the whole file, not from
  * what is on the map, and is null when the language cannot tell.
+ * [classNames] has every class in the file by its id, nested ones too, so that a file can say which of them are not shown.
  */
 @Serializable
 data class MapFile(
@@ -49,6 +50,7 @@ data class MapFile(
     val module: String = "",
     val layer: String? = null,
     val onlyClass: String? = null,
+    val classNames: Map<String, String> = emptyMap(),
 ) {
     val name: String get() = path.substringAfterLast('/')
 }

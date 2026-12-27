@@ -208,7 +208,7 @@ internal class IdeSource(
             MapFile(
                 path, path = path, status = Status.EXISTING, test = place.test,
                 packageName = language?.packageOf(psiFile).orEmpty(), module = place.module, layer = language?.layerOf(psiFile),
-                onlyClass = language?.let { onlyClassIn(psiFile, path, it) },
+                onlyClass = language?.let { onlyClassIn(psiFile, path, it) }, classNames = language?.let { classNamesIn(psiFile, it) }.orEmpty(),
             )
         }
         val chain = generateSequence(cls) { it.parent }.map { labels.classes[it.id] ?: MapClass(it.id, path, it.parent?.id, it.name, it.kind, abstract = it.kind == ClassKind.CLASS && it.isAbstract) }

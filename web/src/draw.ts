@@ -131,7 +131,7 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
 
 /** Draws the names for a scale, in place of those of the last one. Pointing at one, or clicking it, is the same as its box. */
 export function drawNames(root: SVGSVGElement, names: PlacedName[], scale: number): void {
-  const styles: Record<NameKind, string> = { group: 'group-name', file: 'file-name', class: 'class-name', layer: 'layer' };
+  const styles: Record<NameKind, string> = { group: 'group-name', file: 'file-name', class: 'class-name', layer: 'layer', more: 'layer' };
   const layer = root.querySelector('.names')!;
   // Undoes the scale of the map, so everything in here is in pixels on the screen.
   layer.setAttribute('transform', `scale(${1 / scale})`);

@@ -34,6 +34,7 @@ data class PictureGroup(val id: String, val name: String, val collapsed: Boolean
 
 /**
  * [callersOf] is set on the box that stands for many callers of one method.
+ * [more] says how many classes of the file are not shown, and the [tooltip] names them.
  * [only] is the class that is drawn as one box with this file, because it is all there is in it.
  */
 @Serializable
@@ -48,6 +49,7 @@ data class PictureFile(
     val collapsed: Boolean,
     val callersOf: String? = null,
     val only: String? = null,
+    val more: String? = null,
 )
 
 /** [mark] is `interface` or `abstract class`, and is drawn as a letter in a circle before the [title]. */

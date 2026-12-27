@@ -215,9 +215,10 @@ test('arrows reach class headers, collapsed files, collapsed groups and loop bac
   assert.equal(layout.edges.find((e) => e.edge.id === 'group')!.points.at(-1)!.x, far.x);
 });
 
+/** Each group is laid out on its own, so its columns are counted on their own. */
 const shape = (l: Layout) => {
-  const columns = [...new Set(l.files.map((f) => f.x))].sort((a, b) => a - b);
-  return new Map(l.files.map((f) => [f.file.id, { column: columns.indexOf(f.x), y: f.y }]));
+  const columnsOf = (group: string | null) => [...new Set(l.files.filter((f) => f.file.groupId === group).map((f) => f.x))].sort((a, b) => a - b);
+  return new Map(l.files.map((f) => [f.file.id, { column: columnsOf(f.file.groupId).indexOf(f.x), y: f.y }]));
 };
 
 for (const [name, model] of [['order service', small], ['two groups', grouped], ['100 methods', large]] as const) {

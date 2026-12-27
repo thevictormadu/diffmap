@@ -94,6 +94,10 @@ internal fun onlyClassIn(file: PsiFile, path: String, language: LanguageAnalyzer
     language.classesIn(file).singleOrNull()
         ?.takeIf { it.kind != ClassKind.FILE && it.name == path.substringAfterLast('/').substringBeforeLast('.') && language.hasOnlyClasses(file) }?.id
 
+/** For [dev.codemap.model.MapFile.classNames]. */
+internal fun classNamesIn(file: PsiFile, language: LanguageAnalyzer): Map<String, String> =
+    language.classesIn(file).filter { it.kind != ClassKind.FILE }.associate { it.id to it.nameInFile }
+
 /** The member that [declaration] belongs to, in whatever language it is written. */
 internal fun codeMemberOf(declaration: PsiElement): CodeMember? = languageOf(declaration)?.memberOf(declaration)
 

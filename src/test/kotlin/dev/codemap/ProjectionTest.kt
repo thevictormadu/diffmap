@@ -391,6 +391,21 @@ class ProjectionTest {
         assertNull(one(of = second).only)
     }
 
+    @Test fun `a file says which of its classes are not shown`() {
+        fun file(names: Map<String, String>, options: ViewOptions = ViewOptions()) =
+            draw(options, model = model.copy(files = model.files.map { if (it.path == "b/Pay.java") it.copy(classNames = names) else it })).picture.files.single { it.id == "b/Pay.java" }
+        val all = mapOf("Pay" to "Pay", "Fee" to "Fee", "Pay.Line" to "Pay.Line")
+        assertEquals("2 more classes", file(all).more)
+        assertTrue(file(all).tooltip, file(all).tooltip.endsWith("\n2 more classes in this file, not shown: Fee, Pay.Line"))
+        assertEquals("1 more class", file(all - "Fee").more)
+        assertNull("Every class is shown", file(mapOf("Pay" to "Pay")).more)
+        assertNull("Not known", file(emptyMap()).more)
+        assertNull("Collapsed, it shows no class at all", file(all, ViewOptions(collapsed = setOf("b/Pay.java"))).more)
+        val many = file((1..30).associate { "C$it" to "C$it" } + ("Pay" to "Pay"))
+        assertEquals("30 more classes", many.more)
+        assertTrue(many.tooltip, many.tooltip.endsWith("C20 and 10 more"))
+    }
+
     @Test fun `recursion stays and an arrow remembers its calls`() {
         val drawn = draw(model = model.copy(edges = model.edges + edge("Pay#pay()", "Pay#pay()")))
         assertTrue("Pay#pay() -> Pay#pay()" in drawn.arrows())

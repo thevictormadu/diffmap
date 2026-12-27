@@ -131,7 +131,7 @@ internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
     fun methodNode(member: PictureMember) =
         node(TreeMapView.Entry(member.label, (member.tags.map { it.text } + reviewText(member.reviewed)).joinToString(", "), member.id, member.hover(), hasMenu = member.folded == null, collapsed = member.folded != null), calls(member.id))
 
-    fun about(file: PictureFile) = listOfNotNull(file.status.name.lowercase().takeIf { it != "existing" }, file.label) + file.notes
+    fun about(file: PictureFile) = listOfNotNull(file.status.name.lowercase().takeIf { it != "existing" }, file.label, file.more) + file.notes
 
     /** With [file], the class is drawn as one with it, under the name of the file. */
     fun classNode(cls: PictureClass, file: PictureFile? = null): DefaultMutableTreeNode = node(
@@ -145,7 +145,7 @@ internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
 
     fun fileNode(file: PictureFile) = classes[file.only]?.let { classNode(it, file) } ?: node(
         TreeMapView.Entry(
-            file.name, about(file).joinToString(", "), file.id, collapsed = file.collapsed, callersOf = file.callersOf,
+            file.name, about(file).joinToString(", "), file.id, file.tooltip.takeIf { file.more != null }, collapsed = file.collapsed, callersOf = file.callersOf,
         ),
         calls(file.id) + picture.classes.filter { it.fileId == file.id && it.parentClassId == null }.map { classNode(it) },
     )

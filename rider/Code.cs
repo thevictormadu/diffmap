@@ -61,6 +61,10 @@ public class CodeFile(string path, ICSharpFile tree, IPsiSourceFile? source)
   public string? OnlyClass(Code code) =>
     Classes(code) is [{ Type: { } type } only] && tree.Sections.Count == 0 && type.DeclaredName == System.IO.Path.GetFileNameWithoutExtension(path) ? only.Id : null;
 
+  /// <summary>Every class in the file by its id. Two parts of one class in the same file count once.</summary>
+  public Dictionary<string, string> ClassNames(Code code) =>
+    Classes(code).Where(it => it.Type != null).GroupBy(it => it.Id).ToDictionary(it => it.Key, it => it.First().NameInFile);
+
   public int LineOf(ITreeNode node)
   {
     _lines ??= tree.GetText().Select((c, i) => (c, i)).Where(it => it.c == '\n').Select(it => it.i).ToArray();

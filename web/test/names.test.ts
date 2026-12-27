@@ -128,3 +128,39 @@ test('one box for a file and its class has one name, beside its marks and its me
   }
   assert.ok(labels > 0);
 });
+
+test('the name of a file is whole wherever its methods can be read', async () => {
+  const picture = pictureOf(randomMap(3));
+  const long = `${'VeryLong'.repeat(9)}.java`;
+  picture.files.forEach((f, i) => {
+    f.name = i === 0 ? long : `JdbcOrderRepository${i}.java`;
+    const own = picture.classes.filter((c) => c.fileId === f.id);
+    if (own.length === 1 && i % 2) f.only = own[0]!.id;
+  });
+  const layout = await layoutMap(picture, measure);
+  for (const scale of [READABLE, 0.6, 0.75, 1, 1.5]) {
+    const names = placeNames(layout, scale, measure);
+    for (const f of picture.files.slice(1)) assert.equal(names.find((n) => n.full === f.name)?.text, f.name, `${f.name} at ${scale}`);
+  }
+  const names = placeNames(layout, 1, measure);
+  assert.equal(names.find((n) => n.full === long)?.text, long, 'a very long name is whole at full size');
+  assert.ok(placeNames(layout, READABLE, measure).find((n) => n.full === long)!.text.endsWith('…'), 'and is shortened further out');
+});
+
+test('a file says beside its name that it has more classes', async () => {
+  const picture = pictureOf(fanMap());
+  picture.files.forEach((f) => { f.more = '2 more classes'; f.label = 'service'; });
+  const layout = await layoutMap(picture, measure);
+  for (const scale of SCALES) {
+    const names = placeNames(layout, scale, measure);
+    const more = names.filter((n) => n.kind === 'more');
+    if (scale >= 1) assert.equal(more.length, picture.files.length, `at ${scale}`);
+    if (scale < READABLE) assert.equal(more.length, 0, 'far out it would cover the methods');
+    for (const m of more) {
+      const name = names.find((n) => n.id === m.id && n.kind === 'file')!;
+      assert.equal(m.text, '· 2 more classes');
+      assert.ok(name.text === name.full && m.x > name.x + name.width && m.y === name.y);
+    }
+    names.forEach((a, i) => names.slice(i + 1).forEach((b) => assert.ok(!overlap(a, b), `${a.full} and ${b.full} at ${scale}`)));
+  }
+});

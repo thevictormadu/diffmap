@@ -17,6 +17,8 @@ export interface PictureFile {
   callersOf: string | null;
   /** The class that is drawn as one box with this file, because it is all there is in it. */
   only?: string | null;
+  /** How many classes of the file are not shown, such as `2 more classes`. The tooltip names them. */
+  more?: string | null;
 }
 
 export interface PictureClass {

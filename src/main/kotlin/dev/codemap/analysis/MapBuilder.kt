@@ -177,6 +177,7 @@ class MapBuilder(private val project: Project) {
                 path, path = path, status = statusOf(change), alsoUnstaged = change.alsoUnstaged, test = place.test,
                 packageName = file?.let { itsLanguage?.packageOf(it) }.orEmpty(), module = place.module,
                 layer = file?.let { itsLanguage?.layerOf(it) }, onlyClass = onlyClass,
+                classNames = file?.let { itsLanguage?.let { of -> classNamesIn(it, of) } }.orEmpty(),
             ),
             comparison, blame,
         ) { it.language.reasonsInCode(it) }

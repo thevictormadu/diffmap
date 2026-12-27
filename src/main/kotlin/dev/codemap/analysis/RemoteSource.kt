@@ -149,4 +149,4 @@ internal fun partsOf(ids: List<String>): List<List<String>> {
 internal fun absolute(root: VirtualFile, path: String) = if (Path.of(path).isAbsolute) path else "${root.path}/$path"
 
 internal fun RemoteFile.toMapFile(path: String, status: Status, alsoUnstaged: Boolean = false) =
-    MapFile(path, path = path, status = status, alsoUnstaged = alsoUnstaged, test = test, packageName = packageName, module = module, layer = layer, onlyClass = onlyClass)
+    MapFile(path, path = path, status = status, alsoUnstaged = alsoUnstaged, test = test, packageName = packageName, module = module, layer = layer, onlyClass = onlyClass, classNames = classNames)

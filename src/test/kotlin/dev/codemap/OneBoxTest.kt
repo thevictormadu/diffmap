@@ -2,6 +2,7 @@ package dev.codemap
 
 import com.intellij.openapi.application.ReadAction
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import dev.codemap.analysis.classNamesIn
 import dev.codemap.analysis.languageFor
 import dev.codemap.analysis.onlyClassIn
 
@@ -23,6 +24,15 @@ class OneBoxTest : BasePlatformTestCase() {
         assertTwo("Order.java", "class Line {}")
         assertTwo("Order.java", "class Order { static class Line {} }")
         assertTwo("Order.java", "")
+    }
+
+    fun `test every class of a file is named, but not the file itself`() {
+        fun names(path: String, text: String) = ReadAction.compute<Map<String, String>, Throwable> {
+            val language = languageFor(path)!!
+            classNamesIn(language.parse(project, text, path), language)
+        }
+        assertEquals(mapOf("shop.Order" to "Order", "shop.Order.Line" to "Order.Line", "shop.Fee" to "Fee"), names("shop/Order.java", "package shop;\nclass Order { static class Line {} }\nclass Fee {}"))
+        assertEquals(listOf("Order"), names("Order.kt", "class Order\nfun total() = 1").values.toList())
     }
 
     fun `test kotlin`() {

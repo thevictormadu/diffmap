@@ -61,6 +61,12 @@ export const HEADER = 26;
 export const LINE = 14;
 /** Below this scale a name no longer fits the header of its box, and the methods are too small to read. It may then use their room. */
 export const READABLE = LINE / HEADER;
+/** The widest a file name can make its box, so that a very long one does not stretch the map. */
+const WIDEST = 320;
+/** Room for the name of a file. It keeps its size while the box shrinks, and still has to fit where the methods can be read. */
+const roomFor = (text: number) => Math.max(text, Math.min(WIDEST, text / READABLE));
+export const moreText = (file: PictureFile) => (file.more ? `· ${file.more}` : '');
+export const BESIDE_NAME = 5;
 export const NOTE = 16;
 /** Room for the arrow that opens and closes a box, and for a class's menu button. */
 export const BUTTON = 16;
@@ -375,7 +381,9 @@ function buildBlock(whole: PictureFile, picture: Picture, localEdges: PictureEdg
       ...membersOf(c).map(rowWidth),
       ...classesIn(c.id).map(classWidth));
 
-  const headerWidth = BUTTON + measure(file.name, 'title') + (file.label ? PAD + measure(file.label, 'tag') : 0);
+  const more = file.more ? BESIDE_NAME + measure(moreText(file), 'tag') : 0;
+  const name = measure(file.name, 'title');
+  const headerWidth = BUTTON + Math.max(roomFor(name), name + more + (file.label ? PAD + measure(file.label, 'tag') : 0));
   const contentWidth = Math.max(headerWidth, notesWidth(file.notes), callsRoom(file.id), ...classesIn(null).map(classWidth));
 
   const classes: PlacedClass[] = [];
@@ -418,7 +426,7 @@ function buildBlock(whole: PictureFile, picture: Picture, localEdges: PictureEdg
   let inner = contentWidth + 2 * PAD;
   if (only) {
     const marks = tickRoom(only.reviewed) + markRoom(only) + PAD + BUTTON;
-    inner = Math.max(classWidth(only), 2 * PAD + Math.max(BUTTON + measure(file.name, 'title') + marks, ...[...file.notes, file.label ?? ''].map((n) => measure(n, 'tag'))));
+    inner = Math.max(classWidth(only), 2 * PAD + Math.max(BUTTON + roomFor(name) + marks, ...[...file.notes, file.label ?? ''].map((n) => measure(n, 'tag'))));
     // The layer never makes one box wider than its name and its methods do. It gets a line of its own instead.
     if (file.label && 2 * PAD + headerWidth + marks > inner) file = { ...file, label: null, notes: [file.label, ...file.notes] };
   }

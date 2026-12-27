@@ -60,7 +60,7 @@ public class Answers
 
   private object Place(CodeFile file, List<object>? classes = null) => new
   {
-    path = file.Path, packageName = file.Namespace, module = file.Module, test = file.IsTest, layer = file.LayerIn(_code), onlyClass = file.OnlyClass(_code), classes = classes ?? [],
+    path = file.Path, packageName = file.Namespace, module = file.Module, test = file.IsTest, layer = file.LayerIn(_code), onlyClass = file.OnlyClass(_code), classNames = file.ClassNames(_code), classes = classes ?? [],
   };
 
   private object Class(CodeClass it, bool whole = false) => new
