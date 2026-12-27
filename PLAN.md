@@ -436,11 +436,18 @@ Build in seven phases, and stop at the end of each one for the developer to try 
 
 ### Phase 5: review progress
 
-- [ ] Tick methods as reviewed and show the counter
-- [ ] Clear a tick when that method’s code changes
-- [ ] Keep ticks when the same method moves from uncommitted to staged to committed on the branch
-- [ ] Add **Since my last review**, showing only what changed after the last ticks
-- [ ] Let the developer paste the task, ticket or prompt and compare it with the change, listing `Asked for, not found` and `Found, not asked for` as questions to check. This needs explanations switched on
+- [x] Tick methods as reviewed and show the counter
+- [x] Clear a tick when that method’s code changes
+- [x] Keep ticks when the same method moves from uncommitted to staged to committed on the branch
+- [x] Add **Since my last review**, showing only what changed after the last ticks
+- [x] Let the developer paste the task, ticket or prompt and compare it with the change, listing `Asked for, not found` and `Found, not asked for` as questions to check. This needs explanations switched on
+
+How it works:
+
+- A tick belongs to the hash of the code, not to where the code is. It is kept in the IDE’s own workspace file for the project, as names and hashes, never code.
+- Changed fields, constructors, properties and class declarations are ticked too, and the counter includes those that are hidden.
+- **Since my last review** compares with the code as it was when the first tick of these changes was made. Something edited later stays in it until it is ticked itself.
+- The task comparison sends the changed lines of the whole change, not only what is in view. It shows the preview every time, because the first consent was about explaining methods. The pasted text is not saved.
 
 **Done when:** ticks survive an IDE restart, and a later edit reopens only the methods it touched.
 
