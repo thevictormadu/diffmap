@@ -113,6 +113,8 @@ class TreeMapView(private val events: MapEvents) : MapView {
     }
 }
 
+private fun reviewText(reviewed: Boolean?) = listOfNotNull(when (reviewed) { true -> "reviewed"; false -> "not reviewed"; null -> null })
+
 private fun PictureMember.hover() = listOfNotNull(explanation?.sentence(), tooltip).joinToString("\n")
 
 internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
@@ -127,10 +129,10 @@ internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
     }
 
     fun methodNode(member: PictureMember) =
-        node(TreeMapView.Entry(member.label, member.tags.joinToString(", ") { it.text }, member.id, member.hover(), hasMenu = true), calls(member.id))
+        node(TreeMapView.Entry(member.label, (member.tags.map { it.text } + reviewText(member.reviewed)).joinToString(", "), member.id, member.hover(), hasMenu = true), calls(member.id))
 
     fun classNode(cls: PictureClass): DefaultMutableTreeNode = node(
-        TreeMapView.Entry(cls.title, (cls.notes + cls.flags).joinToString(", "), cls.id, hasMenu = true),
+        TreeMapView.Entry(cls.title, (cls.notes + cls.flags + reviewText(cls.reviewed)).joinToString(", "), cls.id, hasMenu = true),
         calls(cls.id) + picture.members.filter { it.classId == cls.id }.map(::methodNode) +
             picture.classes.filter { it.parentClassId == cls.id }.map(::classNode),
     )

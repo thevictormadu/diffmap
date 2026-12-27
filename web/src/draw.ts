@@ -1,4 +1,4 @@
-import { BUTTON, HEADER, NOTE, ROW, type Layout, type PlacedMember, type Point, type Rect } from './layout';
+import { BUTTON, HEADER, NOTE, ROW, tickRoom, type Layout, type PlacedMember, type Point, type Rect } from './layout';
 import type { Picture, Status } from './picture';
 
 type Attributes = Record<string, string | number>;
@@ -20,6 +20,14 @@ const chevron = (id: string, collapsed: boolean, x: number, y: number) =>
     svg('title', {}, collapsed ? 'Open' : 'Collapse'),
     svg('rect', { x: x - 4, y: y - 9, width: BUTTON + 2, height: 18, class: 'hit' }),
     svg('path', { d: collapsed ? `M${x} ${y - 4} l6 4 l-6 4 z` : `M${x - 1} ${y - 3} l8 0 l-4 6 z` }));
+
+/** The box to tick once a change was reviewed. Nothing is drawn when there is nothing to review. */
+const tick = (id: string, reviewed: boolean | null, x: number, y: number) =>
+  reviewed === null ? [] : [svg('g', { class: `button tick${reviewed ? ' done' : ''}`, 'data-tick': id },
+    svg('title', {}, reviewed ? 'Reviewed. Click to undo' : 'Mark as reviewed'),
+    svg('rect', { x: x - 8, y: y - 12, width: 26, height: 24, class: 'hit' }),
+    svg('rect', { x, y: y - 6.5, width: 13, height: 13, rx: 3, class: 'tick-box' }),
+    ...(reviewed ? [svg('path', { d: `M${x + 3} ${y} l2.6 2.8 l4.6 -5.6` })] : []))];
 
 /** Says that there is an AI explanation to read. Only seen while the pointer is near. */
 const aiMark = (x: number, y: number, attributes: Attributes = {}) =>
@@ -77,7 +85,8 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
   for (const { cls, x, y, width, height } of layout.classes) {
     root.append(svg('g', { class: 'class', 'data-id': cls.id },
       svg('rect', { x, y, width, height, rx: 5, class: 'box' }),
-      svg('text', { x: x + 12, y: y + HEADER / 2 + 4, class: 'title' }, cls.title),
+      ...tick(cls.id, cls.reviewed, x + 12, y + HEADER / 2),
+      svg('text', { x: x + 12 + tickRoom(cls.reviewed), y: y + HEADER / 2 + 4, class: 'title' }, cls.title),
       svg('g', { class: 'button', 'data-menu': cls.id },
         svg('title', {}, 'Choose what this class shows'),
         svg('rect', { x: x + width - BUTTON - 6, y: y + 4, width: BUTTON + 2, height: 18, class: 'hit' }),
@@ -113,11 +122,12 @@ function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember):
       svg('path', { d: `M${cx - 3.5} ${y + height / 2} h7 M${cx} ${y + height / 2 - 3.5} v7` }));
   const box: Rect = { x, y, width, height };
   return svg('g', {
-    class: `member nav ${statusClass(member.status)}`, 'data-id': member.id, role: 'button',
-    'aria-label': [member.label, ...member.tags.map((t) => t.text), ...(member.explanation ? ['has an AI explanation'] : [])].join(', '),
+    class: `member nav ${statusClass(member.status)}${member.reviewed ? ' reviewed' : ''}`, 'data-id': member.id, role: 'button',
+    'aria-label': [member.label, ...member.tags.map((t) => t.text), ...(member.reviewed === null ? [] : [member.reviewed ? 'reviewed' : 'not reviewed']), ...(member.explanation ? ['has an AI explanation'] : [])].join(', '),
   },
     svg('rect', { ...box, rx: 4, class: 'box' }),
-    svg('text', { x: x + 12, y: y + ROW / 2 + 4, class: 'name' }, member.label),
+    ...tick(member.id, member.reviewed, x + 11, y + ROW / 2),
+    svg('text', { x: x + 12 + tickRoom(member.reviewed), y: y + ROW / 2 + 4, class: 'name' }, member.label),
     ...tags.map((tag) => svg('g', { class: `tag ${tag.kind}${tag.action ? ' button' : ''}`, ...(tag.action ? { 'data-action': tag.action } : {}) },
       svg('rect', { x: tag.x, y: tag.y, width: tag.width, height: tag.height, rx: 3 }),
       svg('text', { x: tag.x + 6, y: tag.y + tag.height / 2 + 4 }, tag.text))),

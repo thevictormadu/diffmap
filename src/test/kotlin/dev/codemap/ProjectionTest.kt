@@ -57,6 +57,29 @@ class ProjectionTest {
         otherChangedFiles = 2,
     )
 
+    @Test
+    fun `since my last review shows those changes with one step around them, and counts the rest`() {
+        val all = project(model, ViewOptions(tests = true, unchangedCallers = true))
+        val since = project(model, ViewOptions(tests = true, unchangedCallers = true, since = setOf("Pay#pay()")))
+        assertEquals(listOf("Api#run()", "Pay#pay()"), since.picture.members.map { it.id })
+        assertEquals(listOf("Api#run() -> Pay#pay()"), since.picture.edges.map { it.id })
+        assertEquals(listOf("a/Api.java", "b/Pay.java"), since.picture.files.map { it.name }.map { name -> model.files.single { it.name == name }.path })
+        assertTrue(all.picture.members.size > 2)
+        // Order(), total and id were changed. list(), property:total, close() and runs() were not.
+        assertTrue(since.summary, "3 changes from before your last review off · 4 unchanged members off" in since.summary)
+        val flowToo = project(model.copy(flows = listOf(flow)), ViewOptions(since = setOf("Pay#pay()"), flow = "w"))
+        assertTrue("A chosen flow stays complete", flowToo.picture.members.map { it.id }.containsAll(flow.steps))
+    }
+
+    @Test
+    fun `a tick only shows on what can be reviewed`() {
+        val picture = project(model, ViewOptions(), reviewed = { id -> (id == "Pay#pay()").takeIf { id != "Order#close()" && id != "Order" } }).picture
+        assertEquals(true, picture.members.single { it.id == "Pay#pay()" }.reviewed)
+        assertEquals(false, picture.members.single { it.id == "Api#run()" }.reviewed)
+        assertEquals(null, picture.members.single { it.id == "Order#close()" }.reviewed)
+        assertEquals(null, picture.classes.single { it.id == "Order" }.reviewed)
+    }
+
     private val flow = MapFlow("w", "GET /run", listOf("Api#run()", "Pay#pay()", "Order#close()"), mapOf("Order#close()" to "loop"))
 
     @Test fun `a chosen flow numbers its steps and says what is not part of it`() {

@@ -1,5 +1,7 @@
 package dev.codemap
 
+import com.intellij.configurationStore.deserialize
+import com.intellij.configurationStore.serialize
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.command.WriteCommandAction
@@ -44,7 +46,10 @@ import dev.codemap.explain.Tool
 import dev.codemap.view.PictureExplanation
 import dev.codemap.ui.CodeMapListener
 import dev.codemap.ui.CodeMapService
+import dev.codemap.review.reviewablesOf
 import dev.codemap.ui.ExplainSettings
+import dev.codemap.ui.ReviewState
+import dev.codemap.ui.Start
 import dev.codemap.view.Projection
 import git4idea.repo.GitRepositoryManager
 import kotlinx.coroutines.CompletableDeferred
@@ -222,6 +227,85 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertTrue("Cancelling a refresh keeps the warning", service.stale)
     }
 
+    fun `test ticks follow the code from uncommitted to staged to committed, and an edit clears only its own`() {
+        val service = CodeMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        fun git(vararg arguments: String) = assertEquals(
+            0, ProcessBuilder(listOf("git", "-c", "user.name=Test", "-c", "user.email=test@example.com") + arguments).directory(File(root.path)).start().waitFor(),
+        )
+        service.attach(window)
+        settle("No map") { window.methods.size == 16 && service.model!!.flowsSearched }
+        val total = service.progress.total
+        assertEquals(0, service.progress.done)
+        // The nine changed members in uncommitted.json. No class declaration changed.
+        assertEquals(9, total)
+        assertFalse(service.hasChangedSince)
+
+        // Everything is ticked while it is uncommitted.
+        val all = reviewablesOf(service.model!!).map { it.id }
+        all.forEach(service::toggleReviewed)
+        assertEquals(total, service.progress.done)
+        assertEquals(0, service.progress.lookHardLeft)
+        assertEmpty(window.reviewed.filterValues { it == false }.keys)
+        assertNull("An unchanged method is not reviewed", window.reviewed["shop.payment.CardPayment#pay(long)"])
+
+        // A restart: what is saved is read into a new state.
+        val state = ReviewState.of(project)
+        val saved = serialize(state.state)!!
+        state.loadState(ReviewState.Values())
+        service.refresh()
+        settle("Not forgotten") { service.progress.done == 0 && service.model!!.flowsSearched }
+        state.loadState(saved.deserialize(ReviewState.Values::class.java))
+
+        git("add", "-A")
+        service.mapChanges(Scope.Staged)
+        settle("No staged map") { service.start == Start.Changes(Scope.Staged) && service.progress.total > 0 && service.model!!.flowsSearched }
+        assertEquals("Staging keeps every tick", total to total, service.progress.run { done to this.total })
+
+        git("commit", "-qm", "Reviewed")
+        service.mapChanges(Scope.Branch())
+        settle("No branch map") { service.start == Start.Changes(Scope.Branch()) && service.progress.total > 0 && service.model!!.flowsSearched }
+        val branch = service.model!!
+        // What was committed before the review is on this map too, and was never ticked.
+        val unticked = reviewablesOf(branch).map { it.id }.filter { service.reviewed(it) == false }
+        assertTrue(unticked.toString(), unticked.none { it in all && branch.members.any { m -> m.id == it && m.status != Status.DELETED } })
+        unticked.forEach(service::toggleReviewed)
+        assertEquals(service.progress.total, service.progress.done)
+
+        // A later edit to one method.
+        val cancel = "shop.order.service.OrderService#cancel(long)"
+        val file = file("src/main/java/shop/order/service/OrderService.java")
+        val document = FileDocumentManager.getInstance().getDocument(file)!!
+        val at = document.text.indexOf('{', document.text.indexOf("cancel(long")) + 1
+        WriteCommandAction.runWriteCommandAction(project) { document.insertString(at, " int extra = 1; ") }
+        service.refresh()
+        settle("The edit is not on the map: ${service.progress}") { service.model!!.flowsSearched && service.progress.run { done < this.total } }
+        assertEquals(listOf(cancel), reviewablesOf(service.model!!).map { it.id }.filter { service.reviewed(it) == false })
+        assertEquals(setOf(cancel), window.reviewed.filterValues { it == false }.keys)
+
+        val methods = window.methods
+        assertTrue(service.hasChangedSince)
+        service.showSinceLastReview(true)
+        assertTrue(cancel in window.methods)
+        assertTrue("Only that and what is around it", window.methods.size < methods.size)
+        assertTrue(service.projection!!.summary, "before your last review off" in service.projection!!.summary)
+        service.nextToReview()
+        assertEquals(cancel, window.selected)
+        service.toggleReviewed(cancel)
+        assertTrue("It does not vanish while it is being ticked", cancel in window.methods)
+        service.refresh()
+        settle("Not everything is shown again") { service.options.since == null && window.methods.size == methods.size }
+
+        // A map from the caret has nothing to tick.
+        service.startFrom(cancel)
+        settle("No map from the method") { window.start == cancel }
+        assertEquals(0, service.progress.total)
+        assertNull(window.reviewed[cancel])
+    }
+
     fun `test explanations need consent, and another tool changes nothing else`() {
         val service = CodeMapService.of(project)
         val window = Window()
@@ -359,12 +443,14 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         var explainedArrows = emptySet<String>()
         var flowText: String? = null
         val outOfDate get() = explained.filterValues { "Out of date" in it.title }.keys
+        var reviewed = emptyMap<String, Boolean?>()
         var members = emptySet<String>()
         var methods = emptySet<String>()
         var start: String? = null
         var selected: String? = null
         override fun mapChanged(projection: Projection, fresh: Boolean) {
             members = projection.picture.members.map { it.id }.toSet()
+            reviewed = projection.picture.members.associate { it.id to it.reviewed }
             explained = projection.picture.members.mapNotNull { m -> m.explanation?.let { m.id to it } }.toMap()
             arrows = projection.picture.edges.map { it.id }.toSet()
             explainedArrows = projection.picture.edges.filter { it.explanation != null }.map { it.id }.toSet()

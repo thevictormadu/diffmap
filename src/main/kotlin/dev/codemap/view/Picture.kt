@@ -46,7 +46,7 @@ data class PictureFile(
 )
 
 @Serializable
-data class PictureClass(val id: String, val fileId: String, val parentClassId: String?, val title: String, val notes: List<String>, val flags: List<String> = emptyList())
+data class PictureClass(val id: String, val fileId: String, val parentClassId: String?, val title: String, val notes: List<String>, val flags: List<String> = emptyList(), val reviewed: Boolean? = null)
 
 @Serializable
 data class PictureMember(
@@ -61,6 +61,8 @@ data class PictureMember(
     /** What goes in and what comes out, shown when zoomed in. */
     val inOut: String? = null,
     val explanation: PictureExplanation? = null,
+    /** Null when there is nothing to review. */
+    val reviewed: Boolean? = null,
 )
 
 /** Written by the AI tool [provider], and always labelled so by [title]. */

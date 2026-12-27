@@ -85,6 +85,7 @@ class BrowserMapView(private val events: MapEvents) : MapView {
             is FromPage.Menu -> events.openMenu(message.id, at(message.x, message.y))
             is FromPage.Callers -> events.listCallers(message.id, at(message.x, message.y))
             is FromPage.Arrow -> events.openArrow(message.id, at(message.x, message.y))
+            is FromPage.Tick -> events.toggleReviewed(message.id)
             is FromPage.Rendered ->
                 LOG.info("Map drawn: ${message.methods} methods, ${message.arrows} arrows, ${message.millis} ms, scale ${message.scale}")
             is FromPage.Failed -> LOG.warn("Map could not be drawn: ${message.message}")

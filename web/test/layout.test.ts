@@ -285,3 +285,18 @@ test('the pop-up explains methods, lines, classes and the flow, and always says 
 test('the mark on a line sits on its longest stretch', () => {
   assert.deepEqual(middleOf([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 60 }, { x: 30, y: 60 }]), { x: 10, y: 30 });
 });
+
+test('a tick box makes room for itself, and only where there is something to review', async () => {
+  const picture = pictureOf(small as MapModel);
+  const plain = await layoutMap(picture, measure);
+  picture.members.forEach((m) => { m.reviewed = m.status === 'existing' ? null : true; m.label = 'aVeryLongMethodNameThatSetsTheWidth()'; });
+  const ticked = await layoutMap(picture, measure);
+  assert.ok(picture.members.some((m) => m.reviewed));
+  for (const placed of ticked.members) {
+    const start = placed.x + 12 + (placed.member.reviewed === null ? 0 : 20) + measure(placed.member.label);
+    const first = placed.tags.find((t) => t.kind !== 'flag');
+    if (first) assert.ok(first.x >= start, 'the name does not run into its tags');
+    assert.ok(start <= placed.x + placed.width, 'the name fits');
+  }
+  assert.equal(plain.members.length, ticked.members.length);
+});

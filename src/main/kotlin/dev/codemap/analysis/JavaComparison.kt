@@ -17,7 +17,7 @@ private const val MIN_RENAME_TOKENS = 12
 
 internal data class ComparedClass(
     val id: String, val parentId: String?, val name: String, val kind: ClassKind, val status: Status,
-    val reasons: List<String> = emptyList(),
+    val reasons: List<String> = emptyList(), val hash: String = "",
 )
 
 /** [reasons] say why to look hard at the change itself. */
@@ -51,6 +51,7 @@ internal fun compareJava(old: PsiJavaFile?, new: PsiJavaFile?): Comparison {
         classes += ComparedClass(
             cls.qualifiedName!!, cls.containingClass?.qualifiedName, cls.name!!, cls.mapKind(), status,
             if (before != null && after != null) reasonsInChange(before, after) else emptyList(),
+            hashOf(cls.headerTokens()),
         )
         members += compareMembers(before?.let(::membersOf).orEmpty(), after?.let(::membersOf).orEmpty())
     }

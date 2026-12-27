@@ -49,6 +49,7 @@ data class MapFile(
     val name: String get() = path.substringAfterLast('/')
 }
 
+/** [contentHash] covers only the declaration: what is written before the opening brace. */
 @Serializable
 data class MapClass(
     val id: String,
@@ -58,6 +59,7 @@ data class MapClass(
     val kind: ClassKind,
     val status: Status = Status.EXISTING,
     val attention: Attention? = null,
+    val contentHash: String = "",
 )
 
 /**

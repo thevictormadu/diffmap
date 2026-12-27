@@ -25,7 +25,10 @@ data class Toggles(val constructors: Boolean = false, val fields: Boolean = fals
     }
 }
 
-/** What the developer chose to see. [collapsed] holds file and group ids, and [flow] the id of the flow to follow. */
+/**
+ * What the developer chose to see. [collapsed] holds file and group ids, and [flow] the id of the flow to follow.
+ * With [since], only those changes are shown, with what they call and what calls them.
+ */
 data class ViewOptions(
     val toggles: Toggles = Toggles(),
     val classToggles: Map<String, Toggles> = emptyMap(),
@@ -33,6 +36,7 @@ data class ViewOptions(
     val unchangedCallers: Boolean = true,
     val collapsed: Set<String> = emptySet(),
     val flow: String? = null,
+    val since: Set<String>? = null,
 ) {
     fun togglesOf(classId: String) = classToggles[classId] ?: toggles
 }
@@ -63,16 +67,28 @@ fun initiallyCollapsed(model: MapModel): Set<String> {
     }
 }
 
-/** Works out what to draw. The model must already have its groups. [explained] never decides what is drawn, only what is said about it. */
-fun project(model: MapModel, options: ViewOptions, explained: (Explainable) -> Found? = { null }): Projection = Projector(model, options, explained).run()
+/** The members to show when only [since] is asked for: those, and one step around them. */
+internal fun around(model: MapModel, since: Set<String>): Set<String> =
+    since + model.edges.filter { it.from in since || it.to in since }.flatMap { listOf(it.from, it.to) }
 
-private class Projector(private val model: MapModel, private val options: ViewOptions, private val explained: (Explainable) -> Found?) {
+/**
+ * Works out what to draw. The model must already have its groups. [explained] and [reviewed] never decide what is drawn,
+ * only what is said about it. [reviewed] is null for what needs no review.
+ */
+fun project(model: MapModel, options: ViewOptions, reviewed: (String) -> Boolean? = { null }, explained: (Explainable) -> Found? = { null }): Projection =
+    Projector(model, options, reviewed, explained).run()
+
+private class Projector(
+    private val model: MapModel, private val options: ViewOptions, private val reviewed: (String) -> Boolean?, private val explained: (Explainable) -> Found?,
+) {
     private val fileOf = model.fileOfAnchor()
     private val members = model.members.associateBy { it.id }
     private val classes = model.classes.associateBy { it.id }
     private val unresolved = model.unresolved.groupingBy { it.from }.eachCount()
     private val flow = model.flows.firstOrNull { it.id == options.flow }
     private val stepOf = flow?.steps.orEmpty().withIndex().associate { (i, id) -> id to i + 1 }
+    /** Left out because only the changes since the last review are wanted. */
+    private val before = options.since?.let { since -> members.keys - around(model, since) - stepOf.keys }.orEmpty()
     private val idleCallers = if (options.unchangedCallers) emptySet() else unchangedCallers()
 
     private fun groupCollapsed(file: MapFile) = file.groupId != null && file.groupId in options.collapsed
@@ -96,17 +112,18 @@ private class Projector(private val model: MapModel, private val options: ViewOp
         for (cls in model.classes) {
             val file = fileOf.getValue(cls.id)
             if (fileOff(file) || groupCollapsed(file) || fileCollapsed(file)) continue
-            val wanted = cls.status != Status.EXISTING || cls.id in touched || hiddenChanges(cls).isNotEmpty() || open.any { it.classId == cls.id }
+            val changed = if (options.since == null) cls.status != Status.EXISTING else cls.id in options.since
+            val wanted = changed || cls.id in touched || hiddenChanges(cls).isNotEmpty() || open.any { it.classId == cls.id }
             if (wanted) shownClasses += generateSequence(cls) { classes[it.parentClassId] }.map { it.id }
         }
 
         val shownFiles = model.files.filter { file ->
             !fileOff(file) && !groupCollapsed(file) &&
-                (file.status != Status.EXISTING || (fileCollapsed(file) && methodsIn(file).isNotEmpty()) || shownClasses.any { fileOf.getValue(it).id == file.id })
+                (file.status != Status.EXISTING && options.since == null || (fileCollapsed(file) && methodsIn(file).isNotEmpty()) || shownClasses.any { fileOf.getValue(it).id == file.id })
         }
         val busy = open.filter { hasCallersBox(it) }
 
-        val inUse = model.files.filter { !fileOff(it) && (it in shownFiles || groupCollapsed(it)) }.map { it.groupId }.toSet()
+        val inUse = model.files.filter { !fileOff(it) && (it in shownFiles || groupCollapsed(it) && (options.since == null || methodsIn(it).isNotEmpty())) }.map { it.groupId }.toSet()
         val drawGroups = inUse.size > 1 || inUse.any { it in options.collapsed }
         val groups = if (drawGroups) model.groups.filter { it.id in inUse } else emptyList()
 
@@ -119,7 +136,7 @@ private class Projector(private val model: MapModel, private val options: ViewOp
             },
             files = shownFiles.map(::pictureFile) + busy.map(::callersBox),
             classes = model.classes.filter { it.id in shownClasses }.map { cls ->
-                PictureClass(cls.id, cls.fileId, cls.parentClassId, if (cls.kind == ClassKind.CLASS) cls.name else "${cls.kind.name.lowercase()} ${cls.name}", hiddenChanges(cls), cls.attention?.reasons.orEmpty())
+                PictureClass(cls.id, cls.fileId, cls.parentClassId, if (cls.kind == ClassKind.CLASS) cls.name else "${cls.kind.name.lowercase()} ${cls.name}", hiddenChanges(cls), cls.attention?.reasons.orEmpty(), reviewed(cls.id))
             },
             members = open.map(::pictureMember),
             edges = edges + busy.map { PictureEdge("callers ${it.id}", callersId(it), it.id, Certainty.EXACT, 1, callersText(it)) },
@@ -151,7 +168,7 @@ private class Projector(private val model: MapModel, private val options: ViewOp
         val file = fileOf.getValue(id)
         val member = members[id]
         return when {
-            fileOff(file) || id in idleCallers -> null
+            fileOff(file) || id in idleCallers || id in before -> null
             member != null && !isOn(member) && member.kind != MemberKind.CONSTRUCTOR -> null
             groupCollapsed(file) -> file.groupId
             fileCollapsed(file) -> file.id
@@ -170,10 +187,10 @@ private class Projector(private val model: MapModel, private val options: ViewOp
     }
 
     private fun methodsIn(file: MapFile) =
-        model.members.filter { it.kind == MemberKind.METHOD && fileOf.getValue(it.id).id == file.id && it.id !in idleCallers }
+        model.members.filter { it.kind == MemberKind.METHOD && fileOf.getValue(it.id).id == file.id && it.id !in idleCallers && it.id !in before }
 
     private fun hiddenChanges(cls: MapClass): List<String> =
-        model.members.filter { it.classId == cls.id && !isOn(it) && it.status != Status.EXISTING }
+        model.members.filter { it.classId == cls.id && !isOn(it) && it.status != Status.EXISTING && it.id !in before }
             .groupBy { it.kind }.toSortedMap(compareBy { it.name })
             .map { (kind, hidden) -> count(hidden.size, "changed ${kind.name.lowercase()}") + " hidden" }
 
@@ -218,6 +235,7 @@ private class Projector(private val model: MapModel, private val options: ViewOp
             moreCallees = !gone && !member.calleesShown && expandable,
             inOut = if (expandable) member.inOut() else null,
             explanation = explained(member.explainable())?.toPicture(),
+            reviewed = reviewed(member.id),
         )
     }
 
@@ -252,13 +270,16 @@ private class Projector(private val model: MapModel, private val options: ViewOp
     private fun nameOf(id: String) = members[id]?.let { "${classes.getValue(it.classId).name}.${it.label()}" } ?: classes.getValue(id).name
 
     private fun summary(): String {
-        val visible = model.members.filter { !fileOff(fileOf.getValue(it.id)) }
+        val visible = model.members.filter { !fileOff(fileOf.getValue(it.id)) && it.id !in before }
+        val left = model.members.filter { it.id in before && !fileOff(fileOf.getValue(it.id)) }.partition { it.status != Status.EXISTING }
         val boxed = visible.filter { groupCollapsed(fileOf.getValue(it.id)) || fileCollapsed(fileOf.getValue(it.id)) }
         val off = (visible - boxed.toSet()).filter { !isOn(it) }.groupingBy { it.kind }.eachCount().toSortedMap(compareBy { it.name })
         return listOfNotNull(
             count(model.members.count { it.kind == MemberKind.METHOD && anchorOf(it.id) == it.id }, "method") + " shown",
             boxed.count { it.kind == MemberKind.METHOD && it.id !in idleCallers }.takeIf { it > 0 }?.let { count(it, "method") + " in collapsed boxes" },
             off.takeIf { it.isNotEmpty() }?.let { kinds -> kinds.map { (kind, n) -> count(n, kind.name.lowercase()) }.joinToString(", ") + " off" },
+            left.first.size.takeIf { it > 0 }?.let { count(it, "change") + " from before your last review off" },
+            left.second.size.takeIf { it > 0 }?.let { count(it, "unchanged member") + " off" },
             idleCallers.size.takeIf { it > 0 }?.let { count(it, "unchanged caller") + " off" },
             model.files.count { fileOff(it) }.takeIf { it > 0 }?.let { count(it, "test file") + " off" },
             model.unresolved.size.takeIf { it > 0 }?.let { count(it, "unresolved call") },

@@ -28,6 +28,7 @@ interface MapEvents {
     fun listCallers(id: String, at: RelativePoint)
     fun openArrow(id: String, at: RelativePoint)
     fun openMenu(id: String, at: RelativePoint)
+    fun toggleReviewed(id: String)
 }
 
 fun createMapView(parent: Disposable, events: MapEvents, browserAvailable: Boolean = JBCefApp.isSupported()): MapView {

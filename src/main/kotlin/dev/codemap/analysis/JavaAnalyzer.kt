@@ -133,7 +133,7 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
                     ),
                     comparison.classes.map { cls ->
                         val reasons = if (blame && !place.test) cls.reasons else emptyList()
-                        MapClass(cls.id, path, cls.parentId, cls.name, cls.kind, cls.status, attentionOf(reasons))
+                        MapClass(cls.id, path, cls.parentId, cls.name, cls.kind, cls.status, attentionOf(reasons), cls.hash)
                     },
                     comparison.members.map { it.toMapMember(blame, place.test) },
                 )

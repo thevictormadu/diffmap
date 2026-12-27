@@ -84,6 +84,7 @@ class MapViewTest : BasePlatformTestCase() {
 
     fun `test messages use the shape the page expects`() {
         assertEquals(FromPage.Open("m1", false), FromPage.parse("""{"type":"open","id":"m1","focus":false}"""))
+        assertEquals(FromPage.Tick("m1"), FromPage.parse("""{"type":"tick","id":"m1"}"""))
         assertEquals(FromPage.Ready, FromPage.parse("""{"type":"ready"}"""))
         assertEquals("""{"type":"select","id":"m1"}""", ToPage.Select("m1").toJson())
         val theme = ToPage.ThemeChanged(MapTheme.current()).toJson()
@@ -114,5 +115,6 @@ class MapViewTest : BasePlatformTestCase() {
         override fun listCallers(id: String, at: RelativePoint) = Unit
         override fun openArrow(id: String, at: RelativePoint) = Unit
         override fun openMenu(id: String, at: RelativePoint) = Unit
+        override fun toggleReviewed(id: String) = Unit
     }
 }

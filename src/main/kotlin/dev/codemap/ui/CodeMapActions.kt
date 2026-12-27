@@ -78,7 +78,7 @@ private class Check(text: String, private val get: () -> Boolean, private val se
 }
 
 /** One choice out of several, so the menu closes. [details] are shown fainter, after the name. */
-internal class Pick(text: String, private val get: () -> Boolean, details: String? = null, private val set: () -> Unit) : ToggleAction() {
+internal class Pick(text: String, private val get: () -> Boolean, details: String? = null, private val enabled: () -> Boolean = { true }, private val set: () -> Unit) : ToggleAction() {
     init {
         templatePresentation.setText(text, false) // An underscore in a name is not a shortcut key.
         templatePresentation.keepPopupOnPerform = KeepPopupOnPerform.Never
@@ -88,6 +88,10 @@ internal class Pick(text: String, private val get: () -> Boolean, details: Strin
     override fun getActionUpdateThread() = ActionUpdateThread.EDT
     override fun isSelected(event: AnActionEvent) = get()
     override fun setSelected(event: AnActionEvent, state: Boolean) = set()
+    override fun update(event: AnActionEvent) {
+        super.update(event)
+        event.presentation.isEnabled = enabled()
+    }
 }
 
 private class Dropdown(
@@ -189,6 +193,15 @@ internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): Actio
 
         override fun actionPerformed(event: AnActionEvent) = if (service.explainingNow) service.stopExplaining() else service.explainView()
     }
+    // The line below the map counts too, because in a narrow panel this is behind the arrow.
+    val review = Dropdown({ service.progress.short }, { service.progress.total > 0 }, "What is left to review") {
+        listOf(
+            Do("Next to Review", enabled = { service.progress.run { done < total } }) { service.nextToReview() },
+            Pick("Since My Last Review", { service.options.since != null }, "only what is new or different", { service.options.since != null || service.hasChangedSince }) {
+                service.showSinceLastReview(service.options.since == null)
+            },
+        )
+    }
     val refresh = object : DumbAwareAction() {
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
         override fun update(event: AnActionEvent) {
@@ -208,7 +221,7 @@ internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): Actio
         override fun actionPerformed(event: AnActionEvent) = service.toggleExpanded()
     }
     return DefaultActionGroup(
-        from, base, flow, explain, Do("Back", AllIcons.Actions.Back, { service.canGoBack }) { service.back() }, refresh,
+        from, base, flow, explain, review, Do("Back", AllIcons.Actions.Back, { service.canGoBack }) { service.back() }, refresh,
     ).apply {
         addSeparator()
         addAll(show, group)
@@ -228,6 +241,7 @@ internal fun showMapMenu(service: CodeMapService, id: String, at: RelativePoint)
     val gone = member?.status == Status.DELETED
     if (!gone) group.add(Do("Open Code") { service.open(id, focus = true) })
     group.add(Do("Show Before and After", enabled = { service.hasDifference(id) }) { service.showDifference(id) })
+    service.reviewed(id)?.let { done -> group.add(Do(if (done) "Mark as Not Reviewed" else "Mark as Reviewed") { service.toggleReviewed(id) }) }
     if (member != null && !gone) {
         val callable = member.kind == MemberKind.METHOD || member.kind == MemberKind.CONSTRUCTOR
         group.addSeparator()

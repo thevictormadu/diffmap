@@ -21,6 +21,7 @@ type ToPlugin =
   | { type: 'toggle'; id: string }
   | { type: 'more'; id: string; direction: string }
   | { type: 'action'; id: string; action: string; x: number; y: number }
+  | { type: 'tick'; id: string }
   | { type: 'menu'; id: string; x: number; y: number }
   | { type: 'callers'; id: string; x: number; y: number }
   | { type: 'arrow'; id: string; x: number; y: number }
@@ -227,10 +228,11 @@ function activate(box: SVGGElement, focus: boolean, x: number, y: number): void 
 map.addEventListener('click', (event) => {
   const target = event.target as Element;
   const at = { x: event.clientX, y: event.clientY };
-  const part = target.closest<SVGGElement>('[data-toggle], [data-menu], [data-more], [data-action], [data-edge]');
+  const part = target.closest<SVGGElement>('[data-toggle], [data-tick], [data-menu], [data-more], [data-action], [data-edge]');
   const box = target.closest<SVGGElement>('[data-id]');
   const data = part?.dataset;
   if (data?.['toggle']) send({ type: 'toggle', id: data['toggle'] });
+  else if (data?.['tick']) send({ type: 'tick', id: data['tick'] });
   else if (data?.['menu']) send({ type: 'menu', id: data['menu'], ...at });
   else if (data?.['edge']) send({ type: 'arrow', id: data['edge'], ...at });
   else if (data?.['more']) {

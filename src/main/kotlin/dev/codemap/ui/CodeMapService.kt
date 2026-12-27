@@ -66,11 +66,15 @@ import dev.codemap.model.MapMember
 import dev.codemap.model.MapModel
 import dev.codemap.model.MemberKind
 import dev.codemap.model.Status
+import dev.codemap.review.ReviewProgress
+import dev.codemap.review.Reviewable
+import dev.codemap.review.reviewablesOf
 import dev.codemap.view.Explainable
 import dev.codemap.view.GroupBy
 import dev.codemap.view.Grouping
 import dev.codemap.view.Projection
 import dev.codemap.view.Toggles
+import dev.codemap.view.around
 import dev.codemap.view.canBeExplained
 import dev.codemap.view.connectionId
 import dev.codemap.view.explainable
@@ -146,6 +150,12 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     private val settings = ExplainSettings.get()
     private val explanations = ExplanationStore(PathManager.getSystemDir().resolve("code-map/explanations/${project.locationHash}.json"))
     private var explaining: Job? = null
+    private val review = ReviewState.of(project)
+    private var toReview = emptyMap<String, Reviewable>()
+
+    /** Counts everything there is to review on this map, hidden or not. */
+    internal var progress = ReviewProgress(0, 0, 0)
+        private set
 
     var explainNote: ExplainNote? = null
         private set
@@ -283,7 +293,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         LOG.info("Map requested: ${if (start is Start.Changes) start.scope else "from caret"}")
         requested = start
         val groupBy = groupBy
-        val before = keep?.options ?: options.copy(collapsed = emptySet(), classToggles = emptyMap(), flow = null)
+        val before = keep?.options ?: options.copy(collapsed = emptySet(), classToggles = emptyMap(), flow = null, since = null)
         if (open == null) say("Reading the code…")
         wasStale = stale
         stale = false
@@ -311,6 +321,8 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
                 if (history.size > 20) history.removeFirst()
                 open = next
                 wasStale = false
+                // What counts as changed since the last review is worked out again. With nothing left, the whole map is shown.
+                if (next.options.since != null) next.options = next.options.copy(since = changedSince(next.model))
                 redraw(fresh = true)
                 next.model.start?.let { listener?.select(it) }
                 // Steps the developer adds from here on wait for the flows instead of cancelling them.
@@ -381,7 +393,9 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         grouped = model
         lastOptions = open.options
         message = null
-        projection = project(model, open.options, ::explanationOf).also {
+        toReview = reviewablesOf(model).associateBy { it.id }
+        progress = review.log.progress(toReview.values)
+        projection = project(model, open.options, ::reviewed, ::explanationOf).also {
             unexplained = findUnexplained(model, it)
             listener?.mapChanged(it, fresh)
         }
@@ -389,7 +403,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     }
 
     /** Adds a step to the map in the background, then draws it with every file kept in place. */
-    private fun grow(select: String? = null, step: suspend (CodeMap) -> Unit) {
+    private fun grow(id: String, select: String? = null, step: suspend (CodeMap) -> Unit) {
         val target = open ?: return
         keepOpenMap()
         launchWork(growing = true) {
@@ -397,6 +411,8 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
             val model = target.map.model
             withContext(Dispatchers.EDT) {
                 target.model = model
+                // What was asked for is shown, also when it is not part of the changes since the last review.
+                target.options = target.options.run { copy(since = since?.plus(id)) }
                 if (open !== target) return@withContext
                 redraw()
                 select?.let(::reveal)
@@ -453,6 +469,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         change { options ->
             var next = options.copy(collapsed = options.collapsed - setOfNotNull(file.id.takeIf { it != id }, file.groupId))
             if (file.test) next = next.copy(tests = true)
+            if (next.since?.let { id !in around(model, it) } == true && projection?.picture?.members?.none { it.id == id } == true) next = next.copy(since = null)
             if (member != null) {
                 val own = next.togglesOf(member.classId)
                 if (!own.shows(member.kind)) next = next.copy(classToggles = next.classToggles + (member.classId to own.with(member.kind)))
@@ -475,9 +492,9 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     // What the developer does on the map
 
     override fun toggle(id: String) = change { it.copy(collapsed = if (id in it.collapsed) it.collapsed - id else it.collapsed + id) }
-    override fun showCallers(id: String) = grow { it.addCallers(id) }
-    override fun showCallees(id: String) = grow { it.addCallees(id) }
-    override fun showImplementations(id: String) = grow { it.addImplementations(id) }
+    override fun showCallers(id: String) = grow(id) { it.addCallers(id) }
+    override fun showCallees(id: String) = grow(id) { it.addCallees(id) }
+    override fun showImplementations(id: String) = grow(id) { it.addImplementations(id) }
 
     override fun open(id: String, focus: Boolean) {
         val map = open?.map ?: return
@@ -535,7 +552,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         launchWork {
             val callers = map.listCallers(id)
             withContext(Dispatchers.EDT) {
-                choose("Add a Caller to the Map", callers.map { caller -> Choice(caller.label) { grow(caller.id) { it.addCaller(id, caller.id) } } }).show(at)
+                choose("Add a Caller to the Map", callers.map { caller -> Choice(caller.label) { grow(id, select = caller.id) { it.addCaller(id, caller.id) } } }).show(at)
             }
         }
     }
@@ -555,6 +572,39 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         val cls = model.classes.firstOrNull { it.id == (member?.classId ?: id) }?.name.orEmpty()
         return if (member == null) cls else "$cls.${member.label()}"
     }
+
+    // Reviewing
+
+    /** Whether the code of [id], as it is on the map, was ticked. Null when it needs no review. */
+    internal fun reviewed(id: String): Boolean? = toReview[id]?.let(review.log::isReviewed)
+
+    override fun toggleReviewed(id: String) {
+        val what = toReview[id] ?: return
+        review.log.setReviewed(what, toReview.values, !review.log.isReviewed(what))
+        redraw()
+    }
+
+    /** Goes round everything that is not ticked, starting with what needs a hard look, and opens its code. */
+    fun nextToReview() {
+        val left = toReview.values.filter { !review.log.isReviewed(it) }.sortedByDescending { it.lookHard }
+        if (left.isEmpty()) return
+        val next = left[(left.indexOfFirst { it.id == lastNext } + 1) % left.size].id
+        lastNext = next
+        reveal(next)
+        if (open?.model?.let { model -> model.members.any { it.id == next && it.status == Status.DELETED } } != true) open(next, focus = false)
+    }
+
+    private var lastNext: String? = null
+
+    private fun changedSince(model: MapModel): Set<String>? {
+        val all = reviewablesOf(model)
+        return if (review.log.hasStarted(all)) review.log.changedSince(all).map { it.id }.toSet().ifEmpty { null } else null
+    }
+
+    internal val hasChangedSince get() = open?.let { changedSince(it.model) } != null
+
+    /** What is shown stays the same while ticking. It is only worked out again on a refresh. */
+    fun showSinceLastReview(on: Boolean) = change { it.copy(since = if (on) open?.let { open -> changedSince(open.model) } else null) }
 
     // Explanations
 
@@ -791,6 +841,8 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         open = null
         projection = null
         unexplained = Unexplained(emptyList(), emptyList(), null)
+        toReview = emptyMap()
+        progress = ReviewProgress(0, 0, 0)
         grouped = null
         message = text
         listener?.messageShown(text)

@@ -67,6 +67,14 @@ svg text.note.flag { fill: var(--flag); }
 .tag.step rect { fill: var(--foreground); }
 svg .tag.step text { fill: var(--surface); font-weight: 600; }
 
+/* What was reviewed steps back a little. What is left to review stands out. */
+.button.tick > .tick-box { fill: var(--surface); stroke: var(--muted); stroke-width: 1.25; }
+.button.tick:hover > .tick-box { stroke: var(--selection); }
+.button.tick.done > .tick-box { fill: var(--muted); stroke: var(--muted); }
+.button.tick.done > path, .button.tick.done:hover > path { fill: none; stroke: var(--surface); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.member.reviewed > .box { fill: var(--surface); stroke: color-mix(in srgb, var(--accent) 45%, var(--surface)); }
+.member.reviewed > .name { fill: var(--muted); }
+
 /* A chosen flow. Hovering or selecting brings a dimmed part back. */
 .off-flow { opacity: 0.35; }
 .off-flow:hover, .off-flow.selected, .off-flow.related, .edge.off-flow.on { opacity: 1; }

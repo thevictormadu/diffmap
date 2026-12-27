@@ -88,7 +88,7 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
     override fun mapChanged(projection: Projection, fresh: Boolean) {
         view.show(projection.picture, fresh)
         val others = service.otherRepositories()
-        summary.text = projection.summary + if (others > 0) " · $others other Git ${if (others == 1) "repository" else "repositories"} not shown" else ""
+        summary.text = (service.progress.takeIf { it.total > 0 }?.let { "$it · " }.orEmpty()) + projection.summary + if (others > 0) " · $others other Git ${if (others == 1) "repository" else "repositories"} not shown" else ""
         cards.show(center, "map")
         if (fresh) countFound()
     }

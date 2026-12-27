@@ -77,6 +77,10 @@ sealed interface FromPage {
     @SerialName("arrow")
     data class Arrow(val id: String, val x: Double, val y: Double) : FromPage
 
+    @Serializable
+    @SerialName("tick")
+    data class Tick(val id: String) : FromPage
+
     companion object {
         fun parse(json: String): FromPage = MapJson.decodeFromString(serializer(), json)
     }

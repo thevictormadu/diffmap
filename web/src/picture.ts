@@ -17,7 +17,7 @@ export interface PictureFile {
   callersOf: string | null;
 }
 
-export interface PictureClass { id: string; fileId: string; parentClassId: string | null; title: string; notes: string[]; flags: string[] }
+export interface PictureClass { id: string; fileId: string; parentClassId: string | null; title: string; notes: string[]; flags: string[]; reviewed: boolean | null }
 
 export interface Tag { text: string; kind: 'status' | 'info' | 'flag' | 'start' | 'step'; action: string | null }
 
@@ -36,6 +36,8 @@ export interface PictureMember {
   /** What goes in and what comes out, shown when zoomed in. */
   inOut: string | null;
   explanation: Explanation | null;
+  /** Null when there is nothing to review. */
+  reviewed: boolean | null;
 }
 
 /** `from` and `to` can be a member, a class, a collapsed file or a collapsed group. */
