@@ -9,6 +9,7 @@ import dev.codemap.model.ClassKind
 import dev.codemap.model.EdgeKind
 import dev.codemap.model.MemberKind
 import dev.codemap.model.UnresolvedCall
+import kotlinx.serialization.Serializable
 
 /**
  * A language that another program reads, so the IDE has none of its code. That program answers with finished data.
@@ -48,15 +49,21 @@ internal val REMOTE_LANGUAGES = ExtensionPointName.create<RemoteLanguage>("dev.c
 internal fun remoteLanguageFor(path: String): RemoteLanguage? = REMOTE_LANGUAGES.extensionList.firstOrNull { it.handles(path) }
 
 /** [text] is null for the working version, which the other program knows better, with its unsaved edits. */
+@Serializable
 internal class RemoteVersion(val path: String, val text: String?)
 
-/** [classes] has the nested classes too, outer ones first. It is empty where only the place of something matters. */
+/**
+ * [classes] has the nested classes too, outer ones first. It is empty where only the place of something matters. [onlyClass]
+ * is for [dev.codemap.model.MapFile.onlyClass]. A class that is spread over several files is one class in each of them.
+ */
+@Serializable
 internal class RemoteFile(
     val path: String, val packageName: String = "", val module: String = "", val layer: String? = null, val test: Boolean = false,
-    val classes: List<RemoteClass> = emptyList(),
+    val classes: List<RemoteClass> = emptyList(), val onlyClass: String? = null,
 )
 
 /** [header] and [members] are only filled in by [RemoteLanguage.read]. */
+@Serializable
 internal class RemoteClass(
     override val id: String, override val parentId: String?, override val name: String, override val kind: ClassKind,
     override val nameInFile: String = name, override val isAbstract: Boolean = false,
@@ -68,6 +75,7 @@ internal class RemoteClass(
  * whichever question it answers. [reasons] say why to look hard at the code itself, and [entryLabel] what a flow that
  * starts here is called.
  */
+@Serializable
 internal class RemoteMember(
     override val id: String, override val classId: String, override val kind: MemberKind, override val signature: String,
     override val hash: String, override val returns: String? = null, val reasons: List<String> = emptyList(), val entryLabel: String? = null,
@@ -76,19 +84,24 @@ internal class RemoteMember(
 ) : MemberVersion
 
 /** A member with everything around it. [classes] starts with its own class. Without a [member], it is about that class. */
+@Serializable
 internal class RemoteBox(val file: RemoteFile, val classes: List<RemoteClass>, val member: RemoteMember?) {
     val id get() = member?.id ?: classes.first().id
 }
 
+@Serializable
 internal class RemoteCall(
     val to: RemoteBox, val kind: EdgeKind, val order: Int, val context: String? = null, val callSites: List<CallSite> = emptyList(),
     val certainty: Certainty = Certainty.EXACT,
 )
 
+@Serializable
 internal class RemoteCalls(val edges: List<RemoteCall>, val unresolved: List<UnresolvedCall> = emptyList(), val libraryCalls: List<String> = emptyList())
 
 /** [viaParent] holds the interface or parent methods the member can be called through. */
+@Serializable
 internal class RemoteCallers(val callers: List<RemoteBox>, val viaParent: Set<String> = emptySet(), val complete: Boolean = true)
 
 /** [count] can be more than the [members], for what has no box. */
+@Serializable
 internal class RemoteImplementations(val count: Int, val members: List<RemoteBox>)

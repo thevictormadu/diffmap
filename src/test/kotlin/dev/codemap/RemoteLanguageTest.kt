@@ -67,7 +67,7 @@ private class Program(private val root: () -> VirtualFile) : RemoteLanguage {
     }
 
     private fun place(path: String, classes: List<RemoteClass> = emptyList()) =
-        RemoteFile(path, "shop", "Shop", if (path.endsWith("Service.lines")) "Service" else null, path.endsWith("Test.lines"), classes)
+        RemoteFile(path, "shop", "Shop", if (path.endsWith("Service.lines")) "Service" else null, path.endsWith("Test.lines"), classes, onlyClass = "Port".takeIf { path.endsWith("Port.lines") })
 
     private fun member(line: Line, whole: Boolean = false): RemoteMember {
         val tokens = listOf(line.name) + line.body
@@ -194,6 +194,7 @@ class RemoteLanguageTest : JavaCodeInsightFixtureTestCase() {
         val file = map.files.single { it.path == "shop/TillService.lines" }
         assertEquals(listOf("shop", "Shop", "Service", Status.CHANGED), listOf(file.packageName, file.module, file.layer, file.status))
         assertTrue(map.files.single { it.path == "shop/TillTest.lines" }.test)
+        assertEquals(mapOf("shop/Port.lines" to "Port"), map.files.filter { it.onlyClass != null }.associate { it.path to it.onlyClass })
         assertNull(map.members.single { it.id == "TillTest#pays()" }.attention)
     }
 
@@ -210,6 +211,14 @@ class RemoteLanguageTest : JavaCodeInsightFixtureTestCase() {
         val map = map(FileChange("shop/Pay.lines", "shop/Pay.java", Version.Text("Pay.go =\n"), Version.Working))
         assertEquals(mapOf("shop/Pay.lines" to Status.DELETED, "shop/Pay.java" to Status.NEW), map.files.associate { it.path to it.status })
         assertEquals(mapOf("Pay#go()" to Status.DELETED, "shop.Pay#run()" to Status.NEW), map.members.associate { it.id to it.status })
+    }
+
+    fun `test a method deleted from a renamed class is drawn in the new class`() {
+        myFixture.addFileToProject("shop/Desk.lines", "Desk.open = Till.fee\n")
+        val map = map(FileChange("shop/Desk.lines", "shop/Desk.lines", Version.Text("Shelf.open = Till.fee\nShelf.close = Till.pay\n"), Version.Working))
+        val gone = map.members.single { it.status == Status.DELETED }
+        assertEquals(listOf("Shelf#close()", "Desk"), listOf(gone.id, gone.classId))
+        assertEquals(emptyList<String>(), map.members.map { it.classId } - map.classes.map { it.id }.toSet())
     }
 
     fun `test the caret`() {

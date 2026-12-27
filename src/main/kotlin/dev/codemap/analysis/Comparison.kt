@@ -17,9 +17,9 @@ internal data class ComparedClass(
     val reasons: List<String> = emptyList(), val hash: String = "", val abstract: Boolean = false,
 )
 
-/** [reasons] say why to look hard at the change itself. */
+/** [reasons] say why to look hard at the change itself. [classId] is the box it is drawn in, which for a deleted member of a renamed class is the new one. */
 internal data class ComparedMember<out M : MemberVersion>(
-    val member: M, val status: Status, val renamedFrom: String? = null, val reasons: List<String> = emptyList(),
+    val member: M, val classId: String, val status: Status, val renamedFrom: String? = null, val reasons: List<String> = emptyList(),
 )
 
 internal class Comparison<out M : MemberVersion>(val classes: List<ComparedClass>, val members: List<ComparedMember<M>>)
@@ -60,7 +60,7 @@ internal fun <C : ClassVersion<M>, M : MemberVersion> compare(old: List<C>, new:
         }
         val reasons = if (before != null && after != null) rules?.reasonsInChange(before, after).orEmpty() else emptyList()
         classes += ComparedClass(cls.id, cls.parentId, cls.name, cls.kind, status, reasons, hashOf(header), cls.kind == ClassKind.CLASS && cls.isAbstract)
-        members += compareMembers(before?.members.orEmpty(), after?.members.orEmpty(), rules)
+        members += compareMembers(cls.id, before?.members.orEmpty(), after?.members.orEmpty(), rules)
     }
     for ((name, after) in newByName) add(oldByName[oldNameOf(name)], after)
     val matched = newByName.keys.map(::oldNameOf).toSet()
@@ -72,7 +72,7 @@ internal fun <C : ClassVersion<M>, M : MemberVersion> compare(old: List<C>, new:
 private fun MemberVersion.key(): String =
     if (kind == MemberKind.CONSTRUCTOR && '(' in signature) "(" + signature.substringAfter('(') else id.substringAfter('#')
 
-private fun <M : MemberVersion> compareMembers(old: List<M>, new: List<M>, rules: ChangeRules<*, M>?): List<ComparedMember<M>> {
+private fun <M : MemberVersion> compareMembers(classId: String, old: List<M>, new: List<M>, rules: ChangeRules<*, M>?): List<ComparedMember<M>> {
     val before = old.associateBy { it.key() }
     val after = new.associateBy { it.key() }
     val removed = old.filter { it.key() !in after }.toMutableList()
@@ -83,20 +83,20 @@ private fun <M : MemberVersion> compareMembers(old: List<M>, new: List<M>, rules
             previous != null -> {
                 // A constructor takes the name of its class.
                 val oldName = previous.signature.takeIf { member.kind == MemberKind.CONSTRUCTOR && it != member.signature }
-                if (previous.tokens == member.tokens) null else ComparedMember(member, Status.CHANGED, oldName, rules?.reasonsInChange(previous, member).orEmpty())
+                if (previous.tokens == member.tokens) null else ComparedMember(member, classId, Status.CHANGED, oldName, rules?.reasonsInChange(previous, member).orEmpty())
             }
             else -> {
                 val origin = removed.filter { isSameMethod(it, member) }.maxByOrNull { similarity(it.bodyTokens, member.bodyTokens) }
-                if (origin == null) ComparedMember(member, Status.NEW)
+                if (origin == null) ComparedMember(member, classId, Status.NEW)
                 else {
                     removed -= origin
-                    ComparedMember(member, Status.CHANGED, origin.signature, rules?.reasonsInChange(origin, member).orEmpty())
+                    ComparedMember(member, classId, Status.CHANGED, origin.signature, rules?.reasonsInChange(origin, member).orEmpty())
                 }
             }
         }
     }
     val stillThere = new.flatMap { it.declared }.toSet()
-    return current + removed.map { ComparedMember(it, Status.DELETED, reasons = reasonsForDeleted(it, replaced = it.signature in stillThere)) }
+    return current + removed.map { ComparedMember(it, classId, Status.DELETED, reasons = reasonsForDeleted(it, replaced = it.signature in stillThere)) }
 }
 
 private fun isSameMethod(old: MemberVersion, new: MemberVersion): Boolean {

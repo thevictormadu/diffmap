@@ -209,9 +209,9 @@ class MapBuilder(private val project: Project) {
             val reasons = if (blame && !file.test) cls.reasons else emptyList()
             MapClass(cls.id, file.id, cls.parentId, cls.name, cls.kind, cls.status, attentionOf(reasons), cls.hash, cls.abstract)
         },
-        comparison.members.map { (member, status, renamedFrom, reasons) ->
+        comparison.members.map { (member, classId, status, renamedFrom, reasons) ->
             MapMember(
-                member.id, member.classId, member.kind, member.signature, status, contentHash = member.hash, renamedFrom = renamedFrom,
+                member.id, classId, member.kind, member.signature, status, contentHash = member.hash, renamedFrom = renamedFrom,
                 returns = member.returns,
                 attention = if (file.test) null else attentionOf(
                     (if (blame) reasons else emptyList()) + if (status == Status.DELETED) emptyList() else reasonsInCode(member),
