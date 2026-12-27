@@ -23,6 +23,7 @@
 
   <extensionPoints>
     <extensionPoint qualifiedName="dev.codemap.language" interface="dev.codemap.analysis.LanguageAnalyzer" dynamic="true"/>
+    <extensionPoint qualifiedName="dev.codemap.remoteLanguage" interface="dev.codemap.analysis.RemoteLanguage" dynamic="true"/>
   </extensionPoints>
 
   <extensions defaultExtensionNs="com.intellij">

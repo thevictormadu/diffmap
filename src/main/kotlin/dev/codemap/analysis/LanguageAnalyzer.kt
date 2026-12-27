@@ -14,7 +14,7 @@ import com.intellij.psi.search.GlobalSearchScope
  * project, rather than of a library. A target may be in another language: use [codeMemberOf] and [enclosingMember] to
  * describe code that was found, not the functions of the same language.
  */
-internal interface LanguageAnalyzer {
+internal interface LanguageAnalyzer : ChangeRules<CodeClass, CodeMember> {
     /** As in "No uncommitted Java changes". */
     val name: String
 
@@ -62,8 +62,6 @@ internal interface LanguageAnalyzer {
 
     /** Reasons to look hard. A rule that a language cannot support is left out, and the README says so. */
     fun reasonsInCode(member: CodeMember): List<String> = emptyList()
-    fun reasonsInChange(old: CodeMember, new: CodeMember): List<String> = emptyList()
-    fun reasonsInChange(old: CodeClass, new: CodeClass): List<String> = emptyList()
 }
 
 internal val LANGUAGES = ExtensionPointName.create<LanguageAnalyzer>("dev.codemap.language")
@@ -73,14 +71,14 @@ internal const val NO_LANGUAGES =
     "Code Map can map Java, Kotlin, Groovy, JavaScript, TypeScript and Python, which need the IDE's own plugins for them. This IDE does not have those plugins, or they are turned off, so there is nothing to map."
 
 /** The languages this IDE can map, by name. */
-fun languageNames(): List<String> = LANGUAGES.extensionList.map { it.name }
+fun languageNames(): List<String> = LANGUAGES.extensionList.map { it.name } + REMOTE_LANGUAGES.extensionList.map { it.name }
 
 /** For the middle of a sentence, such as "Java or Kotlin". */
 fun anyOf(names: List<String>): String =
     if (names.size < 2) names.joinToString("") else names.dropLast(1).joinToString(", ") + " or " + names.last()
 
 /** Whether any language here can map this file. */
-fun canMap(path: String): Boolean = languageFor(path) != null
+fun canMap(path: String): Boolean = languageFor(path) != null || remoteLanguageFor(path) != null
 
 internal fun languageFor(path: String): LanguageAnalyzer? = LANGUAGES.extensionList.firstOrNull { it.handles(path) }
 

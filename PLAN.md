@@ -635,15 +635,26 @@ Asked for in a side chat after the C# trial. The blue of a selection was almost 
 ### Phase 12: C# in Rider
 
 - [x] Build only a trial: a small ReSharper component that returns the methods, calls and callers of one file to the map
-- [ ] Decide from the trial whether to go on. It adds a second language, a .NET build and a rebuild for each Rider release
-- [ ] If it goes on: map classes, records, properties and partial classes, with ASP.NET entry points and xUnit, NUnit and MSTest tests
+- [x] Decide from the trial whether to go on. It adds a second language, a .NET build and a rebuild for each Rider release
+- [x] Step 1: let the map builder take finished results from another program, with every existing map unchanged
+- [ ] Step 2: build the C# half with Gradle, wait until Rider has loaded the solution, retry interrupted searches, and say so when the C# half cannot start
+- [ ] Step 3: map classes, records, properties and partial classes, with calls, callers, implementations and starting from the caret
+- [ ] Step 4: add ASP.NET entry points, xUnit, NUnit and MSTest tests, and the look-hard rules
+- [ ] Step 5: test larger projects and more than one Rider version, and package it
 
 **Done when:** the trial has a clear yes or no, with its cost. The full version gets its own checks after a yes.
 
 **Trial result: yes, it works, but it costs more than any language so far.** Tried in Rider 2026.3.1. Every call, caller and
 implementation in the hand-worked sample was found, and the real map window drew them. The main costs are a second build, a change
 to the core that every language uses, and a rebuild for each Rider release. Details are in [docs/phase-12](docs/phase-12/trial.md).
-Whether to go on is not decided yet.
+It was decided to go
+on, in five steps with approval after each.
+
+**Step 1.** A language now comes in one of two ways. `LanguageAnalyzer` reads the IDE's own code, as before. `RemoteLanguage` asks another
+program, which answers with finished data. `MapBuilder` no longer reads code itself: it asks a `CodeSource`, which is one or the other.
+Complete maps of all seven sample projects were recorded before and after, with every flow and step, and they are the same. A made-up
+language without any IDE code tests the new way in. The work also turned up two older faults, now fixed: a Python caller could go missing
+in a large project, and an annotation could go unrecognised in a file the IDE had not parsed yet.
 
 ## Testing, risks and open decisions
 

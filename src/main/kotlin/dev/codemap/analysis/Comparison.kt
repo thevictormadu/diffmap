@@ -18,22 +18,29 @@ internal data class ComparedClass(
 )
 
 /** [reasons] say why to look hard at the change itself. */
-internal data class ComparedMember(
-    val member: CodeMember, val status: Status, val renamedFrom: String? = null, val reasons: List<String> = emptyList(),
+internal data class ComparedMember<out M : MemberVersion>(
+    val member: M, val status: Status, val renamedFrom: String? = null, val reasons: List<String> = emptyList(),
 )
 
-internal class Comparison(val classes: List<ComparedClass>, val members: List<ComparedMember>)
+internal class Comparison<out M : MemberVersion>(val classes: List<ComparedClass>, val members: List<ComparedMember<M>>)
+
+/** Reasons to look hard at a change, in the terms of one language. */
+internal interface ChangeRules<in C : ClassVersion<MemberVersion>, in M : MemberVersion> {
+    fun reasonsInChange(old: M, new: M): List<String> = emptyList()
+    fun reasonsInChange(old: C, new: C): List<String> = emptyList()
+}
 
 /**
- * Finds what differs between two versions of a file, from the classes in each. [language] judges the changes. It is null
- * when the file moved from one language to another, because then nothing can be compared rule by rule. Needs a read action.
+ * Finds what differs between two versions of a file, from the classes in each. [rules] judge the changes. They are null
+ * when the file moved from one language to another, because then nothing can be compared rule by rule. Needs a read action if
+ * the versions are the IDE's own code.
  */
-internal fun compare(old: List<CodeClass>, new: List<CodeClass>, language: LanguageAnalyzer?): Comparison {
+internal fun <C : ClassVersion<M>, M : MemberVersion> compare(old: List<C>, new: List<C>, rules: ChangeRules<C, M>?): Comparison<M> {
     val oldByName = old.associateBy { it.nameInFile }
     val newByName = new.associateBy { it.nameInFile }
 
     // One top-level class gone and one added in the same file is a renamed class, not a deleted and a new one.
-    fun only(here: Map<String, CodeClass>, there: Map<String, CodeClass>) =
+    fun only(here: Map<String, C>, there: Map<String, C>) =
         here.filter { (name, cls) -> cls.kind != ClassKind.FILE && '.' !in name && name !in there }.keys.singleOrNull()
     val gone = only(oldByName, newByName)
     val added = only(newByName, oldByName)
@@ -41,8 +48,8 @@ internal fun compare(old: List<CodeClass>, new: List<CodeClass>, language: Langu
         if (gone != null && added != null && (name == added || name.startsWith("$added."))) gone + name.removePrefix(added) else name
 
     val classes = mutableListOf<ComparedClass>()
-    val members = mutableListOf<ComparedMember>()
-    fun add(before: CodeClass?, after: CodeClass?) {
+    val members = mutableListOf<ComparedMember<M>>()
+    fun add(before: C?, after: C?) {
         val cls = after ?: before!!
         val header = cls.header
         val status = when {
@@ -51,9 +58,9 @@ internal fun compare(old: List<CodeClass>, new: List<CodeClass>, language: Langu
             before.header != header -> Status.CHANGED
             else -> Status.EXISTING
         }
-        val reasons = if (before != null && after != null) language?.reasonsInChange(before, after).orEmpty() else emptyList()
-        classes += ComparedClass(cls.id, cls.parent?.id, cls.name, cls.kind, status, reasons, hashOf(header), cls.kind == ClassKind.CLASS && cls.isAbstract)
-        members += compareMembers(before?.members.orEmpty(), after?.members.orEmpty(), language)
+        val reasons = if (before != null && after != null) rules?.reasonsInChange(before, after).orEmpty() else emptyList()
+        classes += ComparedClass(cls.id, cls.parentId, cls.name, cls.kind, status, reasons, hashOf(header), cls.kind == ClassKind.CLASS && cls.isAbstract)
+        members += compareMembers(before?.members.orEmpty(), after?.members.orEmpty(), rules)
     }
     for ((name, after) in newByName) add(oldByName[oldNameOf(name)], after)
     val matched = newByName.keys.map(::oldNameOf).toSet()
@@ -62,10 +69,10 @@ internal fun compare(old: List<CodeClass>, new: List<CodeClass>, language: Langu
 }
 
 /** The same in both versions even if the class was renamed or moved to another package. */
-private fun CodeMember.key(): String =
+private fun MemberVersion.key(): String =
     if (kind == MemberKind.CONSTRUCTOR && '(' in signature) "(" + signature.substringAfter('(') else id.substringAfter('#')
 
-private fun compareMembers(old: List<CodeMember>, new: List<CodeMember>, language: LanguageAnalyzer?): List<ComparedMember> {
+private fun <M : MemberVersion> compareMembers(old: List<M>, new: List<M>, rules: ChangeRules<*, M>?): List<ComparedMember<M>> {
     val before = old.associateBy { it.key() }
     val after = new.associateBy { it.key() }
     val removed = old.filter { it.key() !in after }.toMutableList()
@@ -76,14 +83,14 @@ private fun compareMembers(old: List<CodeMember>, new: List<CodeMember>, languag
             previous != null -> {
                 // A constructor takes the name of its class.
                 val oldName = previous.signature.takeIf { member.kind == MemberKind.CONSTRUCTOR && it != member.signature }
-                if (previous.tokens == member.tokens) null else ComparedMember(member, Status.CHANGED, oldName, language?.reasonsInChange(previous, member).orEmpty())
+                if (previous.tokens == member.tokens) null else ComparedMember(member, Status.CHANGED, oldName, rules?.reasonsInChange(previous, member).orEmpty())
             }
             else -> {
                 val origin = removed.filter { isSameMethod(it, member) }.maxByOrNull { similarity(it.bodyTokens, member.bodyTokens) }
                 if (origin == null) ComparedMember(member, Status.NEW)
                 else {
                     removed -= origin
-                    ComparedMember(member, Status.CHANGED, origin.signature, language?.reasonsInChange(origin, member).orEmpty())
+                    ComparedMember(member, Status.CHANGED, origin.signature, rules?.reasonsInChange(origin, member).orEmpty())
                 }
             }
         }
@@ -92,7 +99,7 @@ private fun compareMembers(old: List<CodeMember>, new: List<CodeMember>, languag
     return current + removed.map { ComparedMember(it, Status.DELETED, reasons = reasonsForDeleted(it, replaced = it.signature in stillThere)) }
 }
 
-private fun isSameMethod(old: CodeMember, new: CodeMember): Boolean {
+private fun isSameMethod(old: MemberVersion, new: MemberVersion): Boolean {
     if (old.kind != new.kind || old.bodyTokens.isEmpty() != new.bodyTokens.isEmpty()) return false
     if (old.name != new.name && minOf(old.bodyTokens.size, new.bodyTokens.size) < MIN_RENAME_TOKENS) return false
     if (old.bodyTokens.isEmpty()) return old.name == new.name && '(' in old.signature

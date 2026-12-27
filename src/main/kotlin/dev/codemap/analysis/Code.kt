@@ -18,45 +18,71 @@ import java.security.MessageDigest
  * same on an old version held as text.
  */
 
-/** A class box, with the declaration behind it. Code outside any class gets a box of kind [ClassKind.FILE]. */
-internal abstract class CodeClass(val id: String, val name: String, val kind: ClassKind, val declaration: PsiElement) {
-    abstract val parent: CodeClass?
-    abstract val members: List<CodeMember>
+/** One class in one version of a file: all that is needed to compare it with another version. */
+internal interface ClassVersion<out M : MemberVersion> {
+    val id: String
+    val parentId: String?
+    val name: String
+    val kind: ClassKind
+    val members: List<M>
 
     /** Whether the language itself says that a [ClassKind.CLASS] cannot be created. Never asked of another kind. */
-    open val isAbstract: Boolean get() = false
+    val isAbstract: Boolean
 
     /** What is written about the class itself, as tokens. Members are not part of it. */
-    abstract val header: List<String>
+    val header: List<String>
 
-    /** The same in two versions of a file, even if the file or its package was renamed. */
+    /** The same in two versions of a file, even if the file or its package was renamed. Empty for a [ClassKind.FILE]. */
     val nameInFile: String
+}
+
+/** One row in a class box, in one version of a file. The [id] is that of the class, then `#`, then something unique in it that starts with the name. */
+internal interface MemberVersion {
+    val id: String
+    val classId: String
+    val kind: MemberKind
+    val signature: String
+    val name: String get() = signature.substringBefore('(')
+
+    /** The return type as written. Null when there is none. */
+    val returns: String?
+
+    /** The code without its whitespace, so reformatting is not a change. */
+    val tokens: List<String>
+    val bodyTokens: List<String>
+    val hash: String
+
+    /** The methods written for this row. A property can stand for several. */
+    val declared: List<String>
+}
+
+/** A class box, with the declaration behind it. Code outside any class gets a box of kind [ClassKind.FILE]. */
+internal abstract class CodeClass(
+    override val id: String, override val name: String, override val kind: ClassKind, val declaration: PsiElement,
+) : ClassVersion<CodeMember> {
+    abstract val parent: CodeClass?
+    override val parentId get() = parent?.id
+    override val isAbstract: Boolean get() = false
+
+    override val nameInFile: String
         get() = if (kind == ClassKind.FILE) "" else generateSequence(this) { it.parent }.map { it.name }.toList().reversed().joinToString(".")
 }
 
 /**
  * One row in a class box, with the declarations behind it. A property can have a getter and a setter.
- * The [id] is that of the class, then `#`, then something unique in it that starts with the name.
  */
 internal abstract class CodeMember(
-    val id: String, val classId: String, val kind: MemberKind, val signature: String, val elements: List<PsiElement>,
-) {
+    override val id: String, override val classId: String, override val kind: MemberKind, override val signature: String, val elements: List<PsiElement>,
+) : MemberVersion {
     abstract val owner: CodeClass
 
     /** What is written for this row, where that is more than the [elements]. */
     open val written: List<PsiElement> get() = elements
 
-    /** The code without its whitespace, so reformatting is not a change. */
-    open val tokens: List<String> by lazy { written.flatMap { tokensOf(it) } }
-    abstract val bodyTokens: List<String>
-    val hash: String by lazy { hashOf(tokens) }
-    val name: String get() = signature.substringBefore('(')
-
-    /** The return type as written. Null when there is none. */
-    open val returns: String? get() = null
-
-    /** The methods written for this row. A property can stand for several. */
-    open val declared: List<String> get() = listOf(signature)
+    override val tokens: List<String> by lazy { written.flatMap { tokensOf(it) } }
+    override val hash: String by lazy { hashOf(tokens) }
+    override val returns: String? get() = null
+    override val declared: List<String> get() = listOf(signature)
 
     /** The code as written, without the spaces that only place it inside its class. */
     val code: String get() = written.joinToString("\n\n") { element ->

@@ -1,6 +1,6 @@
 package dev.codemap.attention
 
-import dev.codemap.analysis.CodeMember
+import dev.codemap.analysis.MemberVersion
 import dev.codemap.flow.Mapping
 import dev.codemap.model.Attention
 import dev.codemap.model.AttentionLevel
@@ -43,7 +43,7 @@ internal fun attentionOf(reasons: List<String>): Attention? =
     if (reasons.isEmpty()) null else Attention(AttentionLevel.LOOK_HARD, ordered(reasons))
 
 /** [replaced] is true when the method is still there, but now only reads or sets its field. */
-internal fun reasonsForDeleted(member: CodeMember, replaced: Boolean): List<String> =
+internal fun reasonsForDeleted(member: MemberVersion, replaced: Boolean): List<String> =
     if (member.kind == MemberKind.METHOD && !replaced) listOf(DELETED) else emptyList()
 
 internal val WRITING_SQL = Regex(

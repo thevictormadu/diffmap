@@ -65,7 +65,7 @@ internal fun ofOwner(inProject: (PsiElement) -> Boolean): (PsiElement) -> Boolea
     { element -> inProject(generateSequence(element) { (it as? PsiMember)?.containingClass }.last()) }
 
 /** Finds what differs between two versions of a file. */
-internal fun compareJava(old: PsiJavaFile?, new: PsiJavaFile?): Comparison {
+internal fun compareJava(old: PsiJavaFile?, new: PsiJavaFile?): Comparison<CodeMember> {
     val java = JavaAnalyzer()
     return compare(old?.let { java.classesIn(it as PsiFile) }.orEmpty(), new?.let { java.classesIn(it as PsiFile) }.orEmpty(), java)
 }
