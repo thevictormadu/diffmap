@@ -38,6 +38,7 @@ class CodeMapToolWindowFactory : ToolWindowFactory, DumbAware {
             add(status, BorderLayout.SOUTH)
         }
         toolWindow.contentManager.addContent(content)
+        openAtHalfWidth(project, toolWindow)
         view.show(Sample.ORDER_SERVICE.load())
     }
 }
