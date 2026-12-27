@@ -2,8 +2,14 @@ package dev.codemap
 
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import com.intellij.util.ui.tree.TreeUtil
-import dev.codemap.model.Sample
+import com.intellij.ui.awt.RelativePoint
+import dev.codemap.ui.MapEvents
+import dev.codemap.view.GroupBy
+import dev.codemap.view.Grouping
+import dev.codemap.view.Picture
+import dev.codemap.view.ViewOptions
+import dev.codemap.view.project
+import java.awt.Point
 import dev.codemap.ui.FromPage
 import dev.codemap.ui.MapTheme
 import dev.codemap.ui.ToPage
@@ -15,7 +21,7 @@ import javax.swing.tree.DefaultMutableTreeNode
 
 class MapViewTest : BasePlatformTestCase() {
     fun `test tree is shown when the browser is unavailable`() {
-        val view = createMapView(testRootDisposable, onSelect = {}, browserAvailable = false)
+        val view = createMapView(testRootDisposable, Recorder(), browserAvailable = false)
         assertInstanceOf(view, TreeMapView::class.java)
     }
 
@@ -25,7 +31,7 @@ class MapViewTest : BasePlatformTestCase() {
             (node.userObject as? TreeMapView.Entry)?.let { lines += "  ".repeat(depth) + "${it.text} ${it.detail}".trim() }
             node.children().asSequence().forEach { walk(it as DefaultMutableTreeNode, depth + 1) }
         }
-        walk(buildTree(Sample.ORDER_SERVICE.load()), -1)
+        walk(buildTree(picture()), -1)
         assertEquals(
             """
             OrderController.java new
@@ -37,13 +43,13 @@ class MapViewTest : BasePlatformTestCase() {
                 placeOrder() new
                   calls OrderService.validate()
                   calls PriceCalculator.total()
-                  calls OrderRepository.save()
+                  calls interface OrderRepository.save()
                   calls EmailSender.sendReceipt()
                 validate() new
               PriceCalculator
                 total() new
             OrderRepository.java
-              OrderRepository interface
+              interface OrderRepository
                 save() Writes to database
             EmailSender.java new
               EmailSender
@@ -54,21 +60,19 @@ class MapViewTest : BasePlatformTestCase() {
     }
 
     fun `test selecting a method in the tree reports its id`() {
-        val selected = mutableListOf<String>()
-        val view = TreeMapView { selected += it }
+        val events = Recorder()
+        val view = TreeMapView(events)
         Disposer.register(testRootDisposable, view)
-        view.show(Sample.ORDER_SERVICE.load())
-        val node = TreeUtil.treeNodeTraverser(view.tree.model.root as DefaultMutableTreeNode)
-            .filterIsInstance<DefaultMutableTreeNode>()
-            .first { (it.userObject as? TreeMapView.Entry)?.text == "placeOrder()" }
-        view.tree.selectionPath = TreeUtil.getPathFromRoot(node)
-        assertEquals(listOf("shop.OrderService#placeOrder(OrderRequest)"), selected)
+        view.show(picture(), fresh = true)
+        view.select("shop.OrderService#placeOrder(OrderRequest)")
+        view.activate(Point(), focus = true)
+        assertEquals(listOf("shop.OrderService#placeOrder(OrderRequest)"), events.opened)
     }
 
     fun `test messages use the shape the page expects`() {
-        assertEquals(FromPage.Select("m1"), FromPage.parse("""{"type":"select","id":"m1"}"""))
+        assertEquals(FromPage.Open("m1", false), FromPage.parse("""{"type":"open","id":"m1","focus":false}"""))
         assertEquals(FromPage.Ready, FromPage.parse("""{"type":"ready"}"""))
-        assertEquals("""{"type":"selected","id":"m1"}""", ToPage.Selected("m1").toJson())
+        assertEquals("""{"type":"select","id":"m1"}""", ToPage.Select("m1").toJson())
         val theme = ToPage.ThemeChanged(MapTheme.current()).toJson()
         assertTrue(theme, theme.startsWith("""{"type":"theme","theme":{"dark":"""))
         assertTrue(theme, Regex(""""background":"#[0-9a-f]{6}"""").containsMatchIn(theme))
@@ -78,5 +82,24 @@ class MapViewTest : BasePlatformTestCase() {
         val page = loadPage()
         assertTrue(page.contains("default-src 'none'"))
         assertFalse(Regex("""<(script|link|img|iframe)[^>]*\b(src|href)=""").containsMatchIn(page))
+    }
+
+    /** The order service from the plan, as the map model that analysis would produce. */
+    private fun picture(): Picture {
+        val model = testMap("order-service")
+        return project(Grouping.of(model, GroupBy.NONE).apply(model), ViewOptions()).picture
+    }
+
+    private class Recorder : MapEvents {
+        val opened = mutableListOf<String>()
+        override fun open(id: String, focus: Boolean) { opened += id }
+        override fun toggle(id: String) = Unit
+        override fun showCallers(id: String) = Unit
+        override fun showCallees(id: String) = Unit
+        override fun showImplementations(id: String) = Unit
+        override fun listUnresolved(id: String, at: RelativePoint) = Unit
+        override fun listCallers(id: String, at: RelativePoint) = Unit
+        override fun openArrow(id: String, at: RelativePoint) = Unit
+        override fun openMenu(id: String, at: RelativePoint) = Unit
     }
 }

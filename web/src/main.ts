@@ -1,23 +1,39 @@
 import { drawMap } from './draw';
-import { layoutMap, type TextStyle } from './layout';
-import type { MapModel } from './model';
+import { nextBox, type Direction } from './keys';
+import { layoutMap, type Layout, type Rect, type TextStyle } from './layout';
+import type { Placement } from './placement';
+import type { Picture } from './picture';
 
 interface Theme { dark: boolean; colors: Record<string, string>; fontFamily: string }
 
+/** Mirrors `Messages.kt`. */
 type FromPlugin =
   | { type: 'theme'; theme: Theme }
-  | { type: 'model'; model: MapModel }
-  | { type: 'selected'; id: string };
+  | { type: 'picture'; picture: Picture; fresh: boolean }
+  | { type: 'select'; id: string }
+  | { type: 'zoom'; step: 'in' | 'out' | 'fit' };
 
 type ToPlugin =
   | { type: 'ready' }
   | { type: 'rendered'; methods: number; arrows: number; millis: number; scale: number }
-  | { type: 'select'; id: string }
+  | { type: 'open'; id: string; focus: boolean }
+  | { type: 'toggle'; id: string }
+  | { type: 'more'; id: string; direction: string }
+  | { type: 'action'; id: string; action: string; x: number; y: number }
+  | { type: 'menu'; id: string; x: number; y: number }
+  | { type: 'callers'; id: string; x: number; y: number }
+  | { type: 'arrow'; id: string; x: number; y: number }
   | { type: 'failed'; message: string };
 
 const map = document.getElementById('map')!;
 let send: (message: ToPlugin) => void = () => {};
 let latestDraw = 0;
+let layout: Layout | undefined;
+let placement: Placement | undefined;
+let selected: string | undefined;
+/** Set while a picture is being laid out, for a box that should be centred once it is drawn. */
+let drawing = false;
+let centerNext: string | undefined;
 
 /** The drawing's natural size, and how much it is scaled. Until the reader zooms, it fits the panel's width. */
 let size = { width: 0, height: 0 };
@@ -35,6 +51,23 @@ function fitWidth(): void {
   if (!zoomed && size.width > 0) setScale(Math.min(1, map.clientWidth / size.width));
 }
 
+/** Zooms and keeps the given point of the panel over the same part of the map. */
+function zoomAt(next: number, x: number, y: number): void {
+  const ratio = Math.min(2, Math.max(0.2, next)) / scale;
+  const at = { x: map.scrollLeft + x, y: map.scrollTop + y };
+  zoomed = true;
+  setScale(scale * ratio);
+  map.scrollTo(at.x * ratio - x, at.y * ratio - y);
+}
+
+function zoom(step: 'in' | 'out' | 'fit'): void {
+  if (step === 'fit') {
+    zoomed = false;
+    fitWidth();
+    map.scrollTo(0, 0);
+  } else zoomAt(scale * (step === 'in' ? 1.25 : 0.8), map.clientWidth / 2, map.clientHeight / 2);
+}
+
 const context = document.createElement('canvas').getContext('2d')!;
 const FONTS: Record<TextStyle, string> = { member: '13px', tag: '11px', title: '600 12px' };
 function measure(text: string, style: TextStyle): number {
@@ -42,26 +75,55 @@ function measure(text: string, style: TextStyle): number {
   return Math.ceil(context.measureText(text).width);
 }
 
-async function show(model: MapModel): Promise<void> {
+const find = (id: string) => map.querySelector<SVGGElement>(`[data-id="${CSS.escape(id)}"]`);
+const boxOf = (element: Element) => element.querySelector('.box')!.getBoundingClientRect();
+
+async function show(picture: Picture, fresh: boolean): Promise<void> {
   const draw = ++latestDraw;
   const started = performance.now();
+  drawing = true;
+  // Cleared before the wait below, so that a selection arriving meanwhile is kept.
+  if (fresh) {
+    placement = undefined;
+    selected = undefined;
+    centerNext = undefined;
+  }
   try {
-    const layout = await layoutMap(model, measure);
-    if (draw !== latestDraw) return; // A newer model arrived while this one was being laid out.
+    const next = await layoutMap(picture, measure, placement);
+    if (draw !== latestDraw) return; // A newer picture arrived while this one was being laid out.
+    // The box being looked at stays where it is on the screen: the selected one, or the first in view.
+    const kept = fresh ? undefined : [...(selected ? [find(selected)] : []), ...map.querySelectorAll<SVGGElement>('.file')]
+      .find((e) => e && boxOf(e).bottom > 0 && e.dataset['id'] !== undefined && isPlaced(next, e.dataset['id']!));
+    const before = kept && { id: kept.dataset['id']!, at: boxOf(kept) };
+    layout = next;
+    placement = next.placement;
     size = { width: Math.ceil(layout.width), height: Math.ceil(layout.height) };
-    zoomed = false;
+    if (fresh) zoomed = false;
     map.replaceChildren(drawMap(layout));
     fitWidth();
+    setScale(scale);
+    if (fresh) map.scrollTo(0, 0);
+    const after = before && find(before.id);
+    if (before && after) map.scrollBy(boxOf(after).left - before.at.left, boxOf(after).top - before.at.top);
+    drawing = false;
+    if (centerNext) select(centerNext, true);
+    else markSelected();
+    centerNext = undefined;
     send({
       type: 'rendered', methods: layout.members.length, arrows: layout.edges.length,
       millis: Math.round(performance.now() - started), scale: Math.round(scale * 100) / 100,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    drawing = false;
     map.textContent = `The map could not be drawn. ${message}`;
     send({ type: 'failed', message });
   }
 }
+
+const isPlaced = (l: Layout, id: string) =>
+  l.members.some((m) => m.member.id === id) || l.files.some((f) => f.file.id === id) ||
+  l.classes.some((c) => c.cls.id === id) || l.groups.some((g) => g.group.id === id);
 
 function applyTheme({ dark, colors, fontFamily }: Theme): void {
   const root = document.documentElement;
@@ -70,15 +132,94 @@ function applyTheme({ dark, colors, fontFamily }: Theme): void {
   root.style.setProperty('--font', `"${fontFamily}", system-ui, sans-serif`);
 }
 
-function select(id: string): void {
-  for (const member of map.querySelectorAll<SVGElement>('[data-member-id]')) {
-    member.classList.toggle('selected', member.dataset['memberId'] === id);
+/** Marks the selected box with everything it calls and everything that calls it, and dims the other arrows. */
+function markSelected(): void {
+  const related = new Set<string>();
+  let hasArrows = false;
+  for (const edge of map.querySelectorAll<SVGGElement>('.edge')) {
+    const { from, to } = edge.dataset;
+    const on = selected !== undefined && (from === selected || to === selected);
+    edge.classList.toggle('on', on);
+    if (on) {
+      hasArrows = true;
+      related.add(from!).add(to!);
+      edge.parentElement!.insertBefore(edge, edge.parentElement!.querySelector('.member'));
+    }
+  }
+  map.classList.toggle('focused', hasArrows);
+  for (const box of map.querySelectorAll<SVGGElement>('[data-id]')) {
+    const id = box.dataset['id']!;
+    box.classList.toggle('selected', id === selected);
+    box.classList.toggle('related', id !== selected && related.has(id));
   }
 }
 
+function select(id: string, center: boolean): void {
+  selected = id;
+  markSelected();
+  const box = find(id);
+  if (!box) return;
+  const at = boxOf(box);
+  const outside = at.top < 0 || at.bottom > map.clientHeight || at.left < 0 || at.right > map.clientWidth;
+  if (center || outside) {
+    map.scrollBy(at.left + at.width / 2 - map.clientWidth / 2, at.top + at.height / 2 - map.clientHeight / 2);
+  }
+}
+
+/** What a click, or Enter, does to a box as a whole. */
+function activate(box: SVGGElement, focus: boolean, x: number, y: number): void {
+  const id = box.dataset['id']!;
+  select(id, false);
+  if (box.dataset['callers']) send({ type: 'callers', id: box.dataset['callers'], x, y });
+  else if (box.classList.contains('collapsed')) send({ type: 'toggle', id });
+  else if (!box.classList.contains('group')) send({ type: 'open', id, focus });
+}
+
 map.addEventListener('click', (event) => {
-  const member = (event.target as Element).closest<SVGElement>('[data-member-id]');
-  if (member) send({ type: 'select', id: member.dataset['memberId']! });
+  const target = event.target as Element;
+  const at = { x: event.clientX, y: event.clientY };
+  const part = target.closest<SVGGElement>('[data-toggle], [data-menu], [data-more], [data-action], [data-edge]');
+  const box = target.closest<SVGGElement>('[data-id]');
+  const data = part?.dataset;
+  if (data?.['toggle']) send({ type: 'toggle', id: data['toggle'] });
+  else if (data?.['menu']) send({ type: 'menu', id: data['menu'], ...at });
+  else if (data?.['edge']) send({ type: 'arrow', id: data['edge'], ...at });
+  else if (data?.['more']) {
+    select(box!.dataset['id']!, false);
+    send({ type: 'more', id: selected!, direction: data['more'] });
+  } else if (data?.['action']) {
+    select(box!.dataset['id']!, false);
+    send({ type: 'action', id: selected!, action: data['action'], ...at });
+  } else if (box) activate(box, false, at.x, at.y);
+  else {
+    selected = undefined;
+    markSelected();
+  }
+});
+
+map.addEventListener('contextmenu', (event) => {
+  event.preventDefault();
+  const box = (event.target as Element).closest<SVGGElement>('.member, .class');
+  if (!box) return;
+  select(box.dataset['id']!, false);
+  send({ type: 'menu', id: selected!, x: event.clientX, y: event.clientY });
+});
+
+document.addEventListener('keydown', (event) => {
+  const boxes = [...map.querySelectorAll<SVGGElement>('.nav')];
+  const current = selected === undefined ? null : find(selected);
+  if (event.key.startsWith('Arrow') && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    event.preventDefault();
+    const items = boxes.filter((b) => b !== current).map((element) => ({ element, box: boxOf(element) as Rect }));
+    const next = current ? nextBox(boxOf(current), items, event.key as Direction)?.element : boxes[0];
+    if (next) select(next.dataset['id']!, false);
+  } else if (current && (event.key === 'Enter' || event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
+    event.preventDefault();
+    const at = boxOf(current);
+    const point = { x: Math.round(at.left + 12), y: Math.round(at.bottom) };
+    if (event.key === 'Enter') activate(current, true, point.x, point.y);
+    else send({ type: 'menu', id: selected!, ...point });
+  }
 });
 
 new ResizeObserver(fitWidth).observe(map);
@@ -87,12 +228,7 @@ new ResizeObserver(fitWidth).observe(map);
 map.addEventListener('wheel', (event) => {
   if (!event.ctrlKey && !event.metaKey) return;
   event.preventDefault();
-  const next = Math.min(2, Math.max(0.2, scale * Math.exp(-event.deltaY / 300)));
-  const at = { x: map.scrollLeft + event.clientX, y: map.scrollTop + event.clientY };
-  const ratio = next / scale;
-  zoomed = true;
-  setScale(next);
-  map.scrollTo(at.x * ratio - event.clientX, at.y * ratio - event.clientY);
+  zoomAt(scale * Math.exp(-event.deltaY / 300), event.clientX, event.clientY);
 }, { passive: false });
 
 /** The plugin calls `connect` once the page has loaded, then talks through `receive`. */
@@ -103,8 +239,12 @@ const codeMap = {
   },
   receive(message: FromPlugin): void {
     if (message.type === 'theme') applyTheme(message.theme);
-    else if (message.type === 'model') void show(message.model);
-    else select(message.id);
+    else if (message.type === 'picture') void show(message.picture, message.fresh);
+    else if (message.type === 'zoom') zoom(message.step);
+    else {
+      if (drawing) centerNext = message.id;
+      select(message.id, true);
+    }
   },
 };
 Object.assign(window, { codeMap });

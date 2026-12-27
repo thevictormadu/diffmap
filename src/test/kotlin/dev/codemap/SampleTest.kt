@@ -1,14 +1,20 @@
 package dev.codemap
 
-import dev.codemap.model.Sample
+import dev.codemap.model.MapJson
+import dev.codemap.model.MapModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+
+/** Fixed maps that the layout and drawing tests share. */
+internal fun testMap(name: String): MapModel =
+    MapJson.decodeFromString(File(System.getProperty("codemap.testData"), "maps/$name.json").readText())
 
 class SampleTest {
     @Test
     fun `order service sample matches the plan`() {
-        val model = Sample.ORDER_SERVICE.load()
+        val model = testMap("order-service")
         assertEquals(
             listOf("OrderController.java", "OrderService.java", "OrderRepository.java", "EmailSender.java"),
             model.files.map { it.name },
@@ -22,7 +28,7 @@ class SampleTest {
 
     @Test
     fun `grouped sample has two groups and every file belongs to one`() {
-        val model = Sample.TWO_GROUPS.load()
+        val model = testMap("two-groups")
         assertEquals(listOf("order", "payment"), model.groups.map { it.name })
         assertEquals(model.groups.map { it.id }.toSet(), model.files.map { it.groupId }.toSet())
         assertEquals("service", model.files.single { it.name == "OrderService.java" }.layerLabel)
@@ -30,7 +36,7 @@ class SampleTest {
 
     @Test
     fun `large sample has 100 methods and no dangling arrows`() {
-        val model = Sample.HUNDRED_METHODS.load()
+        val model = testMap("hundred-methods")
         assertEquals(100, model.members.size)
         val ids = model.members.map { it.id }.toSet()
         assertEquals("IDs are unique", 100, ids.size)

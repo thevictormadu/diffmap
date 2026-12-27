@@ -1,9 +1,7 @@
 import ELK from 'elkjs/lib/elk.bundled.js';
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
-import {
-  fileName, memberLabel, memberTags, visibleGroups,
-  type MapClass, type MapEdge, type MapFile, type MapGroup, type MapMember, type MapModel,
-} from './model';
+import { placeFiles, type Placement } from './placement';
+import type { Picture, PictureClass, PictureEdge, PictureFile, PictureGroup, PictureMember, Tag } from './picture';
 
 /*
  * Methods are stacked in source order inside their class, and classes inside their file.
@@ -11,7 +9,10 @@ import {
  * routes an arrow through a file frame, and every method can be reached from the left and right
  * side of its own frame, no arrow has to pass over a method box.
  *
- * Each group is laid out on its own, left to right, and the groups are stacked with callers first.
+ * An arrow can also end at the header of a class, a collapsed file or a collapsed group. All of these, and the
+ * methods, are called anchors here.
+ *
+ * Each group is laid out on its own, left to right, and the groups are stacked in the order given.
  * That keeps the map narrow enough for a panel beside the editor. An arrow to another group leaves
  * on the right, runs around the outside, and enters its target's group from the left.
  *
@@ -23,12 +24,12 @@ export interface Rect extends Point { width: number; height: number }
 export type TextStyle = 'member' | 'tag' | 'title';
 export type Measure = (text: string, style: TextStyle) => number;
 
-export interface PlacedGroup extends Rect { group: MapGroup }
-export interface PlacedFile extends Rect { file: MapFile }
-export interface PlacedClass extends Rect { cls: MapClass }
-export interface PlacedTag extends Rect { text: string; kind: 'status' | 'flag' }
-export interface PlacedMember extends Rect { member: MapMember; tags: PlacedTag[] }
-export interface PlacedEdge { edge: MapEdge; points: Point[]; crossesGroups: boolean }
+export interface PlacedGroup extends Rect { group: PictureGroup }
+export interface PlacedFile extends Rect { file: PictureFile }
+export interface PlacedClass extends Rect { cls: PictureClass }
+export interface PlacedTag extends Rect, Tag {}
+export interface PlacedMember extends Rect { member: PictureMember; tags: PlacedTag[] }
+export interface PlacedEdge { edge: PictureEdge; points: Point[]; crossesGroups: boolean }
 
 export interface Layout {
   width: number;
@@ -38,9 +39,14 @@ export interface Layout {
   classes: PlacedClass[];
   members: PlacedMember[];
   edges: PlacedEdge[];
+  /** Pass this to the next layout of the same map to keep every file in place. */
+  placement: Placement;
 }
 
 export const HEADER = 26;
+export const NOTE = 16;
+/** Room for the arrow that opens and closes a box, and for a class's menu button. */
+export const BUTTON = 16;
 const ROW = 26;
 const GAP = 6;
 const PAD = 12;
@@ -55,68 +61,76 @@ const LOOP_IN_DY = 6;
 const elk = new ELK();
 
 interface Block {
-  file: MapFile;
+  file: PictureFile;
   width: number;
   height: number;
   classes: PlacedClass[];
   members: PlacedMember[];
+  anchors: Map<string, Rect>;
   localEdges: PlacedEdge[];
 }
 
-export async function layoutMap(model: MapModel, measure: Measure): Promise<Layout> {
-  const fileOfMember = indexMembers(model);
-  const edges = model.edges.filter((e) => {
-    if (fileOfMember.has(e.from) && fileOfMember.has(e.to)) return true;
-    throw new Error(`Arrow ${e.from} -> ${e.to} points at a member that is not in the model`);
-  });
-  const isLocal = (e: MapEdge) => fileOfMember.get(e.from) === fileOfMember.get(e.to);
+export async function layoutMap(picture: Picture, measure: Measure, previous?: Placement): Promise<Layout> {
+  const placement = await placeFiles(elk, picture, previous);
+  const homes = indexAnchors(picture);
+  const homeOf = (id: string) => homes.get(id)!;
+  for (const e of picture.edges) {
+    if (!homes.has(e.from) || !homes.has(e.to)) throw new Error(`Arrow ${e.from} -> ${e.to} points at something that is not drawn`);
+  }
+  const isLocal = (e: PictureEdge) => homeOf(e.from) === homeOf(e.to);
 
-  const blocks = model.files.map((file) =>
-    buildBlock(file, model, edges.filter((e) => isLocal(e) && fileOfMember.get(e.from) === file.id), measure));
-  const rows = new Map(blocks.flatMap((b) => b.members.map((m) => [m.member.id, m] as const)));
-  const crossEdges = edges.filter((e) => !isLocal(e));
+  const blocks = picture.files.map((file) =>
+    buildBlock(file, picture, picture.edges.filter((e) => isLocal(e) && homeOf(e.from) === file.id), measure));
+  const crossEdges = picture.edges.filter((e) => !isLocal(e));
 
-  const groups = visibleGroups(model);
-  const groupIds = new Set(groups.map((g) => g.id));
-  const groupOfFile = new Map(model.files.map((f) => [f.id, groupIds.has(f.groupId ?? '') ? f.groupId! : null]));
-  const groupOf = (memberId: string) => groupOfFile.get(fileOfMember.get(memberId)!) ?? null;
-  const crossesGroups = (e: MapEdge) => groupOf(e.from) !== groupOf(e.to);
+  const groupIds = new Set(picture.groups.map((g) => g.id));
+  const groupOfFile = new Map(picture.files.map((f) => [f.id, f.groupId !== null && groupIds.has(f.groupId) ? f.groupId : null]));
+  // A collapsed group is its own home.
+  const groupOf = (id: string) => (groupIds.has(homeOf(id)) ? homeOf(id) : groupOfFile.get(homeOf(id)) ?? null);
+  const crossesGroups = (e: PictureEdge) => groupOf(e.from) !== groupOf(e.to);
   const outer = crossEdges.filter(crossesGroups);
 
-  const sections = await Promise.all([...groups, null].flatMap((group) => {
+  const sections = await Promise.all([null, ...picture.groups].flatMap((group) => {
     const id = group?.id ?? null;
+    if (group?.collapsed) return [Promise.resolve(collapsedSection(group, outer, measure))];
     const own = blocks.filter((b) => groupOfFile.get(b.file.id) === id);
     if (own.length === 0) return [];
     return [layoutSection({
-      group, blocks: own, rows,
+      group, blocks: own, placement, titleWidth: group ? measure(group.name, 'title') + BUTTON + 2 * PAD : 0,
       inner: crossEdges.filter((e) => !crossesGroups(e) && groupOf(e.from) === id),
       exits: unique(outer.filter((e) => groupOf(e.from) === id).map((e) => e.from)),
       entries: unique(outer.filter((e) => groupOf(e.to) === id).map((e) => e.to)),
     })];
   }));
 
-  const result: Layout = { width: 0, height: 0, groups: [], files: [], classes: [], members: [], edges: [] };
-  const stack = stackSections(callersFirst(sections, outer, groupOf), outer);
+  const result: Layout = { width: 0, height: 0, groups: [], files: [], classes: [], members: [], edges: [], placement };
+  if (sections.length === 0) return result;
+  const anchors = new Map<string, Rect>();
+  const stack = stackSections(sections, outer);
   result.width = stack.width;
   result.height = stack.height;
   for (const { section, x, y } of stack.placed) {
     const move = <T extends Point>(p: T): T => ({ ...p, x: p.x + x, y: p.y + y });
-    if (section.group) result.groups.push({ group: section.group, x, y, width: section.width, height: section.height });
+    if (section.group) {
+      const box = { x, y, width: section.width, height: section.height };
+      result.groups.push({ group: section.group, ...box });
+      anchors.set(section.group.id, box);
+    }
     for (const block of section.blocks) {
       const at = move(section.position.get(block.file.id)!);
       const moveIn = <T extends Point>(p: T): T => ({ ...p, x: p.x + at.x, y: p.y + at.y });
       result.files.push({ file: block.file, x: at.x, y: at.y, width: block.width, height: block.height });
       result.classes.push(...block.classes.map(moveIn));
+      for (const [id, box] of block.anchors) anchors.set(id, moveIn(box));
       result.members.push(...block.members.map((m) => ({ ...moveIn(m), tags: m.tags.map(moveIn) })));
       result.edges.push(...block.localEdges.map((e) => ({ ...e, points: e.points.map(moveIn) })));
     }
   }
 
-  // Routes end at the frame of a file. The last stretch to the method itself is a straight line.
-  const placed = new Map(result.members.map((m) => [m.member.id, m]));
-  const join = (edge: MapEdge, route: Point[], crosses: boolean) => {
-    const from = placed.get(edge.from)!;
-    const to = placed.get(edge.to)!;
+  // Routes end at the frame of a file. The last stretch to the anchor itself is a straight line.
+  const join = (edge: PictureEdge, route: Point[], crosses: boolean) => {
+    const from = anchors.get(edge.from)!;
+    const to = anchors.get(edge.to)!;
     result.edges.push({
       edge, crossesGroups: crosses,
       points: simplify([
@@ -132,12 +146,12 @@ export async function layoutMap(model: MapModel, measure: Measure): Promise<Layo
 }
 
 interface Section {
-  group: MapGroup | null;
+  group: PictureGroup | null;
   blocks: Block[];
   width: number;
   height: number;
   position: Map<string, Point>;
-  routes: { edge: MapEdge; points: Point[] }[];
+  routes: { edge: PictureEdge; points: Point[] }[];
   /** From a method's file to the right side of the section, and from the left side to a method's file. */
   exits: Map<string, Point[]>;
   entries: Map<string, Point[]>;
@@ -146,8 +160,8 @@ interface Section {
 const unique = <T>(items: T[]): T[] => [...new Set(items)];
 
 async function layoutSection(input: {
-  group: MapGroup | null; blocks: Block[]; rows: Map<string, PlacedMember>;
-  inner: MapEdge[]; exits: string[]; entries: string[];
+  group: PictureGroup | null; blocks: Block[]; placement: Placement; titleWidth: number;
+  inner: PictureEdge[]; exits: string[]; entries: string[];
 }): Promise<Section> {
   const { group, blocks, inner, exits, entries } = input;
   const graph = await elk.layout(toElkGraph(input));
@@ -167,22 +181,20 @@ async function layoutSection(input: {
   };
 }
 
-/** Repeatedly takes the section that the fewest remaining sections call. Ties keep the given order. */
-function callersFirst(sections: Section[], outer: MapEdge[], groupOf: (id: string) => string | null): Section[] {
-  const left = [...sections];
-  const ordered: Section[] = [];
-  const idOf = (s: Section) => s.group?.id ?? null;
-  while (left.length > 0) {
-    const waiting = new Set(left.map(idOf));
-    const calls = left.map((s) =>
-      outer.filter((e) => groupOf(e.to) === idOf(s) && waiting.has(groupOf(e.from))).length);
-    ordered.push(...left.splice(calls.indexOf(Math.min(...calls)), 1));
-  }
-  return ordered;
+/** Every arrow to or from a collapsed group meets its one small box. */
+function collapsedSection(group: PictureGroup, outer: PictureEdge[], measure: Measure): Section {
+  const width = 3 * PAD + BUTTON + measure(group.name, 'title') + measure(group.summary, 'tag');
+  const height = HEADER + 6;
+  const at = (x: number): Point[] => [{ x, y: height / 2 }];
+  return {
+    group, blocks: [], width, height, position: new Map(), routes: [],
+    exits: new Map(outer.some((e) => e.from === group.id) ? [[group.id, at(width)]] : []),
+    entries: new Map(outer.some((e) => e.to === group.id) ? [[group.id, at(0)]] : []),
+  };
 }
 
 /** Stacks the sections and keeps free lanes beside and between them for arrows from group to group. */
-function stackSections(sections: Section[], outer: MapEdge[]) {
+function stackSections(sections: Section[], outer: PictureEdge[]) {
   const inset = 3 * LANE;
   const leftGutter = MARGIN + LANE * Math.max(0, ...sections.map((s) => s.entries.size));
   const right = leftGutter + Math.max(...sections.map((s) => s.width));
@@ -219,7 +231,7 @@ function stackSections(sections: Section[], outer: MapEdge[]) {
     placed,
     width: right + lanes.length * LANE + MARGIN,
     height: y + MARGIN,
-    routeOuter(edge: MapEdge): Point[] {
+    routeOuter(edge: PictureEdge): Point[] {
       const { rightX, gapY, leftX } = laneOf.get(edge.to)!;
       const at = placed.find((p) => p.section.entries.has(edge.to))!;
       const out = exitPoints(edge.from);
@@ -232,79 +244,80 @@ function stackSections(sections: Section[], outer: MapEdge[]) {
   };
 }
 
-function indexMembers(model: MapModel): Map<string, string> {
-  const fileOfClass = new Map(model.classes.map((c) => [c.id, c.fileId]));
-  return new Map(model.members.map((m) => [m.id, fileOfClass.get(m.classId) ?? '']));
+/** The box that holds each anchor: a file, or a collapsed group for itself. */
+function indexAnchors(picture: Picture): Map<string, string> {
+  const fileOfClass = new Map(picture.classes.map((c) => [c.id, c.fileId]));
+  return new Map([
+    ...picture.groups.filter((g) => g.collapsed).map((g) => [g.id, g.id] as const),
+    ...picture.files.map((f) => [f.id, f.id] as const),
+    ...fileOfClass,
+    ...picture.members.map((m) => [m.id, fileOfClass.get(m.classId)!] as const),
+  ]);
 }
 
-function buildBlock(file: MapFile, model: MapModel, localEdges: MapEdge[], measure: Measure): Block {
+function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge[], measure: Measure): Block {
   const classesIn = (parent: string | null) =>
-    model.classes.filter((c) => c.fileId === file.id && c.parentClassId === parent);
-  const membersOf = (c: MapClass) => model.members.filter((m) => m.classId === c.id);
+    picture.classes.filter((c) => c.fileId === file.id && c.parentClassId === parent);
+  const membersOf = (c: PictureClass) => picture.members.filter((m) => m.classId === c.id);
   const tagWidth = (text: string) => measure(text, 'tag') + 2 * TAG_PAD;
+  const notesWidth = (notes: string[]) => Math.max(0, ...notes.map((n) => measure(n, 'tag')));
 
-  const rowWidth = (m: MapMember) =>
-    2 * PAD + measure(memberLabel(m), 'member') +
-    memberTags(m).reduce((sum, t) => sum + TAG_GAP + tagWidth(t.text), 0);
-  const classWidth = (c: MapClass): number =>
+  const rowWidth = (m: PictureMember) =>
+    2 * PAD + measure(m.label, 'member') + m.tags.reduce((sum, t) => sum + TAG_GAP + tagWidth(t.text), 0);
+  const classWidth = (c: PictureClass): number =>
     2 * PAD + Math.max(
-      measure(classTitle(c), 'title'),
+      measure(c.title, 'title') + PAD + BUTTON,
+      notesWidth(c.notes),
       ...membersOf(c).map(rowWidth),
       ...classesIn(c.id).map(classWidth));
 
-  const contentWidth = Math.max(
-    fileHeaderWidth(file, measure), ...classesIn(null).map(classWidth));
+  const headerWidth = BUTTON + measure(file.name, 'title') + (file.label ? PAD + measure(file.label, 'tag') : 0);
+  const contentWidth = Math.max(headerWidth, notesWidth(file.notes), ...classesIn(null).map(classWidth));
 
   const classes: PlacedClass[] = [];
   const members: PlacedMember[] = [];
+  const anchors = new Map<string, Rect>();
 
   /** Places a class at the given corner and returns the y just below it. */
-  const place = (c: MapClass, x: number, top: number, width: number): number => {
+  const place = (c: PictureClass, x: number, top: number, width: number): number => {
     const box: PlacedClass = { cls: c, x, y: top, width, height: 0 };
     classes.push(box);
-    let y = top + HEADER;
+    anchors.set(c.id, { x, y: top, width, height: HEADER });
+    let y = top + HEADER + c.notes.length * NOTE + (c.notes.length > 0 ? GAP : 0);
     for (const m of membersOf(c)) {
       const row = { x: x + PAD, y, width: width - 2 * PAD, height: ROW };
-      let tagX = row.x + PAD + measure(memberLabel(m), 'member');
-      const tags = memberTags(m).map((t): PlacedTag => {
+      let tagX = row.x + PAD + measure(m.label, 'member');
+      const tags = m.tags.map((t): PlacedTag => {
         const tag = { ...t, x: tagX + TAG_GAP, y: y + 5, width: tagWidth(t.text), height: ROW - 10 };
         tagX = tag.x + tag.width;
         return tag;
       });
       members.push({ member: m, tags, ...row });
+      anchors.set(m.id, row);
       y += ROW + GAP;
     }
     for (const nested of classesIn(c.id)) y = place(nested, x + PAD, y, width - 2 * PAD) + GAP;
-    box.height = y - GAP + PAD - top;
+    box.height = Math.max(HEADER, y - GAP + PAD - top);
     return top + box.height;
   };
 
-  let y = HEADER;
+  const inner = contentWidth + 2 * PAD;
+  anchors.set(file.id, { x: 0, y: 0, width: inner, height: HEADER });
+  let y = HEADER + file.notes.length * NOTE + (file.notes.length > 0 ? GAP : 0);
   for (const c of classesIn(null)) y = place(c, PAD, y, contentWidth) + PAD;
 
-  const inner = contentWidth + 2 * PAD;
-  const { routed, gutter } = routeLocalEdges(localEdges, members, inner);
-  return { file, width: inner + gutter, height: y, classes, members, localEdges: routed };
-}
-
-function fileHeaderWidth(file: MapFile, measure: Measure): number {
-  const label = file.layerLabel ? PAD + measure(file.layerLabel, 'tag') : 0;
-  return measure(fileName(file), 'title') + label;
-}
-
-export function classTitle(c: MapClass): string {
-  return c.kind === 'class' ? c.name : `${c.kind} ${c.name}`;
+  const { routed, gutter } = routeLocalEdges(localEdges, anchors, inner);
+  return { file, width: inner + gutter, height: y, classes, members, anchors, localEdges: routed };
 }
 
 /** Gives every call inside a file its own vertical lane wherever two would overlap. */
-function routeLocalEdges(edges: MapEdge[], members: PlacedMember[], gutterStart: number) {
-  const row = new Map(members.map((m) => [m.member.id, m]));
+function routeLocalEdges(edges: PictureEdge[], row: Map<string, Rect>, gutterStart: number) {
   const laneEnds: { top: number; bottom: number }[][] = [];
   const spans = edges.map((edge) => {
     const from = row.get(edge.from)!;
     const to = row.get(edge.to)!;
-    const start = { x: from.x + from.width, y: from.y + ROW / 2 + OUT_DY };
-    const end = { x: to.x + to.width, y: to.y + ROW / 2 + LOOP_IN_DY };
+    const start = { x: from.x + from.width, y: from.y + from.height / 2 + OUT_DY };
+    const end = { x: to.x + to.width, y: to.y + to.height / 2 + LOOP_IN_DY };
     return { edge, start, end, top: Math.min(start.y, end.y), bottom: Math.max(start.y, end.y) };
   });
   // Short calls take the inner lanes, which keeps the long ones from being crossed.
@@ -319,9 +332,9 @@ function routeLocalEdges(edges: MapEdge[], members: PlacedMember[], gutterStart:
   return { routed, gutter: laneEnds.length * LANE };
 }
 
-function toElkGraph({ group, blocks, rows, inner, exits, entries }: {
-  group: MapGroup | null; blocks: Block[]; rows: Map<string, PlacedMember>;
-  inner: MapEdge[]; exits: string[]; entries: string[];
+function toElkGraph({ group, blocks, placement, titleWidth, inner, exits, entries }: {
+  group: PictureGroup | null; blocks: Block[]; placement: Placement; titleWidth: number;
+  inner: PictureEdge[]; exits: string[]; entries: string[];
 }): ElkNode {
   const sources = new Set([...inner.map((e) => e.from), ...exits]);
   const targets = new Set([...inner.map((e) => e.to), ...entries]);
@@ -338,13 +351,19 @@ function toElkGraph({ group, blocks, rows, inner, exits, entries }: {
     'elk.layered.spacing.edgeNodeBetweenLayers': '18',
     'elk.layered.spacing.edgeEdgeBetweenLayers': '10',
     'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
-    'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+    // Columns and order are already decided, so ELK only makes room and routes the arrows.
+    'elk.separateConnectedComponents': 'false',
+    'elk.layered.cycleBreaking.strategy': 'INTERACTIVE',
+    'elk.layered.layering.strategy': 'INTERACTIVE',
+    'elk.layered.crossingMinimization.strategy': 'INTERACTIVE',
   };
   const section: ElkNode = {
     id: 'section',
     layoutOptions: {
       ...spacing,
       'elk.portConstraints': 'FIXED_SIDE',
+      'elk.nodeSize.constraints': 'MINIMUM_SIZE',
+      'elk.nodeSize.minimum': `(${titleWidth}, 0)`,
       'elk.padding': group ? `[top=${HEADER + 4},left=${PAD},bottom=${PAD},right=${PAD}]` : '[top=0,left=0,bottom=0,right=0]',
     },
     ports: [...exits.map((id) => port(`exit:${id}`, 'EAST')), ...entries.map((id) => port(`entry:${id}`, 'WEST'))],
@@ -352,9 +371,12 @@ function toElkGraph({ group, blocks, rows, inner, exits, entries }: {
       id: b.file.id,
       width: b.width,
       height: b.height,
-      layoutOptions: { 'elk.portConstraints': 'FIXED_POS' },
-      ports: b.members.flatMap(({ member: { id } }) => {
-        const mid = rows.get(id)!.y + ROW / 2;
+      // Far enough apart that no two columns or places can overlap.
+      x: placement.column.get(b.file.id)! * 100_000,
+      y: placement.order.get(b.file.id)! * 100_000,
+      layoutOptions: { 'elk.portConstraints': 'FIXED_POS', 'elk.alignment': 'LEFT' },
+      ports: [...b.anchors].flatMap(([id, box]) => {
+        const mid = box.y + box.height / 2;
         return [
           ...(targets.has(id) ? [port(`${id}:in`, 'WEST', { x: 0, y: mid })] : []),
           ...(sources.has(id) ? [port(`${id}:out`, 'EAST', { x: b.width, y: mid + OUT_DY })] : []),

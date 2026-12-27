@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import small from '../../src/main/resources/samples/order-service.json';
-import grouped from '../../src/main/resources/samples/two-groups.json';
-import large from '../../src/main/resources/samples/hundred-methods.json';
+import small from '../../src/test/resources/maps/order-service.json';
+import grouped from '../../src/test/resources/maps/two-groups.json';
+import large from '../../src/test/resources/maps/hundred-methods.json';
 import { arrowsOverMethods } from '../src/geometry';
 import { layoutMap, type Layout, type Rect } from '../src/layout';
-import type { MapModel } from '../src/model';
+import { nextBox } from '../src/keys';
+import type { Picture } from '../src/picture';
+import { pictureOf, type MapModel } from './map-model';
 
 const measure = (text: string) => text.length * 7;
-const lay = (model: unknown) => layoutMap(model as MapModel, measure);
+const lay = (model: unknown) => layoutMap(pictureOf(model as MapModel), measure);
 
 const inside = (inner: Rect, outer: Rect) =>
   inner.x > outer.x && inner.y > outer.y &&
@@ -64,7 +66,7 @@ test('two groups: each box holds exactly its own files', async () => {
   for (const g of layout.groups) {
     for (const f of layout.files) {
       const own = f.file.groupId === g.group.id;
-      assert.ok(own ? inside(f, g) : !overlap(f, g), `${f.file.path} is ${own ? 'inside' : 'outside'} ${g.group.name}`);
+      assert.ok(own ? inside(f, g) : !overlap(f, g), `${f.file.name} is ${own ? 'inside' : 'outside'} ${g.group.name}`);
     }
   }
   assert.ok(!overlap(layout.groups[0]!, layout.groups[1]!));
@@ -97,7 +99,7 @@ test('the check itself notices an arrow drawn over a method', async () => {
   const layout = await lay(small);
   const box = layout.members[0]!;
   layout.edges.push({
-    edge: { from: 'a', to: 'b', kind: 'calls', certainty: 'exact' }, crossesGroups: false,
+    edge: { id: 'x', from: 'a', to: 'b', certainty: 'exact', count: 1, tooltip: '' }, crossesGroups: false,
     points: [{ x: box.x - 5, y: box.y + 9 }, { x: box.x + box.width + 5, y: box.y + 9 }],
   });
   assert.equal(arrowsOverMethods(layout).length, 1);
@@ -105,14 +107,14 @@ test('the check itself notices an arrow drawn over a method', async () => {
 
 test('OrderService.java frames both of its classes', async () => {
   const layout = await lay(small);
-  const file = layout.files.find((f) => f.file.path.endsWith('OrderService.java'))!;
-  const names = layout.classes.filter((c) => inside(c, file)).map((c) => c.cls.name);
+  const file = layout.files.find((f) => f.file.name === 'OrderService.java')!;
+  const names = layout.classes.filter((c) => inside(c, file)).map((c) => c.cls.title);
   assert.deepEqual(names, ['OrderService', 'PriceCalculator']);
 });
 
 test('files run left to right from caller to callee', async () => {
   const layout = await lay(small);
-  const x = (name: string) => layout.files.find((f) => f.file.path.endsWith(`/${name}.java`))!.x;
+  const x = (name: string) => layout.files.find((f) => f.file.name === `${name}.java`)!.x;
   assert.ok(x('OrderController') < x('OrderService'));
   assert.ok(x('OrderService') < x('OrderRepository'));
   assert.equal(x('OrderRepository'), x('EmailSender'));
@@ -122,4 +124,94 @@ test('an arrow to an unknown member is an error, not a missing arrow', async () 
   const broken = structuredClone(small) as unknown as MapModel;
   broken.edges[0]!.to = 'nowhere';
   await assert.rejects(lay(broken), /nowhere/);
+});
+
+/** A picture with arrows to a class header, a collapsed file and a collapsed group, plus a loop and notes. */
+function mixed(): Picture {
+  const picture = pictureOf(grouped as unknown as MapModel);
+  const [first] = picture.files;
+  const closed = picture.files.find((f) => f.groupId === first!.groupId && f !== first)!;
+  const hidden = new Set(picture.classes.filter((c) => c.fileId === closed.id).map((c) => c.id));
+  const gone = new Set(picture.members.filter((m) => hidden.has(m.classId)).map((m) => m.id));
+  closed.collapsed = true;
+  closed.notes = ['3 methods, 1 changed'];
+  picture.classes = picture.classes.filter((c) => !hidden.has(c.id));
+  picture.members = picture.members.filter((m) => !gone.has(m.id));
+  picture.classes[0]!.notes = ['2 changed fields hidden'];
+  const seen = new Set<string>();
+  picture.edges = picture.edges.flatMap((e) => {
+    const edge = { ...e, from: gone.has(e.from) ? closed.id : e.from, to: gone.has(e.to) ? closed.id : e.to };
+    const key = `${edge.from} ${edge.to}`;
+    if (edge.from === edge.to || seen.has(key)) return [];
+    seen.add(key);
+    return [edge];
+  });
+  const last = picture.classes.at(-1)!;
+  const start = picture.members[0]!.id;
+  picture.edges.push(
+    { id: 'loop', from: start, to: start, certainty: 'exact', count: 1, tooltip: '' },
+    { id: 'creates', from: start, to: last.id, certainty: 'exact', count: 2, tooltip: '' },
+    { id: 'group', from: start, to: 'g:far', certainty: 'exact', count: 1, tooltip: '' });
+  picture.groups.push({ id: 'g:far', name: 'far', collapsed: true, summary: '6 changed methods' });
+  return picture;
+}
+
+test('arrows reach class headers, collapsed files, collapsed groups and loop back', async () => {
+  const picture = mixed();
+  const layout = await layoutMap(picture, measure);
+  assert.equal(layout.edges.length, picture.edges.length);
+  assert.deepEqual(arrowsOverMethods(layout), []);
+  assertNested(layout);
+  const far = layout.groups.at(-1)!;
+  assert.equal(layout.edges.find((e) => e.edge.id === 'group')!.points.at(-1)!.x, far.x);
+});
+
+const shape = (l: Layout) => {
+  const columns = [...new Set(l.files.map((f) => f.x))].sort((a, b) => a - b);
+  return new Map(l.files.map((f) => [f.file.id, { column: columns.indexOf(f.x), y: f.y }]));
+};
+
+for (const [name, model] of [['order service', small], ['two groups', grouped], ['100 methods', large]] as const) {
+  test(`${name}: showing and hiding members keeps every column and order`, async () => {
+    const full = pictureOf(model as unknown as MapModel);
+    const before = await layoutMap(full, measure);
+    // Every other member goes, as if its toggle were off, and every class gets wider.
+    const kept = full.members.filter((_, i) => i % 2 === 0);
+    const ids = new Set(kept.map((m) => m.id));
+    const fewer: Picture = {
+      ...full, members: kept.map((m) => ({ ...m, label: `${m.label} with a longer name` })),
+      edges: full.edges.filter((e) => ids.has(e.from) && ids.has(e.to)),
+    };
+    const after = await layoutMap(fewer, measure, before.placement);
+    const again = await layoutMap(full, measure, after.placement);
+    const [a, b] = [shape(before), shape(after)];
+    for (const [p, at] of a) {
+      assert.equal(b.get(p)!.column, at.column, `${p} stays in its column`);
+      for (const [q, other] of a) {
+        if (other.column === at.column && at.y < other.y) assert.ok(b.get(p)!.y < b.get(q)!.y, `${p} stays above ${q}`);
+      }
+    }
+    assert.deepEqual(shape(again), a, 'and flipping back restores the map');
+  });
+}
+
+test('a file added later goes beside its caller and moves no other file to another column', async () => {
+  const picture = pictureOf(small as unknown as MapModel);
+  const before = await layoutMap(picture, measure);
+  const caller = picture.files[0]!;
+  const added = { ...caller, id: 'New.java', name: 'New.java', notes: ['new'] };
+  const more = { ...picture, files: [...picture.files, added], links: [...picture.links, { from: caller.id, to: 'New.java' }] };
+  const after = await layoutMap(more, measure, before.placement);
+  const [a, b] = [shape(before), shape(after)];
+  for (const [id, at] of a) assert.equal(b.get(id)!.column, at.column);
+  assert.equal(b.get('New.java')!.column, b.get(caller.id)!.column + 1);
+});
+
+test('arrow keys pick the nearest box ahead', () => {
+  const at = (name: string, x: number, y: number) => ({ name, box: { x, y, width: 10, height: 10 } });
+  const all = [at('right', 50, 0), at('far right', 200, 0), at('below', 0, 30), at('aside', 20, 90)];
+  const from = { x: 0, y: 0, width: 10, height: 10 };
+  assert.equal(nextBox(from, all, 'ArrowRight')?.name, 'right');
+  assert.equal(nextBox(from, all, 'ArrowDown')?.name, 'below');
+  assert.equal(nextBox(from, all, 'ArrowLeft'), undefined);
 });

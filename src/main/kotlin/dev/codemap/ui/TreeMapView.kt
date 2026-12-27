@@ -1,19 +1,26 @@
 package dev.codemap.ui
 
 import com.intellij.ui.ColoredTreeCellRenderer
+import com.intellij.ui.PopupHandler
 import com.intellij.ui.SimpleTextAttributes
+import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.tree.TreeUtil
 import dev.codemap.model.Certainty
-import dev.codemap.model.ClassKind
-import dev.codemap.model.MapClass
-import dev.codemap.model.MapMember
-import dev.codemap.model.MapModel
-import dev.codemap.model.Status
+import dev.codemap.view.Picture
+import dev.codemap.view.PictureClass
+import dev.codemap.view.PictureFile
+import dev.codemap.view.PictureMember
 import java.awt.BorderLayout
+import java.awt.Component
+import java.awt.Point
+import java.awt.event.KeyAdapter
+import java.awt.event.KeyEvent
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
 import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.JTree
@@ -21,7 +28,7 @@ import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 
 /** Shown when the IDE has no web browser: file, class, method, then the methods it calls. */
-class TreeMapView(private val onSelect: (memberId: String) -> Unit) : MapView {
+class TreeMapView(private val events: MapEvents) : MapView {
     private val treeModel = DefaultTreeModel(DefaultMutableTreeNode())
     internal val tree = Tree(treeModel)
 
@@ -37,21 +44,59 @@ class TreeMapView(private val onSelect: (memberId: String) -> Unit) : MapView {
         tree.isRootVisible = false
         tree.showsRootHandles = true
         tree.cellRenderer = EntryRenderer()
-        tree.addTreeSelectionListener { event ->
-            val entry = (event.newLeadSelectionPath?.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? Entry
-            entry?.memberId?.let(onSelect)
+        tree.addMouseListener(object : MouseAdapter() {
+            override fun mouseClicked(event: MouseEvent) {
+                if (event.button == MouseEvent.BUTTON1 && tree.getPathForLocation(event.x, event.y) != null) activate(event.point, focus = false)
+            }
+        })
+        tree.addMouseListener(object : PopupHandler() {
+            override fun invokePopup(component: Component, x: Int, y: Int) {
+                TreeUtil.selectPath(tree, tree.getPathForLocation(x, y) ?: return)
+                selected()?.takeIf { it.hasMenu }?.let { events.openMenu(it.id, RelativePoint(tree, Point(x, y))) }
+            }
+        })
+        tree.addKeyListener(object : KeyAdapter() {
+            override fun keyPressed(event: KeyEvent) {
+                if (event.keyCode != KeyEvent.VK_ENTER) return
+                event.consume()
+                activate(tree.getPathBounds(tree.selectionPath ?: return)!!.location, focus = true)
+            }
+        })
+    }
+
+    private fun selected() = (tree.selectionPath?.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? Entry
+
+    internal fun activate(at: Point, focus: Boolean) {
+        val entry = selected() ?: return
+        when {
+            entry.callersOf != null -> events.listCallers(entry.callersOf, RelativePoint(tree, at))
+            entry.collapsed -> events.toggle(entry.id)
+            else -> events.open(entry.id, focus)
         }
     }
 
-    override fun show(model: MapModel) {
-        treeModel.setRoot(buildTree(model))
+    override fun show(picture: Picture, fresh: Boolean) {
+        val before = selected()?.id
+        treeModel.setRoot(buildTree(picture))
         TreeUtil.expandAll(tree)
+        if (!fresh && before != null) select(before)
     }
+
+    override fun select(id: String) {
+        val node = TreeUtil.treeNodeTraverser(treeModel.root as DefaultMutableTreeNode).filterIsInstance<DefaultMutableTreeNode>()
+            .firstOrNull { (it.userObject as? Entry)?.id == id } ?: return
+        TreeUtil.selectPath(tree, TreeUtil.getPathFromRoot(node))
+    }
+
+    /** A tree has nothing to zoom. */
+    override fun zoom(step: Zoom) = Unit
 
     override fun dispose() = Unit
 
-    /** [memberId] is set on methods and calls, so both can be selected. */
-    data class Entry(val text: String, val detail: String, val memberId: String? = null)
+    data class Entry(
+        val text: String, val detail: String, val id: String,
+        val hasMenu: Boolean = false, val collapsed: Boolean = false, val callersOf: String? = null,
+    )
 
     private class EntryRenderer : ColoredTreeCellRenderer() {
         override fun customizeCellRenderer(
@@ -64,38 +109,45 @@ class TreeMapView(private val onSelect: (memberId: String) -> Unit) : MapView {
     }
 }
 
-internal fun buildTree(model: MapModel): DefaultMutableTreeNode {
-    val members = model.members.associateBy { it.id }
-    val classes = model.classes.associateBy { it.id }
+internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
+    val members = picture.members.associateBy { it.id }
+    val classes = picture.classes.associateBy { it.id }
+    val names = picture.groups.associate { it.id to it.name } + picture.files.associate { it.id to it.name } + classes.mapValues { it.value.title } +
+        members.mapValues { "${classes.getValue(it.value.classId).title}.${it.value.label}" }
 
-    fun methodNode(member: MapMember) = node(member.label(), member.detail(), member.id).apply {
-        model.edges.filter { it.from == member.id }.sortedBy { it.order }.forEach { edge ->
-            val target = members.getValue(edge.to)
-            val possible = if (edge.certainty == Certainty.POSSIBLE) "possible" else ""
-            add(node("calls ${classes.getValue(target.classId).name}.${target.label()}", possible, target.id))
-        }
+    fun calls(id: String) = picture.edges.filter { it.from == id }.map { edge ->
+        val detail = listOfNotNull("possible".takeIf { edge.certainty == Certainty.POSSIBLE }, "×${edge.count}".takeIf { edge.count > 1 })
+        node(TreeMapView.Entry("calls ${names.getValue(edge.to)}", detail.joinToString(", "), edge.to, hasMenu = edge.to in members || edge.to in classes))
     }
 
-    fun classNode(cls: MapClass): DefaultMutableTreeNode =
-        node(cls.name, if (cls.kind == ClassKind.CLASS) "" else cls.kind.name.lowercase()).apply {
-            model.members.filter { it.classId == cls.id }.forEach { add(methodNode(it)) }
-            model.classes.filter { it.parentClassId == cls.id }.forEach { add(classNode(it)) }
-        }
+    fun methodNode(member: PictureMember) =
+        node(TreeMapView.Entry(member.label, member.tags.joinToString(", ") { it.text }, member.id, hasMenu = true), calls(member.id))
 
+    fun classNode(cls: PictureClass): DefaultMutableTreeNode = node(
+        TreeMapView.Entry(cls.title, cls.notes.joinToString(", "), cls.id, hasMenu = true),
+        calls(cls.id) + picture.members.filter { it.classId == cls.id }.map(::methodNode) +
+            picture.classes.filter { it.parentClassId == cls.id }.map(::classNode),
+    )
+
+    fun fileNode(file: PictureFile) = node(
+        TreeMapView.Entry(
+            file.name, (listOf(file.status.name.lowercase().takeIf { it != "existing" }, file.label) + file.notes).filterNotNull().joinToString(", "),
+            file.id, collapsed = file.collapsed, callersOf = file.callersOf,
+        ),
+        calls(file.id) + picture.classes.filter { it.fileId == file.id && it.parentClassId == null }.map(::classNode),
+    )
+
+    val groups = picture.groups.map { it.id }.toSet()
     return DefaultMutableTreeNode().apply {
-        model.files.forEach { file ->
-            add(node(file.name, file.status.word()).apply {
-                model.classes.filter { it.fileId == file.id && it.parentClassId == null }.forEach { add(classNode(it)) }
-            })
+        picture.files.filter { it.groupId !in groups }.forEach { add(fileNode(it)) }
+        picture.groups.forEach { group ->
+            add(node(
+                TreeMapView.Entry(group.name, if (group.collapsed) group.summary else "", group.id, collapsed = group.collapsed),
+                calls(group.id) + picture.files.filter { it.groupId == group.id }.map(::fileNode),
+            ))
         }
     }
 }
 
-private fun node(text: String, detail: String, memberId: String? = null) =
-    DefaultMutableTreeNode(TreeMapView.Entry(text, detail, memberId))
-
-private fun MapMember.label() = if ('(' in signature) signature.substringBefore('(') + "()" else signature
-
-private fun MapMember.detail() = (listOf(status.word()) + attention?.reasons.orEmpty()).filter { it.isNotEmpty() }.joinToString(", ")
-
-private fun Status.word() = if (this == Status.EXISTING) "" else name.lowercase()
+private fun node(entry: TreeMapView.Entry, children: List<DefaultMutableTreeNode> = emptyList()) =
+    DefaultMutableTreeNode(entry).apply { children.forEach(::add) }

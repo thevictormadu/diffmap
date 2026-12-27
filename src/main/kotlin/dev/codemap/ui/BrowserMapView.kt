@@ -4,26 +4,29 @@ import com.intellij.ide.ui.LafManagerListener
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.util.Disposer
+import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.ui.jcef.JBCefJSQuery
-import dev.codemap.model.MapModel
+import dev.codemap.view.Picture
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.handler.CefLoadHandlerAdapter
+import java.awt.Point
 import javax.swing.JComponent
 
 private const val PAGE_URL = "https://code-map.invalid/map.html"
 private val LOG = logger<BrowserMapView>()
 
 /** Shows the bundled page. The page is one self-contained document and cannot reach the network. */
-class BrowserMapView(private val onSelect: (memberId: String) -> Unit) : MapView {
+class BrowserMapView(private val events: MapEvents) : MapView {
     private val browser = JBCefBrowser.createBuilder().build()
     private val fromPage = JBCefJSQuery.create(browser as JBCefBrowserBase)
 
-    // Both are only touched on the interface thread.
+    // These are only touched on the interface thread.
     private var ready = false
-    private var model: MapModel? = null
+    private var picture: Picture? = null
+    private var selection: String? = null
 
     @Volatile
     private var disposed = false
@@ -49,9 +52,19 @@ class BrowserMapView(private val onSelect: (memberId: String) -> Unit) : MapView
         browser.loadHTML(loadPage(), PAGE_URL)
     }
 
-    override fun show(model: MapModel) {
-        this.model = model
-        if (ready) send(ToPage.ShowModel(model))
+    override fun show(picture: Picture, fresh: Boolean) {
+        this.picture = picture
+        if (fresh) selection = null
+        if (ready) send(ToPage.ShowPicture(picture, fresh))
+    }
+
+    override fun select(id: String) {
+        selection = id
+        if (ready) send(ToPage.Select(id))
+    }
+
+    override fun zoom(step: Zoom) {
+        if (ready) send(ToPage.ZoomBy(step))
     }
 
     private fun receive(message: FromPage) {
@@ -59,17 +72,26 @@ class BrowserMapView(private val onSelect: (memberId: String) -> Unit) : MapView
             is FromPage.Ready -> {
                 ready = true
                 sendTheme()
-                model?.let { send(ToPage.ShowModel(it)) }
+                picture?.let { send(ToPage.ShowPicture(it, fresh = true)) }
+                selection?.let { send(ToPage.Select(it)) }
             }
-            is FromPage.Select -> {
-                onSelect(message.id)
-                send(ToPage.Selected(message.id))
+            is FromPage.Open -> events.open(message.id, message.focus)
+            is FromPage.Toggle -> events.toggle(message.id)
+            is FromPage.More -> if (message.direction == "callers") events.showCallers(message.id) else events.showCallees(message.id)
+            is FromPage.Action -> when (message.action) {
+                "implementations" -> events.showImplementations(message.id)
+                "unresolved" -> events.listUnresolved(message.id, at(message.x, message.y))
             }
+            is FromPage.Menu -> events.openMenu(message.id, at(message.x, message.y))
+            is FromPage.Callers -> events.listCallers(message.id, at(message.x, message.y))
+            is FromPage.Arrow -> events.openArrow(message.id, at(message.x, message.y))
             is FromPage.Rendered ->
                 LOG.info("Map drawn: ${message.methods} methods, ${message.arrows} arrows, ${message.millis} ms, scale ${message.scale}")
             is FromPage.Failed -> LOG.warn("Map could not be drawn: ${message.message}")
         }
     }
+
+    private fun at(x: Double, y: Double) = RelativePoint(component, Point(x.toInt(), y.toInt()))
 
     private fun sendTheme() = send(ToPage.ThemeChanged(MapTheme.current()))
 

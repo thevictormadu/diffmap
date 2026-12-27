@@ -122,7 +122,7 @@ large.call('RetryPolicy.shouldRetry', 'Backoff.reset');
 large.call('Money.times', 'Money.plus');
 large.call('Money.plus', 'Money.round');
 
-const out = join(import.meta.dirname, '../../src/main/resources/samples');
+const out = join(import.meta.dirname, '../../src/test/resources/maps');
 await writeFile(join(out, 'order-service.json'), JSON.stringify(small.model, null, 2) + '\n');
 await writeFile(join(out, 'two-groups.json'), JSON.stringify(grouped.model, null, 2) + '\n');
 await writeFile(join(out, 'hundred-methods.json'), JSON.stringify(large.model, null, 1) + '\n');

@@ -1,0 +1,585 @@
+package dev.codemap.ui
+
+import com.intellij.diff.DiffContentFactory
+import com.intellij.diff.DiffManager
+import com.intellij.diff.contents.DiffContent
+import com.intellij.diff.requests.SimpleDiffRequest
+import com.intellij.diff.util.DiffUserDataKeys
+import com.intellij.diff.util.Side
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.EDT
+import com.intellij.openapi.components.Service
+import com.intellij.openapi.components.service
+import com.intellij.openapi.diagnostic.logger
+import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.editor.event.DocumentEvent
+import com.intellij.openapi.editor.event.DocumentListener
+import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
+import com.intellij.openapi.fileTypes.FileTypeManager
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.project.guessProjectDir
+import com.intellij.openapi.ui.popup.JBPopupFactory
+import com.intellij.openapi.util.Pair
+import com.intellij.openapi.vfs.VfsUtilCore
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.openapi.vfs.newvfs.BulkFileListener
+import com.intellij.openapi.vfs.newvfs.events.VFileContentChangeEvent
+import com.intellij.openapi.vfs.newvfs.events.VFileEvent
+import com.intellij.openapi.wm.ToolWindow
+import com.intellij.openapi.wm.ToolWindowManager
+import com.intellij.ui.awt.RelativePoint
+import dev.codemap.analysis.CaretStart
+import dev.codemap.analysis.CodeMap
+import dev.codemap.analysis.JavaAnalyzer
+import dev.codemap.analysis.LanguageAnalyzer
+import dev.codemap.changes.ChangeSet
+import dev.codemap.changes.ChangesException
+import dev.codemap.changes.GitChangeReader
+import dev.codemap.changes.Scope
+import dev.codemap.changes.Version
+import dev.codemap.model.MapEdge
+import dev.codemap.model.MapGroup
+import dev.codemap.model.MapMember
+import dev.codemap.model.MapModel
+import dev.codemap.model.MemberKind
+import dev.codemap.model.Status
+import dev.codemap.view.GroupBy
+import dev.codemap.view.Grouping
+import dev.codemap.view.Projection
+import dev.codemap.view.Toggles
+import dev.codemap.view.ViewOptions
+import dev.codemap.view.fileOfAnchor
+import dev.codemap.view.initiallyCollapsed
+import dev.codemap.view.label
+import dev.codemap.view.project
+import git4idea.repo.GitRepository
+import git4idea.repo.GitRepositoryChangeListener
+import git4idea.repo.GitRepositoryManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+const val TOOL_WINDOW_ID = "Code Map"
+private val LOG = logger<CodeMapService>()
+
+/** Where a map starts. */
+sealed interface Start {
+    data class Changes(val scope: Scope) : Start
+    data class Caret(val file: VirtualFile, val offset: Int) : Start
+}
+
+/** What the window shows besides the map itself. */
+interface CodeMapListener {
+    fun mapChanged(projection: Projection, fresh: Boolean)
+    fun select(id: String)
+
+    /** Shown instead of a map, for example when nothing has changed. */
+    fun messageShown(text: String)
+
+    /** Busy, out of date, or able to go back. */
+    fun stateChanged()
+}
+
+/**
+ * The map that is open in a project. State is only touched on the interface thread; Git and analysis run in the
+ * background, one piece of work at a time, and starting something new cancels what was running.
+ */
+@Service(Service.Level.PROJECT)
+class CodeMapService(private val project: Project, private val scope: CoroutineScope) : Disposable, MapEvents {
+    private class Open(
+        val start: Start, val map: CodeMap, val changes: ChangeSet, var grouping: Grouping, var groups: List<MapGroup>,
+        var options: ViewOptions, val branches: List<String>,
+    )
+
+    private val analyzer: LanguageAnalyzer = JavaAnalyzer(project)
+    private val history = ArrayDeque<Open>()
+    private var open: Open? = null
+    private var requested: Start = Start.Changes(Scope.Uncommitted)
+    private var work: Job? = null
+    private var growing = false
+    private var listener: CodeMapListener? = null
+    private var message: String? = null
+    private var grouped: MapModel? = null
+
+    internal var projection: Projection? = null
+        private set
+    var stale = false
+        private set
+    private var wasStale = false
+    val start: Start get() = requested
+    val busy get() = work?.isActive == true
+    val canGoBack get() = history.isNotEmpty()
+    val base get() = open?.changes?.base
+    val branches get() = open?.branches.orEmpty()
+    val options get() = open?.options ?: lastOptions
+    private var lastOptions = ViewOptions()
+    var groupBy = GroupBy.PACKAGE
+        set(value) {
+            field = value
+            val open = open ?: return
+            open.grouping = Grouping.of(open.map.model, value)
+            open.groups = emptyList()
+            redraw()
+        }
+
+    init {
+        EditorFactory.getInstance().eventMulticaster.addDocumentListener(object : DocumentListener {
+            override fun documentChanged(event: DocumentEvent) {
+                FileDocumentManager.getInstance().getFile(event.document)?.let(::codeChanged)
+            }
+        }, this)
+        val bus = project.messageBus.connect(this)
+        bus.subscribe(VirtualFileManager.VFS_CHANGES, object : BulkFileListener {
+            override fun after(events: List<VFileEvent>) =
+                events.filter { it !is VFileContentChangeEvent || !it.isFromSave }.mapNotNull { it.file }.forEach(::codeChanged)
+        })
+        bus.subscribe(GitRepository.GIT_REPO_CHANGE, GitRepositoryChangeListener {
+            onEdt {
+                // The IDE may find the repository only after the window has opened.
+                if (open == null && !busy && listener != null) refresh()
+                else if (requested is Start.Changes) becameStale()
+            }
+        })
+    }
+
+    fun attach(listener: CodeMapListener) {
+        this.listener = listener
+        projection?.let { listener.mapChanged(it, fresh = true) } ?: message?.let(listener::messageShown)
+        if (projection == null && message == null && !busy) load(requested)
+    }
+
+    fun toolWindow(): ToolWindow? = ToolWindowManager.getInstance(project).getToolWindow(TOOL_WINDOW_ID)
+
+    // Opening maps
+
+    fun mapChanges(scope: Scope) {
+        load(Start.Changes(scope))
+        toolWindow()?.show()
+    }
+
+    /** Starts from the method at the caret, or offers the methods of the class the caret is in. */
+    fun mapFromCaret() {
+        val editor = FileEditorManager.getInstance(project).selectedTextEditor
+        val file = editor?.let { FileDocumentManager.getInstance().getFile(it.document) }
+        if (file == null || !analyzer.handles(file.path)) {
+            say("Put the caret in a Java method, then choose From caret again.")
+            toolWindow()?.show()
+            return
+        }
+        val offset = editor.caretModel.offset
+        launchWork {
+            val at = analyzer.startAt(file, offset)
+            withContext(Dispatchers.EDT) {
+                when (at) {
+                    is CaretStart.Member -> openFrom(file, offset)
+                    is CaretStart.Choose -> choose("Map from Which Method?", at.options.map { Choice(it.signature) { openFrom(file, it.offset) } })
+                        .showInBestPositionFor(editor)
+                    CaretStart.Nothing -> {
+                        say("There is no Java method at the caret.")
+                        toolWindow()?.show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun openFrom(file: VirtualFile, offset: Int) {
+        load(Start.Caret(file, offset))
+        toolWindow()?.show()
+    }
+
+    /** Makes a method on the map the start of a new map. */
+    fun startFrom(id: String) {
+        val map = open?.map ?: return
+        launchWork {
+            val at = map.locate(id)
+            withContext(Dispatchers.EDT) { if (at == null) notThere() else load(Start.Caret(at.file, at.offset)) }
+        }
+    }
+
+    fun back() {
+        val previous = history.removeLastOrNull() ?: return
+        work?.cancel()
+        open = previous
+        requested = previous.start
+        stale = true // It was drawn before, so the code may have moved on.
+        redraw(fresh = true)
+        previous.map.model.start?.let { listener?.select(it) }
+    }
+
+    /** Reads the code again and works out the groups again. What was collapsed stays collapsed. */
+    fun refresh() {
+        val current = open
+        val start = requested
+        if (current == null || start !is Start.Caret) return load(start, keep = current)
+        launchWork {
+            val at = current.map.locate(current.map.model.start!!)
+            withContext(Dispatchers.EDT) { load(if (at == null) start else Start.Caret(at.file, at.offset), keep = current) }
+        }
+    }
+
+    fun cancel() {
+        work?.cancel()
+        if (open == null) say("Cancelled.") else keepOpenMap()
+        listener?.stateChanged()
+    }
+
+    /** Whatever was loading is given up, so the controls describe the map on screen again. */
+    private fun keepOpenMap() {
+        requested = open?.start ?: return
+        stale = stale || wasStale
+    }
+
+    private fun load(start: Start, keep: Open? = null) {
+        LOG.info("Map requested: ${if (start is Start.Changes) start.scope else "from caret"}")
+        requested = start
+        val groupBy = groupBy
+        val before = keep?.options ?: options.copy(collapsed = emptySet(), classToggles = emptyMap())
+        if (open == null) say("Reading the code…")
+        wasStale = stale
+        stale = false
+        launchWork {
+            withContext(Dispatchers.EDT) { FileDocumentManager.getInstance().saveAllDocuments() }
+            val started = System.nanoTime()
+            val next = try {
+                when (start) {
+                    is Start.Changes -> openChanges(start, groupBy, before, keep != null)
+                    is Start.Caret -> openCaret(start, groupBy, before, keep != null)
+                }
+            } catch (e: ChangesException) {
+                withContext(Dispatchers.EDT) { say(e.message!!) }
+                return@launchWork
+            }
+            LOG.info("Map read in ${(System.nanoTime() - started) / 1_000_000} ms: ${next.map.model.members.size} members, ${next.map.model.edges.size} arrows")
+            withContext(Dispatchers.EDT) {
+                if (next.map.model.files.isEmpty()) return@withContext say(nothingToShow(start, next.changes))
+                val replaced = open
+                if (keep == null && replaced != null && replaced.start != start) history.addLast(replaced)
+                if (history.size > 20) history.removeFirst()
+                open = next
+                wasStale = false
+                redraw(fresh = true)
+                next.map.model.start?.let { listener?.select(it) }
+            }
+        }
+    }
+
+    private suspend fun openChanges(start: Start.Changes, groupBy: GroupBy, options: ViewOptions, refreshed: Boolean): Open {
+        val reader = GitChangeReader(project, repositoryRoot() ?: throw ChangesException("This project has no Git repository."))
+        val changes = reader.read(start.scope, analyzer::handles)
+        val branches = if (start.scope is Scope.Branch) reader.branches() else emptyList()
+        return opened(start, analyzer.mapChanges(changes), changes, groupBy, options, refreshed, branches)
+    }
+
+    private suspend fun openCaret(start: Start.Caret, groupBy: GroupBy, options: ViewOptions, refreshed: Boolean): Open {
+        val root = repositoryRoot(start.file)
+        val changes = if (root != null) GitChangeReader(project, root).read(Scope.Uncommitted, analyzer::handles)
+        else ChangeSet(project.guessProjectDir() ?: start.file.parent, emptyList(), 0)
+        return opened(start, analyzer.mapFromCaret(start.file, start.offset, changes), changes, groupBy, options, refreshed, emptyList())
+    }
+
+    private fun opened(
+        start: Start, map: CodeMap, changes: ChangeSet, groupBy: GroupBy, options: ViewOptions, refreshed: Boolean, branches: List<String>,
+    ) = Open(
+        start, map, changes, Grouping.of(map.model, groupBy), emptyList(),
+        if (refreshed) options else options.copy(collapsed = initiallyCollapsed(map.model)), branches,
+    )
+
+    private fun nothingToShow(start: Start, changes: ChangeSet): String {
+        val what = when ((start as? Start.Changes)?.scope) {
+            is Scope.Branch -> "No Java changes on this branch since it split from ${changes.base}."
+            Scope.Staged -> "No Java changes are staged."
+            else -> "No uncommitted Java changes."
+        }
+        return if (changes.otherFiles == 0) what else "$what Changed files that are not Java: ${changes.otherFiles}."
+    }
+
+    private fun gitRoots() = GitRepositoryManager.getInstance(project).repositories.map { it.root }
+
+    private suspend fun repositoryRoot(near: VirtualFile? = null): VirtualFile? {
+        val file = near ?: withContext(Dispatchers.EDT) { FileEditorManager.getInstance(project).selectedFiles.firstOrNull() }
+        val roots = gitRoots()
+        val around = roots.filter { file != null && VfsUtilCore.isAncestor(it, file, false) }.maxByOrNull { it.path.length }
+        return around ?: roots.firstOrNull().takeIf { near == null }
+    }
+
+    /** Set when the project has more repositories than the one on the map. */
+    fun otherRepositories(): Int = if (requested is Start.Changes) gitRoots().size - 1 else 0
+
+    // Drawing
+
+    fun change(update: (ViewOptions) -> ViewOptions) {
+        val open = open
+        lastOptions = update(options)
+        if (open == null) return
+        open.options = lastOptions
+        redraw()
+    }
+
+    private fun redraw(fresh: Boolean = false) {
+        val open = open ?: return
+        val model = open.grouping.apply(open.map.model, open.groups)
+        open.groups = model.groups
+        grouped = model
+        lastOptions = open.options
+        message = null
+        projection = project(model, open.options).also { listener?.mapChanged(it, fresh) }
+        listener?.stateChanged()
+    }
+
+    /** Adds a step to the map in the background, then draws it with every file kept in place. */
+    private fun grow(select: String? = null, step: suspend (CodeMap) -> Unit) {
+        val target = open ?: return
+        keepOpenMap()
+        launchWork(growing = true) {
+            step(target.map)
+            withContext(Dispatchers.EDT) {
+                if (open !== target) return@withContext
+                redraw()
+                select?.let(::reveal)
+            }
+        }
+    }
+
+    /** Opens whatever hides [id], then centres it. */
+    fun reveal(id: String) {
+        val model = grouped ?: return
+        val file = model.fileOfAnchor()[id] ?: model.files.firstOrNull { it.id == id } ?: return
+        val member = model.members.firstOrNull { it.id == id }
+        change { options ->
+            var next = options.copy(collapsed = options.collapsed - setOfNotNull(file.id.takeIf { it != id }, file.groupId))
+            if (file.test) next = next.copy(tests = true)
+            if (member != null) {
+                val own = next.togglesOf(member.classId)
+                if (!own.shows(member.kind)) next = next.copy(classToggles = next.classToggles + (member.classId to own.with(member.kind)))
+            }
+            if (projection?.picture?.members?.none { it.id == id } == true) next = next.copy(unchangedCallers = true)
+            next
+        }
+        listener?.select(id)
+    }
+
+    /** Everything on the map whose name contains [text], hidden or not. */
+    fun find(text: String): List<String> {
+        val model = grouped ?: return emptyList()
+        if (text.isBlank()) return emptyList()
+        fun matches(name: String) = name.contains(text.trim(), ignoreCase = true)
+        return model.members.filter { matches(it.signature.substringBefore('(').substringBefore(':')) }.map { it.id } +
+            model.classes.filter { matches(it.name) }.map { it.id }
+    }
+
+    // What the developer does on the map
+
+    override fun toggle(id: String) = change { it.copy(collapsed = if (id in it.collapsed) it.collapsed - id else it.collapsed + id) }
+    override fun showCallers(id: String) = grow { it.addCallers(id) }
+    override fun showCallees(id: String) = grow { it.addCallees(id) }
+    override fun showImplementations(id: String) = grow { it.addImplementations(id) }
+
+    override fun open(id: String, focus: Boolean) {
+        val map = open?.map ?: return
+        val gone = map.model.members.firstOrNull { it.id == id }?.status == Status.DELETED ||
+            map.model.classes.firstOrNull { it.id == id }?.status == Status.DELETED || map.model.files.firstOrNull { it.id == id }?.status == Status.DELETED
+        if (gone) return showDifference(id)
+        // Opening code must not cancel analysis that is running, so this is not `work`.
+        scope.launch {
+            val at = map.locate(id)
+            withContext(Dispatchers.EDT) { if (at == null) notThere() else navigate(OpenFileDescriptor(project, at.file, at.offset), focus) }
+        }
+    }
+
+    private fun navigate(to: OpenFileDescriptor, focus: Boolean) {
+        shrink()
+        to.navigate(focus)
+    }
+
+    private fun openCall(edge: MapEdge, line: Int?) {
+        val map = open?.map ?: return
+        if (line == null) return open(edge.to, focus = false)
+        scope.launch {
+            val at = map.locate(edge.from)
+            withContext(Dispatchers.EDT) { if (at == null) notThere() else navigate(OpenFileDescriptor(project, at.file, line - 1, 0), focus = false) }
+        }
+    }
+
+    override fun openArrow(id: String, at: RelativePoint) {
+        val calls = projection?.arrows?.get(id) ?: return id.removePrefix("callers ").let { if (it != id) listCallers(it, at) }
+        val sites = calls.flatMap { edge ->
+            val lines: List<Int?> = edge.callSites.map { it.line }.distinct().ifEmpty { listOf(null) }
+            lines.map { line -> Choice("${nameOf(edge.from)} ${edge.kind.name.lowercase()} ${nameOf(edge.to)}" + line?.let { ", line $it" }.orEmpty()) { openCall(edge, line) } }
+        }
+        if (sites.size == 1) sites.single().run() else choose("Calls", sites).show(at)
+    }
+
+    override fun listUnresolved(id: String, at: RelativePoint) {
+        val calls = open?.map?.model?.unresolved.orEmpty().filter { it.from == id }
+        choose("Calls That Could Not Be Followed", calls.map { call ->
+            Choice("${call.text}, line ${call.line}") {
+                val map = open?.map ?: return@Choice
+                scope.launch {
+                    val location = map.locate(id)
+                    withContext(Dispatchers.EDT) {
+                        if (location == null) notThere() else navigate(OpenFileDescriptor(project, location.file, call.line - 1, 0), focus = false)
+                    }
+                }
+            }
+        }).show(at)
+    }
+
+    override fun listCallers(id: String, at: RelativePoint) {
+        val map = open?.map ?: return
+        launchWork {
+            val callers = map.listCallers(id)
+            withContext(Dispatchers.EDT) {
+                choose("Add a Caller to the Map", callers.map { caller -> Choice(caller.label) { grow(caller.id) { it.addCaller(id, caller.id) } } }).show(at)
+            }
+        }
+    }
+
+    override fun openMenu(id: String, at: RelativePoint) = showMapMenu(this, id, at)
+
+    internal fun member(id: String): MapMember? = open?.map?.model?.members?.firstOrNull { it.id == id }
+    internal fun isClass(id: String) = open?.map?.model?.classes.orEmpty().any { it.id == id }
+    internal fun hasDifference(id: String) = differenceFile(id) != null
+    internal fun setClassToggles(classId: String, toggles: Toggles?) =
+        change { it.copy(classToggles = if (toggles == null) it.classToggles - classId else it.classToggles + (classId to toggles)) }
+
+    private fun nameOf(id: String): String {
+        val model = open?.map?.model ?: return id
+        val member = model.members.firstOrNull { it.id == id }
+        val cls = model.classes.firstOrNull { it.id == (member?.classId ?: id) }?.name.orEmpty()
+        return if (member == null) cls else "$cls.${member.label()}"
+    }
+
+    // Before and after
+
+    private fun differenceFile(id: String) = open?.let { open ->
+        val path = grouped?.fileOfAnchor()?.get(id)?.path ?: id
+        open.changes.files.firstOrNull { it.newPath == path }
+    }
+
+    fun showDifference(id: String) {
+        val open = open ?: return
+        val change = differenceFile(id) ?: return
+        val changeScope = (open.start as? Start.Changes)?.scope
+        scope.launch {
+            val at = open.map.locate(id)
+            withContext(Dispatchers.EDT) {
+                val contents = DiffContentFactory.getInstance()
+                val type = FileTypeManager.getInstance().getFileTypeByFileName(change.newPath)
+                fun content(version: Version?): DiffContent = when (version) {
+                    null -> contents.createEmpty()
+                    is Version.Text -> contents.create(project, version.text, type)
+                    Version.Working -> open.changes.root.findFileByRelativePath(change.newPath)?.let { contents.create(project, it) } ?: contents.createEmpty()
+                }
+                val before = if (changeScope is Scope.Branch) "Where the branch split from ${open.changes.base}" else "Last commit"
+                val after = if (changeScope is Scope.Staged) "Staged" else "Now"
+                val request = SimpleDiffRequest(change.newPath.substringAfterLast('/'), content(change.old), content(change.new), before, after)
+                val line = at?.let { FileDocumentManager.getInstance().getDocument(it.file)?.getLineNumber(it.offset) }
+                if (line != null) request.putUserData(DiffUserDataKeys.SCROLL_TO_LINE, Pair.create(Side.RIGHT, line))
+                else oldLine(change.old, id)?.let { request.putUserData(DiffUserDataKeys.SCROLL_TO_LINE, Pair.create(Side.LEFT, it)) }
+                DiffManager.getInstance().showDiff(project, request)
+            }
+        }
+    }
+
+    /** Deleted code only exists in the old text, where a search for its name is close enough to scroll to. */
+    private fun oldLine(old: Version.Text?, id: String): Int? {
+        val name = member(id)?.signature?.substringBefore('(')?.substringBefore(':') ?: return null
+        val offset = old?.text?.let { Regex("\\b${Regex.escape(name)}\\b").find(it)?.range?.first } ?: return null
+        return old.text.take(offset).count { it == '\n' }
+    }
+
+    // The window
+
+    val expanded: Boolean get() = toolWindow()?.let { ToolWindowManager.getInstance(project).isMaximized(it) } == true
+
+    fun toggleExpanded() {
+        val window = toolWindow() ?: return
+        ToolWindowManager.getInstance(project).setMaximized(window, !expanded)
+    }
+
+    /** Gives the editor its room back, so the code that was opened can be seen. */
+    private fun shrink() {
+        if (expanded) toggleExpanded()
+    }
+
+    /** The code moved since the map was drawn. The bar offers a refresh. */
+    private fun notThere() = becameStale()
+
+    private fun codeChanged(file: VirtualFile) {
+        if (!analyzer.handles(file.path)) return
+        val root = open?.changes?.root ?: return
+        if (VfsUtilCore.isAncestor(root, file, false)) onEdt(::becameStale)
+    }
+
+    private fun becameStale() {
+        if (open == null || stale) return
+        stale = true
+        listener?.stateChanged()
+    }
+
+    /** Replaces the map with a message. Back still leads to the map that was open. */
+    private fun say(text: String) {
+        open?.let(history::addLast)
+        open = null
+        projection = null
+        grouped = null
+        message = text
+        listener?.messageShown(text)
+        listener?.stateChanged()
+    }
+
+    private class Choice(private val text: String, val run: () -> Unit) {
+        override fun toString() = text
+    }
+
+    private fun choose(title: String, choices: List<Choice>) =
+        JBPopupFactory.getInstance().createPopupChooserBuilder(choices)
+            .setTitle(title).setNamerForFiltering { it.toString() }.setItemChosenCallback { it.run() }.createPopup()
+
+    /** Cancels what was running, except that two steps added quickly after each other both count. */
+    private fun launchWork(growing: Boolean = false, action: suspend () -> Unit) {
+        val previous = work
+        if (!growing || !this.growing) previous?.cancel()
+        this.growing = growing
+        val next = scope.launch {
+            previous?.join()
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LOG.error("The map could not be read", e)
+                withContext(Dispatchers.EDT) { say("The code could not be read. ${e.message.orEmpty()}") }
+            }
+        }
+        work = next
+        listener?.stateChanged()
+        next.invokeOnCompletion { onEdt { listener?.stateChanged() } }
+    }
+
+    private fun onEdt(action: () -> Unit) {
+        scope.launch(Dispatchers.EDT) { action() }
+    }
+
+    override fun dispose() {
+        listener = null
+    }
+
+    companion object {
+        fun of(project: Project): CodeMapService = project.service()
+    }
+}
+
+internal fun Toggles.with(kind: MemberKind) = when (kind) {
+    MemberKind.CONSTRUCTOR -> copy(constructors = true)
+    MemberKind.FIELD -> copy(fields = true)
+    MemberKind.PROPERTY -> copy(accessors = true)
+    MemberKind.METHOD -> this
+}

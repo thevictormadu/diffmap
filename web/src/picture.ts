@@ -1,0 +1,47 @@
+/** Exactly what is drawn, as sent by the plugin. Mirrors `Picture.kt`. */
+export type Status = 'new' | 'changed' | 'deleted' | 'existing';
+
+export interface PictureGroup { id: string; name: string; collapsed: boolean; summary: string }
+
+export interface PictureFile {
+  id: string;
+  groupId: string | null;
+  name: string;
+  /** The rest of the package, such as `service`. */
+  label: string | null;
+  tooltip: string;
+  status: Status;
+  notes: string[];
+  collapsed: boolean;
+  /** Set on the box that stands for many callers of one method. */
+  callersOf: string | null;
+}
+
+export interface PictureClass { id: string; fileId: string; parentClassId: string | null; title: string; notes: string[] }
+
+export interface Tag { text: string; kind: 'status' | 'info' | 'flag' | 'start'; action: string | null }
+
+export interface PictureMember {
+  id: string;
+  classId: string;
+  label: string;
+  tooltip: string;
+  status: Status;
+  tags: Tag[];
+  moreCallers: boolean;
+  moreCallees: boolean;
+}
+
+/** `from` and `to` can be a member, a class, a collapsed file or a collapsed group. */
+export interface PictureEdge { id: string; from: string; to: string; certainty: 'exact' | 'possible'; count: number; tooltip: string }
+
+export interface Picture {
+  /** In drawing order, callers first. Empty when there is nothing to tell apart. */
+  groups: PictureGroup[];
+  files: PictureFile[];
+  classes: PictureClass[];
+  members: PictureMember[];
+  edges: PictureEdge[];
+  /** Which files are joined over the whole map, hidden parts included. */
+  links: { from: string; to: string }[];
+}

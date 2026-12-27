@@ -1,5 +1,5 @@
-import { classTitle, HEADER, type Layout, type Point } from './layout';
-import { fileName, memberLabel, type Status } from './model';
+import { BUTTON, HEADER, NOTE, type Layout, type PlacedMember, type Point, type Rect } from './layout';
+import type { Status } from './picture';
 
 type Attributes = Record<string, string | number>;
 
@@ -14,6 +14,20 @@ function svg<K extends keyof SVGElementTagNameMap>(
 
 const statusClass = (status: Status) => `status-${status}`;
 
+/** The small triangle that opens and closes a box. */
+const chevron = (id: string, collapsed: boolean, x: number, y: number) =>
+  svg('g', { class: 'button', 'data-toggle': id },
+    svg('title', {}, collapsed ? 'Open' : 'Collapse'),
+    svg('rect', { x: x - 4, y: y - 9, width: BUTTON + 2, height: 18, class: 'hit' }),
+    svg('path', { d: collapsed ? `M${x} ${y - 4} l6 4 l-6 4 z` : `M${x - 1} ${y - 3} l8 0 l-4 6 z` }));
+
+const noteLines = (notes: string[], x: number, y: number) =>
+  notes.map((note, i) => svg('text', { x, y: y + i * NOTE + 10, class: 'note' }, note));
+
+/**
+ * Everything that can be selected carries `data-id`, and everything the arrow keys can reach carries `nav`.
+ * Other `data-` attributes say what a click on that part does.
+ */
 export function drawMap(layout: Layout): SVGSVGElement {
   const root = svg('svg', {
     width: Math.ceil(layout.width), height: Math.ceil(layout.height),
@@ -25,41 +39,66 @@ export function drawMap(layout: Layout): SVGSVGElement {
   }, svg('path', { d: 'M0 0 L8 4 L0 8 z', class: 'arrow-head' }))));
 
   for (const { group, x, y, width, height } of layout.groups) {
-    root.append(svg('g', { class: 'group', 'data-group-id': group.id },
-      svg('rect', { x, y, width, height, rx: 10 }),
-      svg('text', { x: x + 12, y: y + 19, class: 'title' }, group.name)));
+    const middle = group.collapsed ? y + height / 2 : y + 15;
+    root.append(svg('g', { class: `group${group.collapsed ? ' collapsed nav' : ''}`, 'data-id': group.id },
+      svg('rect', { x, y, width, height, rx: 10, class: 'box' }),
+      chevron(group.id, group.collapsed, x + 12, middle),
+      svg('text', { x: x + 12 + BUTTON, y: middle + 4, class: 'title' }, group.name),
+      ...(group.collapsed ? [svg('text', { x: x + width - 12, y: middle + 4, class: 'note', 'text-anchor': 'end' }, group.summary)] : [])));
   }
   for (const { file, x, y, width, height } of layout.files) {
-    root.append(svg('g', { class: `file ${statusClass(file.status)}`, 'data-file-id': file.id },
-      svg('rect', { x, y, width, height, rx: 8 }),
-      svg('text', { x: x + 12, y: y + 17, class: 'title' }, fileName(file)),
-      ...(file.layerLabel
-        ? [svg('text', { x: x + width - 12, y: y + 17, class: 'layer', 'text-anchor': 'end' }, file.layerLabel)]
-        : []),
-      svg('title', {}, file.path)));
+    root.append(svg('g', {
+      class: `file ${statusClass(file.status)}${file.collapsed ? ' collapsed nav' : ''}${file.callersOf ? ' callers' : ''}`, 'data-id': file.id,
+      ...(file.callersOf ? { 'data-callers': file.callersOf } : {}),
+    },
+      svg('title', {}, file.tooltip),
+      svg('rect', { x, y, width, height, rx: 8, class: 'box' }),
+      ...(file.callersOf ? [] : [chevron(file.id, file.collapsed, x + 12, y + 13)]),
+      svg('text', { x: x + 12 + (file.callersOf ? 0 : BUTTON), y: y + 17, class: 'title' }, file.name),
+      ...(file.label ? [svg('text', { x: x + width - 12, y: y + 17, class: 'layer', 'text-anchor': 'end' }, file.label)] : []),
+      ...noteLines(file.notes, x + 12, y + HEADER)));
   }
   for (const { cls, x, y, width, height } of layout.classes) {
-    root.append(svg('g', { class: 'class', 'data-class-id': cls.id },
-      svg('rect', { x, y, width, height, rx: 5 }),
-      svg('text', { x: x + 12, y: y + HEADER / 2 + 4, class: 'title' }, classTitle(cls))));
+    root.append(svg('g', { class: 'class', 'data-id': cls.id },
+      svg('rect', { x, y, width, height, rx: 5, class: 'box' }),
+      svg('text', { x: x + 12, y: y + HEADER / 2 + 4, class: 'title' }, cls.title),
+      svg('g', { class: 'button', 'data-menu': cls.id },
+        svg('title', {}, 'Choose what this class shows'),
+        svg('rect', { x: x + width - BUTTON - 6, y: y + 4, width: BUTTON + 2, height: 18, class: 'hit' }),
+        ...[0, 5, 10].map((dx) => svg('circle', { cx: x + width - BUTTON - 2 + dx, cy: y + 13, r: 1.4 }))),
+      ...noteLines(cls.notes, x + 12, y + HEADER - 4)));
   }
   for (const { edge, points, crossesGroups } of layout.edges) {
-    root.append(svg('path', {
-      class: `edge ${edge.certainty}${crossesGroups ? ' crosses-groups' : ''}`, d: roundedPath(points), 'marker-end': 'url(#arrow)',
-      'data-from': edge.from, 'data-to': edge.to,
-    }));
+    const d = roundedPath(points);
+    root.append(svg('g', { class: `edge ${edge.certainty}${crossesGroups ? ' crosses-groups' : ''}`, 'data-edge': edge.id, 'data-from': edge.from, 'data-to': edge.to },
+      svg('title', {}, edge.tooltip),
+      svg('path', { d, class: 'hit' }),
+      svg('path', { d, class: 'line', 'marker-end': 'url(#arrow)' }),
+      ...(edge.count > 1 ? [svg('text', { x: points[0]!.x + 3, y: points[0]!.y - 3, class: 'count' }, `×${edge.count}`)] : [])));
   }
-  for (const { member, tags, x, y, width, height } of layout.members) {
-    root.append(svg('g', { class: `member ${statusClass(member.status)}`, 'data-member-id': member.id },
-      svg('title', {}, member.signature),
-      svg('rect', { x, y, width, height, rx: 4, class: 'box' }),
-      svg('text', { x: x + 12, y: y + height / 2 + 4, class: 'name' }, memberLabel(member)),
-      ...tags.flatMap((tag) => [
-        svg('rect', { x: tag.x, y: tag.y, width: tag.width, height: tag.height, rx: 3, class: `tag ${tag.kind}` }),
-        svg('text', { x: tag.x + 6, y: tag.y + tag.height / 2 + 4, class: `tag ${tag.kind}` }, tag.text),
-      ])));
-  }
+  for (const placed of layout.members) root.append(drawMember(placed));
   return root;
+}
+
+function drawMember({ member, tags, x, y, width, height }: PlacedMember): SVGGElement {
+  const more = (direction: 'callers' | 'callees', cx: number) =>
+    svg('g', { class: 'button more', 'data-more': direction },
+      svg('title', {}, direction === 'callers' ? 'Show what calls this' : 'Show what this calls'),
+      svg('circle', { cx, cy: y + height / 2, r: 7 }),
+      svg('path', { d: `M${cx - 3.5} ${y + height / 2} h7 M${cx} ${y + height / 2 - 3.5} v7` }));
+  const box: Rect = { x, y, width, height };
+  return svg('g', {
+    class: `member nav ${statusClass(member.status)}`, 'data-id': member.id, role: 'button',
+    'aria-label': [member.label, ...member.tags.map((t) => t.text)].join(', '),
+  },
+    svg('title', {}, member.tooltip),
+    svg('rect', { ...box, rx: 4, class: 'box' }),
+    svg('text', { x: x + 12, y: y + height / 2 + 4, class: 'name' }, member.label),
+    ...tags.map((tag) => svg('g', { class: `tag ${tag.kind}${tag.action ? ' button' : ''}`, ...(tag.action ? { 'data-action': tag.action } : {}) },
+      svg('rect', { x: tag.x, y: tag.y, width: tag.width, height: tag.height, rx: 3 }),
+      svg('text', { x: tag.x + 6, y: tag.y + tag.height / 2 + 4 }, tag.text))),
+    ...(member.moreCallers ? [more('callers', x)] : []),
+    ...(member.moreCallees ? [more('callees', x + width)] : []));
 }
 
 function roundedPath(points: Point[]): string {

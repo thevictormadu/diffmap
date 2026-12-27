@@ -2,22 +2,36 @@ package dev.codemap.ui
 
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.util.Disposer
+import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.jcef.JBCefApp
-import dev.codemap.model.MapModel
+import dev.codemap.view.Picture
 import javax.swing.JComponent
 
 /** One way of showing a map: the web page, or a tree when the IDE has no web browser. */
 interface MapView : Disposable {
     val component: JComponent
-    fun show(model: MapModel)
+
+    /** [fresh] starts a new map. Otherwise every file keeps its place. */
+    fun show(picture: Picture, fresh: Boolean)
+    fun select(id: String)
+    fun zoom(step: Zoom)
 }
 
-fun createMapView(
-    parent: Disposable,
-    onSelect: (memberId: String) -> Unit,
-    browserAvailable: Boolean = JBCefApp.isSupported(),
-): MapView {
-    val view = if (browserAvailable) BrowserMapView(onSelect) else TreeMapView(onSelect)
+/** What the developer did on the map. Ids are those of a [Picture]. */
+interface MapEvents {
+    fun open(id: String, focus: Boolean)
+    fun toggle(id: String)
+    fun showCallers(id: String)
+    fun showCallees(id: String)
+    fun showImplementations(id: String)
+    fun listUnresolved(id: String, at: RelativePoint)
+    fun listCallers(id: String, at: RelativePoint)
+    fun openArrow(id: String, at: RelativePoint)
+    fun openMenu(id: String, at: RelativePoint)
+}
+
+fun createMapView(parent: Disposable, events: MapEvents, browserAvailable: Boolean = JBCefApp.isSupported()): MapView {
+    val view = if (browserAvailable) BrowserMapView(events) else TreeMapView(events)
     Disposer.register(parent, view)
     return view
 }

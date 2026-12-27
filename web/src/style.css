@@ -12,31 +12,60 @@ html, body { margin: 0; height: 100%; background: var(--background); color: var(
 body { font: 13px var(--font, system-ui, sans-serif); }
 #map { height: 100%; overflow: auto; }
 svg { display: block; }
+#map:focus { outline: none; }
 svg text { fill: var(--foreground); font-size: 13px; user-select: none; }
-svg text.title { font-size: 12px; font-weight: 600; }
 
-.group > rect { fill: none; stroke: var(--muted); stroke-width: 1.25; }
+.title { font-size: 12px; font-weight: 600; }
+.hit { fill: transparent; stroke: none; }
+.button { cursor: pointer; }
+.button > path, .button > circle { fill: var(--muted); }
+.button:hover > path, .button:hover > circle { fill: var(--foreground); }
+svg text.note, svg text.layer { fill: var(--muted); font-size: 11px; }
+
+.group > .box { fill: none; stroke: var(--muted); stroke-width: 1.25; }
+.group.collapsed > .box { fill: color-mix(in srgb, var(--foreground) 6%, var(--background)); }
 .group > text.title { font-size: 13px; }
-.file > rect { fill: color-mix(in srgb, var(--foreground) 6%, var(--background)); stroke: var(--line); }
+.file > .box { fill: color-mix(in srgb, var(--foreground) 6%, var(--background)); stroke: var(--line); }
 .file > text.title { fill: var(--muted); }
-.file > text.layer { fill: var(--muted); font-size: 11px; }
-.class > rect { fill: var(--surface); stroke: var(--line); }
+.file.callers > .box { stroke-dasharray: 5 4; }
+.class > .box { fill: var(--surface); stroke: var(--line); }
+.file > .title, .class > .title, .collapsed { cursor: pointer; }
 
-.edge { fill: none; stroke: var(--edge); stroke-width: 1.25; }
-.edge.possible { stroke-dasharray: 5 4; }
-.edge.crosses-groups { stroke: color-mix(in srgb, var(--foreground) 25%, var(--edge)); stroke-width: 1.75; }
-.arrow-head { fill: var(--edge); }
+.edge { cursor: pointer; --stroke: var(--edge); }
+.edge .line { fill: none; stroke: var(--stroke); stroke-width: 1.25; }
+.edge .hit { fill: none; stroke: transparent; stroke-width: 9; }
+.edge.possible .line { stroke-dasharray: 5 4; }
+.edge.crosses-groups { --stroke: color-mix(in srgb, var(--foreground) 25%, var(--edge)); }
+.edge.crosses-groups .line { stroke-width: 1.75; }
+.edge .count { font-size: 10px; fill: var(--muted); }
+.edge.on, .edge:hover { --stroke: var(--selection); }
+.edge.on .line, .edge:hover .line { stroke-width: 2; }
+.focused .edge:not(.on):not(:hover) { opacity: 0.35; }
+.arrow-head { fill: context-stroke; }
 
 .member { cursor: pointer; --accent: var(--line); }
 .member.status-new { --accent: var(--new); }
 .member.status-changed { --accent: var(--changed); }
 .member.status-deleted { --accent: var(--deleted); }
-.member .box { fill: color-mix(in srgb, var(--accent) 12%, var(--surface)); stroke: var(--accent); }
-.member:hover .box { fill: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
-.member.selected .box { stroke: var(--selection); stroke-width: 2.5; }
+.member > .box { fill: color-mix(in srgb, var(--accent) 12%, var(--surface)); stroke: var(--accent); }
+.member:hover > .box { fill: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
 .member.status-deleted .name { text-decoration: line-through; }
-text.tag { font-size: 11px; }
-text.tag.status { fill: var(--accent); }
-rect.tag.status { fill: none; }
-text.tag.flag { fill: var(--flag); }
-rect.tag.flag { fill: none; stroke: var(--flag); }
+.related > .box { stroke: var(--selection); stroke-width: 1.5; }
+.selected > .box { stroke: var(--selection); stroke-width: 2.5; }
+
+svg .tag text { font-size: 11px; fill: var(--muted); }
+.tag rect { fill: none; stroke: none; }
+svg .tag.status text { fill: var(--accent); }
+svg .tag.start text { fill: var(--foreground); font-weight: 600; }
+.tag.start rect { stroke: var(--foreground); }
+.tag.button rect { stroke: var(--line); }
+.tag.button:hover rect { stroke: var(--foreground); }
+svg .tag.flag text { fill: var(--flag); }
+.tag.flag rect { stroke: var(--flag); }
+
+/* Shown on the box under the pointer and on the selected one. Its menu offers the same. */
+.more { visibility: hidden; }
+.member:hover .more, .member.selected .more { visibility: visible; }
+.more circle { fill: var(--surface); stroke: var(--selection); }
+.more:hover circle { fill: color-mix(in srgb, var(--selection) 25%, var(--surface)); }
+.more path { fill: none; stroke: var(--foreground); stroke-width: 1.25; }

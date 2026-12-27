@@ -2,10 +2,14 @@ package dev.codemap
 
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.WriteAction
+import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.projectRoots.JavaSdk
 import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.projectRoots.ProjectJdkTable
 import com.intellij.openapi.util.io.FileUtil
+import com.intellij.openapi.vcs.ProjectLevelVcsManager
+import com.intellij.openapi.vcs.VcsDirectoryMapping
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
@@ -16,6 +20,7 @@ import com.intellij.testFramework.HeavyPlatformTestCase
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.PsiTestUtil
 import dev.codemap.analysis.CallerSearch
+import dev.codemap.analysis.CodeMap
 import dev.codemap.analysis.CaretStart
 import dev.codemap.analysis.JavaAnalyzer
 import dev.codemap.analysis.enclosingMember
@@ -29,6 +34,10 @@ import dev.codemap.model.Status
 import dev.codemap.model.MapModel
 import dev.codemap.model.MemberKind
 import com.intellij.util.concurrency.AppExecutorUtil
+import dev.codemap.ui.CodeMapListener
+import dev.codemap.ui.CodeMapService
+import dev.codemap.view.Projection
+import git4idea.repo.GitRepositoryManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +78,7 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         val offset = VfsUtil.loadText(file).indexOf("reserve(line)")
         val start = background { analyzer.startAt(file, offset) }
         assertEquals(CaretStart.Member("shop.order.service.OrderService#placeOrder(OrderRequest)"), start)
-        check("caret", background { analyzer.mapFromCaret(file, offset, git.read(Scope.Uncommitted, analyzer::handles)) })
+        check("caret", background { analyzer.mapFromCaret(file, offset, git.read(Scope.Uncommitted, analyzer::handles)) }.model)
     }
 
     fun `test this branch without uncommitted changes`() {
@@ -131,6 +140,118 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertEquals(CaretStart.Nothing, background { analyzer.startAt(file, 0) })
     }
 
+    fun `test the window opens, grows, goes back and refreshes`() {
+        val service = CodeMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+
+        service.attach(window)
+        settle("No map of the changes") { window.start == null && window.methods.size == 16 }
+        assertFalse(service.canGoBack)
+
+        // A method with no changes at all.
+        val pay = "shop.payment.CardPayment#pay(long)"
+        service.startFrom(pay)
+        settle("No map from the method") { window.start == pay }
+        assertEquals("The start is selected", pay, window.selected)
+        assertTrue(service.canGoBack)
+        val before = window.methods
+        val placeOrder = "shop.order.service.OrderService#placeOrder(OrderRequest)"
+        service.showCallees(placeOrder)
+        service.showCallers(placeOrder)
+        settle("Two quick steps must both be added") {
+            window.methods.containsAll(listOf("shop.order.service.OrderService#validate(OrderRequest)", "shop.order.controller.OrderController#create(OrderRequest)"))
+        }
+        assertTrue(window.methods.containsAll(before))
+
+        service.back()
+        assertEquals(16, window.methods.size)
+        assertTrue("An older map may be out of date", service.stale)
+        service.refresh()
+        settle("Not refreshed") { !service.stale }
+        assertFalse("A refresh is not a step to go back over", service.canGoBack)
+
+        // A search opens what hides the match.
+        val field = "shop.notification.ReceiptSender#format"
+        assertFalse(field in window.members)
+        service.reveal(service.find("FORMAT").single())
+        assertTrue(field in window.members)
+        assertEquals(field, window.selected)
+
+        // A commit made outside the IDE, which it notices when it next reads the Git folder.
+        val commit = ProcessBuilder("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "Outside")
+            .directory(File(root.path)).start()
+        assertEquals(0, commit.waitFor())
+        VfsUtil.markDirtyAndRefresh(false, true, true, root.findChild(".git"))
+        PlatformTestUtil.waitWithEventsDispatching("The commit was not noticed", { service.stale }, 10)
+        service.refresh()
+        settle("Not refreshed after the commit") { !service.stale && window.methods.size < 16 }
+
+        val file = file("src/main/java/shop/payment/PaymentClient.java")
+        WriteCommandAction.runWriteCommandAction(project) { FileDocumentManager.getInstance().getDocument(file)!!.insertString(0, "// edited\n") }
+        PlatformTestUtil.waitWithEventsDispatching("The edit was not noticed", { service.stale }, 10)
+        service.refresh()
+        service.cancel()
+        assertTrue("Cancelling a refresh keeps the warning", service.stale)
+    }
+
+    private class Window : CodeMapListener {
+        var members = emptySet<String>()
+        var methods = emptySet<String>()
+        var start: String? = null
+        var selected: String? = null
+        override fun mapChanged(projection: Projection, fresh: Boolean) {
+            members = projection.picture.members.map { it.id }.toSet()
+            methods = projection.picture.members.filter { ')' in it.id }.map { it.id }.toSet()
+            start = projection.picture.members.firstOrNull { m -> m.tags.any { it.text == "Start" } }?.id
+        }
+        override fun select(id: String) { selected = id }
+        override fun messageShown(text: String) = Unit
+        override fun stateChanged() = Unit
+    }
+
+    fun `test a map grows one step at a time`() {
+        val map = openAt("src/main/java/shop/order/repository/JdbcOrderRepository.java", "jdbc.update")
+        val cancel = "shop.order.service.OrderService#cancel(long)"
+        assertFalse(map.model.members.any { it.id.endsWith("cancelOldest()") })
+        background { map.addCallers(cancel) }
+        assertTrue(map.model.members.any { it.id.endsWith("cancelOldest()") })
+        assertTrue(map.model.members.single { it.id == cancel }.callersShown)
+        assertFalse(map.model.members.any { it.id.endsWith("setStatus(OrderStatus)") })
+        background { map.addCallees(cancel) }
+        assertTrue(map.model.members.any { it.id.endsWith("setStatus(OrderStatus)") })
+        assertEquals("nothing is added twice", map.model.members.size, map.model.members.distinctBy { it.id }.size)
+    }
+
+    fun `test several implementations are added when asked`() {
+        val map = openAt("src/main/java/shop/order/service/OrderService.java", "validate(request);")
+        val pay = "shop.payment.PaymentMethod#pay(long)"
+        assertEmpty(map.model.edges.filter { it.from == pay })
+        background { map.addImplementations(pay) }
+        assertEquals(3, map.model.edges.count { it.from == pay && it.certainty == Certainty.POSSIBLE })
+    }
+
+    fun `test one of many callers can be listed and added`() {
+        val map = openAt("src/main/java/shop/common/Text.java", "return value")
+        val callers = background { map.listCallers(map.model.start!!) }
+        assertEquals(13, callers.size)
+        val email = callers.single { it.label == "CustomerForm.email(String)" }
+        background { map.addCaller(map.model.start!!, email.id) }
+        assertEquals(listOf(email.id), map.model.edges.map { it.from })
+    }
+
+    fun `test every changed member can be located`() {
+        val map = openChanges(Scope.Uncommitted)
+        for (member in map.model.members.filter { it.status == Status.CHANGED || it.status == Status.NEW }) {
+            val location = background { map.locate(member.id) }!!
+            assertEquals(map.model.classes.single { it.id == member.classId }.fileId, VfsUtil.getRelativePath(location.file, root))
+            assertTrue(member.id, VfsUtil.loadText(location.file).startsWith(member.signature.substringBefore('(').substringBefore(':').substringBefore(' '), location.offset))
+        }
+        assertNull(background { map.locate("shop.order.LegacyExport#export(Order)") })
+    }
+
     fun `test method references carry their context`() {
         val model = mapAt("src/main/java/shop/order/service/OrderService.java", "this::lineTotal")
         val edge = model.edges.single { it.from == model.start && it.to.endsWith("lineTotal(OrderLine)") }
@@ -177,16 +298,20 @@ class SampleProjectTest : HeavyPlatformTestCase() {
 
     private fun file(path: String) = root.findFileByRelativePath(path)!!
 
-    private fun mapAt(path: String, text: String): MapModel {
+    private fun mapAt(path: String, text: String) = openAt(path, text).model
+
+    private fun openAt(path: String, text: String): CodeMap {
         val file = file(path)
         val offset = VfsUtil.loadText(file).indexOf(text)
         return background { analyzer.mapFromCaret(file, offset, git.read(Scope.Uncommitted, analyzer::handles)) }
     }
 
-    private fun changes(scope: Scope) = background { analyzer.mapChanges(git.read(scope, analyzer::handles)) }
+    private fun changes(scope: Scope) = openChanges(scope).model
+
+    private fun openChanges(scope: Scope) = background { analyzer.mapChanges(git.read(scope, analyzer::handles)) }
 
     private fun check(name: String, model: MapModel) {
-        val expected = File(System.getProperty("codemap.expected"), "$name.json").readText()
+        val expected = File(System.getProperty("codemap.testData"), "expected/$name.json").readText()
         assertEquals(expected.trim(), describe(model))
     }
 

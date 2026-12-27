@@ -9,6 +9,8 @@
 
   <depends>com.intellij.modules.platform</depends>
   <depends>com.intellij.java</depends>
+  <!-- A separate bundled plugin since 2026.2. Part of the platform before that. -->
+  <depends>com.intellij.modules.vcs</depends>
   <depends>Git4Idea</depends>
   <!-- The IDE's web browser is a separate plugin from 2026.2. This name works from 2025.3.1. -->
   <depends>com.intellij.modules.jcef</depends>
@@ -17,4 +19,17 @@
     <toolWindow id="Code Map" anchor="right" icon="AllIcons.Toolwindows.ToolWindowHierarchy"
                 factoryClass="dev.codemap.ui.CodeMapToolWindowFactory"/>
   </extensions>
+
+  <actions>
+    <action id="CodeMap.MapChanges" class="dev.codemap.ui.MapChangesAction" text="Map Changes"
+            description="Show all uncommitted Java changes as a map" icon="AllIcons.Toolwindows.ToolWindowHierarchy">
+      <add-to-group group-id="ChangesViewToolbar" anchor="last"/>
+      <keyboard-shortcut keymap="$default" first-keystroke="control alt shift G"/>
+    </action>
+    <action id="CodeMap.MapFromCaret" class="dev.codemap.ui.MapFromCaretAction" text="Map from This Method"
+            description="Show who calls this method and what it calls">
+      <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+      <keyboard-shortcut keymap="$default" first-keystroke="control alt shift M"/>
+    </action>
+  </actions>
 </idea-plugin>
