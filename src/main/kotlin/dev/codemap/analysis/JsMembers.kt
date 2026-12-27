@@ -125,7 +125,7 @@ internal class JsLayout(private val file: JSFile) {
             is ES6ImportDeclaration, is ES6ExportDeclaration, is JSEmptyStatement -> Unit
             is JSExportAssignment -> {
                 val value = statement.stubSafeElement ?: statement.expression
-                if (value != null && plain(value) !is JSReferenceExpression) rows += valueRow((value as? JSFunction)?.name ?: "default", value, value, module) ?: continue
+                if (value != null && plain(value) !is JSReferenceExpression) rows += valueRow((value as? JSFunction)?.name ?: (value as? JSClass)?.name ?: "default", value, value, module) ?: continue
             }
             is JSVarStatement -> for (variable in PsiTreeUtil.findChildrenOfType(statement, JSVariable::class.java)) {
                 if (PsiTreeUtil.getParentOfType(variable, JSFunction::class.java, JSClass::class.java)?.let { PsiTreeUtil.isAncestor(statement, it, true) } == true) continue

@@ -11,6 +11,10 @@ class JsRulesTest : BasePlatformTestCase() {
 
     // Declarations
 
+    fun `test a default class goes by its own name`() {
+        assertEquals(listOf("Till"), js.classesIn(parse("export default class Till { }")).map { it.name })
+    }
+
     fun `test functions and constants`() = assertEquals(
         listOf(
             "method a(x: number, y: string)", "method b(n)", "method c()", "field d: string", "field e", "field f", "method g({ })", "method h()",
