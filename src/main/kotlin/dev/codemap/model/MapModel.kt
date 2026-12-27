@@ -107,11 +107,13 @@ data class CallSite(val line: Int)
 /**
  * The likely path from reading the code, not a recorded run. [steps] are methods in source order, and may not be on
  * the map yet. [conditions] says which steps run inside a condition, loop, catch or lambda.
+ * [notFollowed] counts the methods that steps call but that are not steps themselves.
  * [lookHard] counts the steps that have a reason to look hard.
  */
 @Serializable
 data class MapFlow(
-    val id: String, val label: String, val steps: List<String>, val conditions: Map<String, String> = emptyMap(), val lookHard: Int = 0,
+    val id: String, val label: String, val steps: List<String>, val conditions: Map<String, String> = emptyMap(),
+    val notFollowed: Int = 0, val lookHard: Int = 0,
 )
 
 @Serializable

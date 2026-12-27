@@ -6,6 +6,7 @@ import com.intellij.openapi.application.constrainedReadAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiClass
@@ -105,11 +106,8 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
         val files = LinkedHashMap<String, MapFile>()
         val classes = LinkedHashMap<String, MapClass>()
         val members = LinkedHashMap<String, MapMember>()
+        readAgain(changes)
         for (change in changes.files) {
-            // Files written outside the IDE may not be known to it yet.
-            if (change.new != null) withContext(Dispatchers.IO) {
-                LocalFileSystem.getInstance().refreshAndFindFileByNioFile(changes.root.toNioPath().resolve(change.newPath))
-            }
             val path = change.newPath
             val status = when {
                 change.old == null -> Status.NEW
@@ -142,6 +140,14 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
             compared.members.forEach { members[it.id] = it }
         }
         return Labels(files, classes, members)
+    }
+
+    /** Files written outside the IDE may be unknown to it, or known with their old text. */
+    private suspend fun readAgain(changes: ChangeSet) = withContext(Dispatchers.IO) {
+        val folder = changes.root.toNioPath()
+        val files = changes.files.filter { it.new != null }
+            .mapNotNull { LocalFileSystem.getInstance().refreshAndFindFileByNioFile(folder.resolve(it.newPath)) }
+        VfsUtil.markDirtyAndRefresh(false, false, false, *files.toTypedArray())
     }
 
     private fun ComparedMember.toMapMember(blame: Boolean, test: Boolean) = MapMember(
@@ -312,7 +318,7 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
                     part.box = box
                     edges
                 }.orEmpty().also { part.calls = it }
-                return calls.map { Callee(it.to, it.context) }
+                return calls.map { Callee(it.to, it.context, it.certainty == Certainty.POSSIBLE) }
             }
 
             override fun entryLabel(id: String) = parts[id]?.label
@@ -336,7 +342,7 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
                 reachedBy[id] = flow.reached
                 val first = parts.getValue(flow.start).box?.member
                 val label = flow.label ?: "${classNameOf(flow.start)}.${first?.name() ?: flow.start}()"
-                MapFlow(id, label, flow.steps, flow.conditions, flow.steps.count { (members[it] ?: parts[it]?.box?.member)?.attention != null })
+                MapFlow(id, label, flow.steps, flow.conditions, flow.notFollowed, flow.steps.count { (members[it] ?: parts[it]?.box?.member)?.attention != null })
             }.sortedByDescending { it.lookHard }
             flowsComplete = found.complete
         }

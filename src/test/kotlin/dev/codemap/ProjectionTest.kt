@@ -72,6 +72,15 @@ class ProjectionTest {
         assertTrue("Api#run() -> a/Order.java" in drawn.picture.flow!!.edges)
     }
 
+    @Test fun `a changed file whose changes are not on the map says so only when nothing in it changed`() {
+        fun notes(start: String?) = draw(model = MapModel(
+            files = listOf(file("a/A.java", "a").copy(status = Status.CHANGED)), classes = listOf(MapClass("A", "a/A.java", name = "A", kind = ClassKind.CLASS)),
+            members = listOf(member("A#f()", METHOD)), edges = emptyList(), start = start,
+        )).picture.files.single().notes
+        assertEquals(listOf("No class or member changed"), notes(null))
+        assertEquals("From the caret, changed methods may simply not be on the map", emptyList<String>(), notes("A#f()"))
+    }
+
     @Test fun `no flow is drawn until one is chosen`() {
         assertEquals(null, draw(model = model.copy(flows = listOf(flow))).picture.flow)
     }

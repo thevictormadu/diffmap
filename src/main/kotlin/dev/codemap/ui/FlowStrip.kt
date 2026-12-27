@@ -11,6 +11,7 @@ import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import dev.codemap.analysis.MAX_FLOW_MEMBERS
 import dev.codemap.model.MapFlow
+import dev.codemap.view.count
 import java.awt.BorderLayout
 import java.awt.FlowLayout
 import javax.swing.JList
@@ -78,11 +79,16 @@ internal class FlowStrip(private val service: CodeMapService) : JPanel(BorderLay
 
     private class Renderer : ColoredListCellRenderer<MapFlow>() {
         override fun customizeCellRenderer(list: JList<out MapFlow>, flow: MapFlow, index: Int, selected: Boolean, hasFocus: Boolean) {
-            val steps = flow.steps.joinToString(", ") { it.substringAfter('#').substringBefore('(') }
+            // A method and what implements it have the same name, which only needs saying once.
+            val names = flow.steps.map { it.substringAfter('#').substringBefore('(') }
+            val steps = names.filterIndexed { i, name -> i == 0 || names[i - 1] != name }.joinToString(", ")
             append(flow.label, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
             if (flow.lookHard > 0) append("  ${flow.lookHard} to look hard at", SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, MapTheme.flagColor))
+            val left = if (flow.notFollowed > 0) "${count(flow.notFollowed, "call")} not followed" else null
+            // Before the steps, because a long row is cut off at its end.
+            if (left != null) append("  $left", SimpleTextAttributes.GRAYED_ATTRIBUTES)
             append("  $steps", SimpleTextAttributes.GRAYED_ATTRIBUTES)
-            toolTipText = "${flow.label}: $steps"
+            toolTipText = listOfNotNull("${flow.label}: $steps", left).joinToString(". ")
         }
     }
 }

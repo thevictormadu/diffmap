@@ -307,6 +307,12 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         val create = "shop.order.controller.OrderController#create(OrderRequest)"
         assertFalse(map.model.members.any { it.id == create })
         val flow = map.model.flows.single { it.label == "POST /orders" }
+        // The unchanged calls beside the change are steps too, or the flow would look complete when it is not.
+        assertEquals(
+            listOf("create", "placeOrder", "validate", "total", "save", "save", "forType", "pay", "pay", "send", "reserve"),
+            flow.steps.map { it.substringAfter('#').substringBefore('(') },
+        )
+        assertEquals("total(List), hold and the pay of a wallet and a transfer", 4, flow.notFollowed)
         background { map.showFlow(flow.id) }
         val shown = map.model.members.map { it.id }.toSet()
         assertTrue(shown.containsAll(map.model.flows.single { it.id == flow.id }.steps))
@@ -360,6 +366,13 @@ class SampleProjectTest : HeavyPlatformTestCase() {
     }
 
     private fun steps(flow: MapFlow) = flow.steps.map { it.substringBefore('#').substringAfterLast('.') + "#" + it.substringAfter('#') }
+
+    fun `test files written outside the IDE are read again`() {
+        val file = file("src/main/java/shop/payment/PaymentClient.java")
+        val text = VfsUtil.loadText(file)
+        File(file.path).writeText(text.replaceFirst("void send(", "void added() {}\n\n    void send("))
+        assertTrue(changes(Scope.Uncommitted).members.any { it.id == "shop.payment.PaymentClient#added()" })
+    }
 
     fun `test method references carry their context`() {
         val model = mapAt("src/main/java/shop/order/service/OrderService.java", "this::lineTotal")

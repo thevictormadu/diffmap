@@ -185,7 +185,7 @@ private class Projector(private val model: MapModel, private val options: ViewOp
                 count(methods.size, "method") + (if (changed > 0) ", $changed changed" else "") + stepsIn(methods)?.let { ", $it" }.orEmpty()
             },
             "Also has unstaged edits".takeIf { file.alsoUnstaged },
-            "No class or member changed".takeIf { file.status == Status.CHANGED && !hasChanges },
+            "No class or member changed".takeIf { file.status == Status.CHANGED && !hasChanges && model.start == null },
         )
         val tooltip = listOf(file.path, file.packageName, file.module).filter { it.isNotEmpty() }.joinToString("\n")
         return PictureFile(file.id, file.groupId, file.name, file.layerLabel, tooltip, file.status, notes, fileCollapsed(file))

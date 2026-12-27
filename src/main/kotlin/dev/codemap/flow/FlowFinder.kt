@@ -14,18 +14,22 @@ internal interface CallSource {
 /** [viaParent] holds the interface or parent methods that lead to the member. */
 internal class Callers(val ids: List<String>, val viaParent: Set<String>, val complete: Boolean)
 
-internal class Callee(val id: String, val context: String?)
+/** [possible] marks one of the methods that may run behind an interface or parent method. */
+internal class Callee(val id: String, val context: String?, val possible: Boolean = false)
 
 /** [reached] also holds constructors and fields, which are not steps. [label] is null when no entry point leads here. */
-internal class FoundFlow(val start: String, val label: String?, val steps: List<String>, val conditions: Map<String, String>, val reached: Set<String>)
+internal class FoundFlow(
+    val start: String, val label: String?, val steps: List<String>, val conditions: Map<String, String>,
+    val reached: Set<String>, val notFollowed: Int,
+)
 
 /** [untested] is only filled in where the whole search upwards could be finished. */
 internal class FoundFlows(val flows: List<FoundFlow>, val untested: Set<String>, val complete: Boolean)
 
 /**
  * Finds the flows that lead to [roots]. It climbs from them to the entry points, then follows each entry point down
- * again. On the way down it stays with [onMap] and what was found on the way up, so a flow does not grow into code
- * that has nothing to do with the change.
+ * again. On the way down it stays with [onMap], what was found on the way up and what those call directly. So a flow
+ * has no gaps on the way to the change, but does not grow into code that has nothing to do with it.
  */
 internal class FlowFinder(private val code: CallSource, private val roots: List<String>, private val onMap: Set<String>, private val limit: Int) {
     private val callers = LinkedHashMap<String, List<String>>()
@@ -35,7 +39,9 @@ internal class FlowFinder(private val code: CallSource, private val roots: List<
     suspend fun find(): FoundFlows {
         climb()
         val found = callers.keys.filterNot(code::isTest)
-        val allowed = onMap + found + viaParent
+        val onTheWay = found + viaParent
+        val beside = onTheWay.flatMap { code.callees(it) }.filter { !it.possible }.map { it.id }
+        val allowed = onMap + onTheWay + beside
         val flows = found.mapNotNull { id -> code.entryLabel(id)?.let { follow(id, it, allowed) } }
             .filter { flow -> roots.any { it in flow.reached } }.toMutableList()
 
@@ -85,15 +91,18 @@ internal class FlowFinder(private val code: CallSource, private val roots: List<
     private suspend fun follow(start: String, label: String?, allowed: Set<String>): FoundFlow {
         val reached = LinkedHashSet<String>()
         val conditions = LinkedHashMap<String, String>()
+        val left = mutableSetOf<String>()
         // A stack rather than recursion, because call chains can be long.
         val waiting = ArrayDeque(listOf(Callee(start, null)))
         while (waiting.isNotEmpty()) {
             val next = waiting.removeLast()
             if (!reached.add(next.id)) continue
             next.context?.let { conditions[next.id] = it }
-            waiting += code.callees(next.id).filter { it.id in allowed && it.id !in reached && !code.isTest(it.id) }.asReversed()
+            val (follow, leave) = code.callees(next.id).filter { !code.isTest(it.id) }.partition { it.id in allowed }
+            waiting += follow.filter { it.id !in reached }.asReversed()
+            left += leave.map { it.id }
         }
         val steps = reached.filter(code::isMethod)
-        return FoundFlow(start, label, steps, conditions.filterKeys { it in steps }, reached)
+        return FoundFlow(start, label, steps, conditions.filterKeys { it in steps }, reached, left.count(code::isMethod))
     }
 }
