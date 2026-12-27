@@ -31,7 +31,7 @@ internal class GroovyAnalyzer : LanguageAnalyzer, SharesJavaModel {
     /** Not build scripts, which end in `.gradle`. */
     override fun handles(path: String) = path.endsWith(".groovy")
 
-    override fun parse(project: Project, text: String): PsiFile =
+    override fun parse(project: Project, text: String, path: String): PsiFile =
         PsiFileFactory.getInstance(project).createFileFromText("Version.groovy", GroovyLanguage, text, false, false)
 
     override fun classesIn(file: PsiFile) = (file as? GroovyFile)?.let(::groovyClassesIn).orEmpty()

@@ -19,7 +19,7 @@ internal class JavaAnalyzer : LanguageAnalyzer {
 
     override fun handles(path: String) = path.endsWith(".java")
 
-    override fun parse(project: Project, text: String): PsiFile =
+    override fun parse(project: Project, text: String, path: String): PsiFile =
         PsiFileFactory.getInstance(project).createFileFromText("Version.java", JavaLanguage.INSTANCE, text, false, false)
 
     override fun classesIn(file: PsiFile) = (file as? PsiJavaFile)?.let(::classesIn).orEmpty().map(::JavaClass)

@@ -493,7 +493,7 @@ The map, flows, reviews and explanations do not depend on Java. About 1,640 of t
 | --- | --- | --- | --- |
 | Kotlin | IntelliJ IDEA | Kotlin’s own code model and the IDE’s ordinary references. [UAST](https://plugins.jetbrains.com/docs/intellij/uast.html), the shared view of JVM languages, sees nothing in an old version held as text | Functions outside classes, extension functions, properties |
 | Groovy | IntelliJ IDEA | Its own code model, whose classes and methods are the same kind of objects as Java’s. UAST covers its declarations but not its method bodies | Untyped code often cannot be resolved |
-| JavaScript, TypeScript | IntelliJ IDEA, WebStorm | The bundled JavaScript plugin | No classes in much code, functions passed as values. In 2025.3.1 the plugin needs a paid subscription |
+| JavaScript, TypeScript | IntelliJ IDEA, WebStorm | The bundled JavaScript plugin | No classes in much code, functions passed as values. In 2025.3.1 the plugin needs a paid subscription, in 2026.3.2 it does not |
 | Python | PyCharm, or IntelliJ IDEA with the Python plugin | The free Python plugin, which IntelliJ IDEA does not bundle | Types are often missing, so many calls are only possible |
 | C# | Rider only | Rider’s separate ReSharper process. The IDE side has no C# code model | Needs a second component written in C# |
 
@@ -563,13 +563,25 @@ What the trial showed, the same in 2025.3.1 and 2026.3.2:
 
 ### Phase 10: JavaScript and TypeScript
 
-- [ ] Map modules, functions, arrow functions held in constants, classes and methods, including JSX
-- [ ] Follow imports, re-exports and functions passed as values
-- [ ] Find entry points for Express and NestJS routes, and tests for Jest and Vitest
-- [ ] Add look-hard rules for network, storage, process and swallowed errors
-- [ ] Leave out `node_modules`, generated and minified files
+- [x] Map modules, functions, arrow functions held in constants, classes and methods, including JSX
+- [x] Follow imports, re-exports and functions passed as values
+- [x] Find entry points for Express and NestJS routes, and tests for Jest and Vitest
+- [x] Add look-hard rules for network, storage, process and swallowed errors
+- [x] Leave out `node_modules`, generated and minified files
 
 **Done when:** the samples match in IntelliJ IDEA and WebStorm, and untyped code shows possible or unresolved calls rather than wrong ones.
+
+- Not checked in WebStorm yet, because it is not installed here. Rider 2026.3.1 has the same JavaScript plugin and no Java, and draws the sample's map.
+- 2026.3.2 maps these files without a subscription. In 2025.3.1 without one, they are counted and the window says so.
+- A file is a box that holds its functions, its constants, and one row, `top-level code`, for what runs when it loads. A test, and a route whose handler is written in place, are rows of their own.
+- For a call on a value without a type, the IDE offers every function of that name. That is a guess, so the call is counted as unresolved. A value of type `A | B` gives a possible arrow to each.
+- These projects have no source folders, so any file in the project counts. A test is known by its name, as in `shelf.test.ts`, or by a `__tests__` folder. Packages are folders.
+- An Express route needs an app or router that the file makes, or a parameter named or typed as one. Otherwise `axios.get("/orders", ...)` would look the same.
+- In a running IDE, types come from the TypeScript service, which tests do not start. It answers with stand-ins, so arrows to class methods were missing at first, though the tests passed. Both samples were compared in 2026.3.2 with the service on and off, and the maps are the same.
+- One new reason to look hard: `Uses browser storage`.
+- `node_modules`, `.d.ts`, and files named as minified, bundled or generated are left out and counted. A generated file with an ordinary name is mapped.
+- Picture: [IntelliJ IDEA](docs/phase-10/web-2026.3.2.png).
+- Left out: Vue and Svelte files, reads of a property on a value without a type, the prefix from `app.use("/api", router)`, routes registered inside a function, and routes that come from file names, as in Next.js.
 
 ### Phase 11: Python
 

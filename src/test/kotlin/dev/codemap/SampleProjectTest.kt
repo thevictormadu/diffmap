@@ -84,6 +84,7 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         open(
             when {
                 "arranged by layer" in name -> "by-layer"
+                "TypeScript" in name -> "web"
                 "Groovy" in name -> "groovy"
                 "in Kotlin" in name -> "kotlin"
                 "Java and Kotlin" in name -> "mixed"
@@ -102,6 +103,34 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         val changes = background { git.read(Scope.Uncommitted, analyzer::handles) }
         assertEquals("build.gradle is counted, not mapped", 1, changes.otherFiles)
         check("groovy", background { analyzer.mapChanges(changes) }.model)
+    }
+
+    fun `test changes in JavaScript and TypeScript`() {
+        val changes = background { git.read(Scope.Uncommitted, analyzer::handles) }
+        assertEquals("package.json is counted, not mapped", 1, changes.otherFiles)
+        check("web", background { analyzer.mapChanges(changes) }.model)
+    }
+
+    fun `test staged changes in TypeScript give the same map`() {
+        assertEquals(0, ProcessBuilder("git", "add", "-A").directory(File(root.path)).start().waitFor())
+        check("web", changes(Scope.Staged))
+    }
+
+    // Worked out by hand from the sample's source.
+    fun `test flows and tests in TypeScript`() {
+        val map = openChanges(Scope.Uncommitted)
+        background { map.findFlows() }
+        val labels = map.model.flows.map { it.label }
+        for (label in listOf("GET /books/:id", "POST /books", "DELETE /shelf/:id", "Loads start.js", "Loads server.ts")) assertTrue("$label in $labels", label in labels)
+        assertEquals(
+            listOf("fee(days)", "charge(account, days)", "BookRow({ })", "clear()", "load(url: string)", "top-level code").sorted(),
+            map.model.members.filter { "No test found calling this" in it.attention?.reasons.orEmpty() }.map { it.signature }.sorted(),
+        )
+        fun reasons(name: String) = map.model.members.single { it.id.endsWith("#$name") }.attention?.reasons.orEmpty() - "No test found calling this"
+        assertEquals("add no longer checks the title", listOf("Validation removed"), reasons("add"))
+        assertEquals(listOf("Uses browser storage"), reasons("clear"))
+        assertEquals(listOf("Calls over HTTP"), reasons("load"))
+        assertEquals(listOf("Empty catch block"), reasons("top-level code"))
     }
 
     fun `test staged changes in Groovy give the same map`() {

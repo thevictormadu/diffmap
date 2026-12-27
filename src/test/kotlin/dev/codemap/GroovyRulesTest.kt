@@ -143,7 +143,7 @@ class GroovyRulesTest : BasePlatformTestCase() {
         changed("class A { @Transactional(readOnly = true) def f() { go() } }", "class A { @Transactional def f() { go() } }", "f(): Transaction rule changed", imports = transactional)
     }
 
-    private fun parse(text: String) = groovy.parse(project, text)
+    private fun parse(text: String) = groovy.parse(project, text, "Version")
     private fun members(text: String) = groovy.classesIn(parse(text)).single().members.map { "${it.kind.name.lowercase()} ${it.signature}" }
 
     private fun entry(member: String, expected: String?, on: String = "", imports: String = WEB + "import org.springframework.scheduling.annotation.Scheduled\nimport org.springframework.kafka.annotation.KafkaListener\n") {

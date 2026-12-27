@@ -44,7 +44,7 @@ internal abstract class CodeMember(
     open val written: List<PsiElement> get() = elements
 
     /** The code without its whitespace, so reformatting is not a change. */
-    val tokens: List<String> by lazy { written.flatMap { tokensOf(it) } }
+    open val tokens: List<String> by lazy { written.flatMap { tokensOf(it) } }
     abstract val bodyTokens: List<String>
     val hash: String by lazy { hashOf(tokens) }
     val name: String get() = signature.substringBefore('(')
@@ -96,9 +96,11 @@ private val VERSION_OF = Key.create<String>("dev.codemap.versionOf")
 internal fun PsiFile.asVersionOf(path: String): PsiFile = apply { putUserData(VERSION_OF, path) }
 
 /** The id for the box of code outside any class. Relative to the project, so it never holds a home folder. */
-internal fun fileBoxId(file: PsiFile): String {
+internal fun fileBoxId(file: PsiFile): String = "file:" + pathInProject(file)
+
+internal fun pathInProject(file: PsiFile): String {
     val path = file.getUserData(VERSION_OF) ?: file.originalFile.virtualFile?.path ?: file.name
-    return "file:" + (file.project.basePath?.let { FileUtil.getRelativePath(it, path, '/') } ?: file.name)
+    return file.project.basePath?.let { FileUtil.getRelativePath(it, path, '/') } ?: file.name
 }
 
 internal fun lineOf(element: PsiElement): Int {
@@ -107,9 +109,9 @@ internal fun lineOf(element: PsiElement): Int {
     return document.getLineNumber(element.textRange.startOffset.coerceAtMost(document.textLength)) + 1
 }
 
-internal fun tokensOf(element: PsiElement): List<String> = buildList {
+internal fun tokensOf(element: PsiElement, leaveOut: (PsiElement) -> Boolean = { false }): List<String> = buildList {
     fun visit(node: PsiElement) {
-        if (node is PsiWhiteSpace) return
+        if (node is PsiWhiteSpace || leaveOut(node)) return
         var child = node.firstChild
         if (child == null) node.text.takeIf { it.isNotEmpty() }?.let { add(it) }
         while (child != null) {

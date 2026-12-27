@@ -33,15 +33,9 @@ import dev.codemap.analysis.fullNames
 import dev.codemap.analysis.parentsOf
 import dev.codemap.analysis.fullNamesOf
 import dev.codemap.analysis.tokensOf
-import dev.codemap.flow.Mapping
 import dev.codemap.flow.webMapping
 
 // Rules for Java that read one version of the code
-
-internal val WRITING_SQL = Regex(
-    """\s*(insert\s+into|update\s+\S+(\s+(as\s+)?\w+)?\s+set|delete\s+from|merge\s+into|replace\s+into|truncate\s+table|(create|alter|drop)\s+(table|index|view))\b.*""",
-    setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-)
 
 internal class CallRule(val reason: String, val type: Regex, val method: Regex)
 
@@ -202,20 +196,6 @@ internal fun annotationReasons(old: PsiModifierListOwner, new: PsiModifierListOw
     if (differ(TRANSACTIONAL)) add(TRANSACTION)
     if (differ(ACCESS_ANNOTATIONS)) add(ACCESS)
     addAll(mappingReasons(old.webMapping(), new.webMapping(), onClass = old is PsiClass))
-}
-
-internal fun mappingReasons(was: Mapping?, now: Mapping?, onClass: Boolean): List<String> = buildList {
-    when {
-        was == now -> Unit
-        // A path added to or removed from a class changes the path of every endpoint in it.
-        onClass -> add(ENDPOINT_PATH)
-        was == null -> Unit
-        now == null -> add(ENDPOINT_GONE)
-        else -> {
-            if (was.paths != now.paths) add(ENDPOINT_PATH)
-            if (was.verb != now.verb) add(ENDPOINT_VERB)
-        }
-    }
 }
 
 private fun written(annotations: List<PsiAnnotation>) = annotations.map { tokensOf(it) }.toSet()

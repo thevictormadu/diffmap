@@ -20,15 +20,6 @@ internal val LISTENERS = linkedMapOf(
     ),
 )
 
-/** A web mapping. [verb] is null when every method is accepted. */
-internal data class Mapping(val verb: String?, val paths: List<String>) {
-    /** With the paths of the class [around] it in front. */
-    fun label(around: Mapping?): String {
-        val full = (around?.paths ?: listOf("")).flatMap { a -> paths.map { b -> (a + b).ifEmpty { "/" } } }
-        return "${verb ?: "Any method"} ${full.joinToString(", ")}"
-    }
-}
-
 /** The mapping written on a method or class itself. */
 internal fun PsiModifierListOwner.webMapping(): Mapping? {
     fun paths(from: PsiAnnotation) = (from.texts("value") + from.texts("path")).map(::clean).ifEmpty { listOf("") }
@@ -36,8 +27,6 @@ internal fun PsiModifierListOwner.webMapping(): Mapping? {
     val any = annotations(setOf(REQUEST_MAPPING)).firstOrNull() ?: return null
     return Mapping(any.texts("method").joinToString("/") { it.substringAfterLast('.') }.ifEmpty { null }, paths(any))
 }
-
-internal fun clean(path: String) = path.trim('/').let { if (it.isEmpty()) "" else "/$it" }
 
 /** What a flow that starts at this method is called. Null when nothing outside the code starts it. */
 internal fun entryLabel(method: PsiMethod): String? {

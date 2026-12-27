@@ -1,13 +1,13 @@
 # Code Map
 
-An IntelliJ IDEA plugin that draws your Java, Kotlin and Groovy changes, or the method under the caret, as a map you can click.
+An IntelliJ IDEA plugin that draws your Java, Kotlin, Groovy, JavaScript and TypeScript changes, or the method under the caret, as a map you can click.
 It shows what changed, what calls it, what it calls, and where to look hard.
 
 ![The Code Map window](docs/phase-3/window-light.png)
 
 ## Install
 
-You need IntelliJ IDEA 2025.3.1 or later, with its own Java, Git and browser plugins switched on, and its Kotlin and Groovy plugins to map those languages.
+You need IntelliJ IDEA 2025.3.1 or later, with its own Java, Git and browser plugins switched on, and its Kotlin, Groovy and JavaScript plugins to map those languages. In 2025.3.1 the JavaScript plugin needs a paid subscription.
 
 1. Build the plugin with `./gradlew buildPlugin`. This needs Node.js 20 or later.
 2. In the IDE, open **Settings > Plugins**, click the gear icon and choose **Install Plugin from Disk**.
@@ -46,10 +46,12 @@ Without explanations, the plugin makes no network requests.
 
 ## Limits
 
-- Only Java, Kotlin and Groovy are mapped. Other changed files are counted, and so are build scripts such as `build.gradle` and `build.gradle.kts`.
+- Only Java, Kotlin, Groovy, JavaScript and TypeScript are mapped. Other changed files are counted, and so are build scripts such as `build.gradle` and `build.gradle.kts`.
 - In Kotlin, calling a function held in a variable or parameter is listed as unresolved, because what runs is decided elsewhere. Code the compiler writes, such as `copy`, is not on the map.
 - In Groovy, a call on a value without a type is listed as unresolved. When several methods fit a call, each arrow is only possible. Closures given in place of an interface, and methods or properties added while the program runs, are not found.
-- In a JetBrains IDE without Java, such as Rider, the plugin loads but has nothing to map yet.
+- In JavaScript and TypeScript, a call on a value without a type is listed as unresolved, and reading a property of one is not shown. Routes are found for Express, when the file makes the app or router, and for NestJS. The path a router is mounted under is not added. Tests are found by name, such as `shelf.test.ts`. Vue and Svelte files, type declarations, `node_modules`, and files named as minified, bundled or generated are not mapped.
+- In JavaScript and TypeScript, rules for network, files and processes go by a short list of packages and what the browser offers. Database writes are only found by their SQL.
+- In a JetBrains IDE without Java, such as Rider, only JavaScript and TypeScript are mapped.
 - Calls made through reflection, or from one service to another, are not found.
 - A method moved to another file shows as deleted and new.
 - One Git repository is mapped at a time. Others are counted.

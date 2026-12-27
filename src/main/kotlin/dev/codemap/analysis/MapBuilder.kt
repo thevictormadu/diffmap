@@ -184,7 +184,7 @@ class MapBuilder(private val project: Project) {
         ),
     )
 
-    private fun LanguageAnalyzer.parse(text: String, root: VirtualFile, path: String) = parse(project, text).asVersionOf("${root.path}/$path")
+    private fun LanguageAnalyzer.parse(text: String, root: VirtualFile, path: String) = parse(project, text, path).asVersionOf("${root.path}/$path")
 
     /** Null when no language here can read it. */
     private fun workingFile(root: VirtualFile, path: String): PsiFile? =
@@ -218,7 +218,9 @@ class MapBuilder(private val project: Project) {
 
     private fun inProject(element: PsiElement): Boolean {
         val file = element.containingFile?.virtualFile ?: return false
-        return ProjectFileIndex.getInstance(project).isInSourceContent(file)
+        val index = ProjectFileIndex.getInstance(project)
+        val language = languageFor(file.path)
+        return if (language?.inSourceFolders == false) index.isInContent(file) else index.isInSourceContent(file)
     }
 
     private fun outgoingFrom(member: CodeMember) = member.language.outgoingFrom(member, ::inProject)
@@ -234,7 +236,7 @@ class MapBuilder(private val project: Project) {
         val index = ProjectFileIndex.getInstance(project)
         // Gradle imports the main and test code of one module as two.
         val module = index.getModuleForFile(nearest)?.name.orEmpty().removeSuffix(".main").removeSuffix(".test")
-        return Place(index.isInTestSourceContent(nearest), module)
+        return Place(index.isInTestSourceContent(nearest) || languageFor(path)?.isTest(path) == true, module)
     }
 
     // Collecting the map
@@ -574,7 +576,7 @@ class MapBuilder(private val project: Project) {
         }
 
         private fun isTest(member: CodeMember) = member.elements.first().containingFile.virtualFile
-            ?.let { ProjectFileIndex.getInstance(project).isInTestSourceContent(it) } == true
+            ?.let { ProjectFileIndex.getInstance(project).isInTestSourceContent(it) || languageFor(it.path)?.isTest(it.path) == true } == true
 
         private fun box(cls: CodeClass, member: MapMember?, pointer: Pointer?): Box {
             val psiFile = cls.declaration.containingFile

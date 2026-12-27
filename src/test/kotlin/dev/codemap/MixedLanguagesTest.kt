@@ -61,7 +61,7 @@ import kotlinx.coroutines.future.asCompletableFuture
 private class ScriptAnalyzer : LanguageAnalyzer {
     override val name get() = "Script"
     override fun handles(path: String) = path.endsWith(".script.xml")
-    override fun parse(project: Project, text: String): PsiFile = PsiFileFactory.getInstance(project).createFileFromText("Version.script.xml", XMLLanguage.INSTANCE, text)
+    override fun parse(project: Project, text: String, path: String): PsiFile = PsiFileFactory.getInstance(project).createFileFromText("Version.script.xml", XMLLanguage.INSTANCE, text)
     override fun classesIn(file: PsiFile): List<CodeClass> {
         val root = (file as? XmlFile)?.rootTag ?: return emptyList()
         return listOf(Box(root)).filter { it.members.isNotEmpty() } + root.findSubTags("type").map(::Box)
@@ -133,7 +133,7 @@ class MixedLanguagesTest : JavaCodeInsightFixtureTestCase() {
 
     fun `test one map holds two languages and the arrow between them`() {
         val map = map(script(), pay())
-        assertEquals(listOf("Groovy", "Java", "Kotlin", "Script"), map.languages.sorted())
+        assertEquals(listOf("Groovy", "Java", "JavaScript/TypeScript", "Kotlin", "Script"), map.languages.sorted())
         assertEquals(setOf("jobs/daily.script.xml", "shop/Pay.java"), map.files.map { it.path }.toSet())
         val calls = map.edges.map { Triple(it.from.substringAfterLast('/'), it.to, it.certainty) }.toSet()
         assertEquals(
@@ -195,7 +195,7 @@ class MixedLanguagesTest : JavaCodeInsightFixtureTestCase() {
 
     fun `test languages are named in a sentence`() {
         // The same order in every IDE, whichever plugin it loads first.
-        assertEquals("Java, Kotlin or Groovy", anyOf(languageNames() - "Script"))
+        assertEquals("Java, Kotlin, Groovy or JavaScript/TypeScript", anyOf(languageNames() - "Script"))
         assertEquals("A, B or C", anyOf(listOf("A", "B", "C")))
     }
 

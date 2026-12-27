@@ -13,7 +13,10 @@ const val TESTS_GROUP = "tests"
  * Decides the group of every file. The shared package path is fixed when the map is built, so files added
  * later never move the ones already shown.
  */
-class Grouping private constructor(private val by: GroupBy, private val shared: List<String>) {
+class Grouping private constructor(private val by: GroupBy, private val packages: List<String>, private val folders: List<String>) {
+    /** What all packages, or all folders of a language without them, start with. */
+    private fun sharedWith(file: MapFile) = if (isFolder(file.packageName)) folders else packages
+
 
     /** Fills in the groups, callers first. [known] groups keep their order and new ones go after them. */
     fun apply(model: MapModel, known: List<MapGroup> = emptyList()): MapModel {
@@ -38,9 +41,10 @@ class Grouping private constructor(private val by: GroupBy, private val shared: 
             GroupBy.MODULE -> MapGroup("module:${file.module}", file.module.ifEmpty { "No module" }, GroupKind.MODULE)
             GroupBy.PACKAGE -> {
                 val parts = parts(file.packageName)
+                val shared = sharedWith(file)
                 if (parts.take(shared.size) != shared) return MapGroup("package:${file.packageName}", file.packageName, GroupKind.PACKAGE)
                 val own = parts.take(shared.size + 1)
-                MapGroup("package:${own.joinToString(".")}", own.lastOrNull() ?: "No package", GroupKind.PACKAGE)
+                MapGroup("package:${own.joinToString(".")}", own.lastOrNull() ?: if (isFolder(file.packageName)) "Top folder" else "No package", GroupKind.PACKAGE)
             }
         }
     }
@@ -48,19 +52,21 @@ class Grouping private constructor(private val by: GroupBy, private val shared: 
     /** The rest of the package, after what the group already says. */
     private fun labelOf(file: MapFile): String? {
         val parts = parts(file.packageName)
+        val shared = sharedWith(file)
         if (parts.take(shared.size) != shared) return null
         val shown = if (by == GroupBy.PACKAGE && !file.test) shared.size + 1 else shared.size
-        return parts.drop(shown).joinToString(".").ifEmpty { null }
+        return parts.drop(shown).joinToString(if (isFolder(file.packageName)) "/" else ".").ifEmpty { null }
     }
 
     companion object {
         fun of(model: MapModel, by: GroupBy): Grouping {
-            val packages = model.files.filter { !it.test }.map { parts(it.packageName) }
-            val shared = packages.reduceOrNull { a, b -> a.zip(b).takeWhile { it.first == it.second }.map { it.first } }.orEmpty()
-            return Grouping(by, shared)
+            fun shared(names: List<String>) = names.map(::parts).reduceOrNull { a, b -> a.zip(b).takeWhile { it.first == it.second }.map { it.first } }.orEmpty()
+            val (folders, packages) = model.files.filter { !it.test }.map { it.packageName }.partition(::isFolder)
+            return Grouping(by, shared(packages), shared(folders))
         }
 
-        private fun parts(name: String) = name.split('.').filter { it.isNotEmpty() }
+        private fun isFolder(name: String) = name.startsWith("/")
+        private fun parts(name: String) = name.split(if (isFolder(name)) '/' else '.').filter { it.isNotEmpty() }
     }
 }
 

@@ -1,0 +1,13 @@
+{
+  "name": "library",
+  "private": true,
+  "dependencies": {
+    "@nestjs/common": "^11.0.0",
+    "express": "^5.0.0",
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "jest": "^30.0.0",
+    "typescript": "^5.9.0"
+  }
+}

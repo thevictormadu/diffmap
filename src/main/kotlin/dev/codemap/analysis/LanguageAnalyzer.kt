@@ -20,11 +20,18 @@ internal interface LanguageAnalyzer {
 
     fun handles(path: String): Boolean
 
-    /** A version that is not on disk. */
-    fun parse(project: Project, text: String): PsiFile
+    /** Whether code only counts as the project's own under a folder marked as source. Some languages have no such folders. */
+    val inSourceFolders: Boolean get() = true
+
+    /** Whether the name of a file alone says it is a test, where tests have no folder of their own. */
+    fun isTest(path: String): Boolean = false
+
+    /** A version that is not on disk. [path] is where it belongs. */
+    fun parse(project: Project, text: String, path: String): PsiFile
 
     /** The classes of a file with their nested classes, outer ones first. Empty for a file of another kind. */
     fun classesIn(file: PsiFile): List<CodeClass>
+    /** With dots between its parts. A folder, for a language without packages, starts with a slash and has slashes. */
     fun packageOf(file: PsiFile): String = ""
 
     /** The layer the code itself names. Never guessed. */
@@ -63,7 +70,7 @@ internal val LANGUAGES = ExtensionPointName.create<LanguageAnalyzer>("dev.codema
 
 /** What Code Map can map when the IDE has the plugins for it. */
 internal const val NO_LANGUAGES =
-    "Code Map can map Java, Kotlin and Groovy, which need the IDE's own plugins for them. This IDE does not have those plugins, or they are turned off, so there is nothing to map."
+    "Code Map can map Java, Kotlin, Groovy, JavaScript and TypeScript, which need the IDE's own plugins for them. This IDE does not have those plugins, or they are turned off, so there is nothing to map."
 
 /** The languages this IDE can map, by name. */
 fun languageNames(): List<String> = LANGUAGES.extensionList.map { it.name }

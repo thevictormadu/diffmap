@@ -1,0 +1,65 @@
+{
+  "start": null,
+  "files": [
+    "src/books/fees.js: changed",
+    "src/books/shelf.test.ts: existing, test",
+    "src/books/shelf.ts: changed",
+    "src/server.ts: existing",
+    "src/shelf.controller.ts: existing",
+    "src/start.js: new",
+    "src/ui/BookList.tsx: existing",
+    "src/ui/BookRow.jsx: changed"
+  ],
+  "classes": [
+    "file:src/books/fees.js: file, existing",
+    "file:src/books/shelf.test.ts: file, existing",
+    "file:src/books/shelf.ts: file, existing",
+    "file:src/books/shelf.ts:Shelf: class, existing",
+    "file:src/server.ts: file, existing",
+    "file:src/shelf.controller.ts:ShelfController: class, existing",
+    "file:src/start.js: file, new",
+    "file:src/ui/BookList.tsx: file, existing",
+    "file:src/ui/BookRow.jsx: file, existing"
+  ],
+  "members": [
+    "field file:src/books/shelf.ts#shelf [shelf]: existing",
+    "field file:src/books/shelf.ts:Shelf#books [books: Book[]]: existing",
+    "field file:src/start.js#pages [pages]: new, 0 callers",
+    "method file:src/books/fees.js#charge: changed, 0 callers",
+    "method file:src/books/fees.js#fee: changed, 2 callers, library Math.max",
+    "method file:src/books/shelf.test.ts#the shelf > finds a book that was added: existing",
+    "method file:src/books/shelf.ts#addBook: existing",
+    "method file:src/books/shelf.ts#findBook: changed, 2 callers, library String.trim",
+    "method file:src/books/shelf.ts#load: new, 1 callers, library fetch + Body.json + Promise.then",
+    "method file:src/books/shelf.ts:Shelf#add: changed, 2 callers, library Array.push",
+    "method file:src/books/shelf.ts:Shelf#clear: changed, 1 callers, library Storage.removeItem",
+    "method file:src/books/shelf.ts:Shelf#find: existing",
+    "method file:src/server.ts#GET /books/:id: existing",
+    "method file:src/shelf.controller.ts:ShelfController#remove: existing",
+    "method file:src/start.js#top-level code: new, 0 callers, library Promise.catch",
+    "method file:src/ui/BookList.tsx#BookList: existing",
+    "method file:src/ui/BookRow.jsx#BookRow: changed, 1 callers"
+  ],
+  "edges": [
+    "calls file:src/books/fees.js#charge -> file:src/books/fees.js#fee: 1, lines 7",
+    "calls file:src/books/shelf.test.ts#the shelf > finds a book that was added -> file:src/books/shelf.ts#findBook: 3, lines 6",
+    "calls file:src/books/shelf.ts#addBook -> file:src/books/shelf.ts:Shelf#add: 2, lines 29",
+    "calls file:src/books/shelf.ts#findBook -> file:src/books/shelf.ts:Shelf#find: 2, lines 26",
+    "calls file:src/books/shelf.ts#load -> file:src/books/shelf.ts:Shelf#add: 2, method reference, lines 34",
+    "calls file:src/server.ts#GET /books/:id -> file:src/books/shelf.ts#findBook: 2, lines 7",
+    "calls file:src/shelf.controller.ts:ShelfController#remove -> file:src/books/shelf.ts:Shelf#clear: 2, lines 10",
+    "calls file:src/start.js#pages -> file:src/ui/BookList.tsx#BookList: 1, method reference, lines 4",
+    "calls file:src/start.js#top-level code -> file:src/books/shelf.ts#load: 1, lines 6",
+    "calls file:src/ui/BookList.tsx#BookList -> file:src/ui/BookRow.jsx#BookRow: 2, callback, lines 7",
+    "calls file:src/ui/BookRow.jsx#BookRow -> file:src/books/fees.js#fee: 1, callback, lines 4",
+    "reads file:src/books/shelf.ts#findBook -> file:src/books/shelf.ts#shelf: 1, lines 26",
+    "reads file:src/books/shelf.ts#load -> file:src/books/shelf.ts#shelf: 1, lines 34",
+    "reads file:src/books/shelf.ts:Shelf#add -> file:src/books/shelf.ts:Shelf#books: 1, lines 10",
+    "writes file:src/books/shelf.ts:Shelf#clear -> file:src/books/shelf.ts:Shelf#books: 1, lines 19"
+  ],
+  "unresolved": [
+    "file:src/books/fees.js#charge: account.open(), line 6",
+    "file:src/books/fees.js#charge: account.pay(fee(days)), line 7",
+    "file:src/books/shelf.ts#load: books.forEach(shelf.add), line 34"
+  ]
+}

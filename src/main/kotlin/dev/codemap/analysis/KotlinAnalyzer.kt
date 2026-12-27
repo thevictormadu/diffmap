@@ -21,7 +21,7 @@ internal class KotlinAnalyzer : LanguageAnalyzer {
     /** Not scripts, such as `build.gradle.kts`. */
     override fun handles(path: String) = path.endsWith(".kt")
 
-    override fun parse(project: Project, text: String): PsiFile =
+    override fun parse(project: Project, text: String, path: String): PsiFile =
         PsiFileFactory.getInstance(project).createFileFromText("Version.kt", KotlinLanguage.INSTANCE, text, false, false)
 
     override fun classesIn(file: PsiFile) = (file as? KtFile)?.let(::kotlinClassesIn).orEmpty()
