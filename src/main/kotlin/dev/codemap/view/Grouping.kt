@@ -14,9 +14,33 @@ const val TESTS_GROUP = "tests"
  * later never move the ones already shown.
  */
 class Grouping private constructor(private val by: GroupBy, private val packages: List<String>, private val folders: List<String>) {
+    /** Packages and folders that held nearly every file, so what is inside them is grouped by the next part of the name. */
+    private val split = mutableSetOf<List<String>>()
+
     /** What all packages, or all folders of a language without them, start with. */
     private fun sharedWith(file: MapFile) = if (isFolder(file.packageName)) folders else packages
 
+    /** The part of the package that names the group. */
+    private fun groupPath(file: MapFile): List<String> {
+        val parts = parts(file.packageName)
+        var length = sharedWith(file).size + 1
+        while (length < parts.size && parts.take(length) in split) length++
+        return parts.take(length)
+    }
+
+    /** Splits a group that holds nearly every file of a large map, as long as that does not leave each file on its own. */
+    private fun splitLargest(files: List<MapFile>) {
+        if (by != GroupBy.PACKAGE || files.size < MANY_FILES) return
+        while (true) {
+            val (path, inside) = files.groupBy(::groupPath).maxBy { it.value.size }
+            if (inside.size < files.size * NEARLY_ALL || inside.none { parts(it.packageName).size > path.size }) return
+            split += path
+            if (inside.groupBy(::groupPath).size > inside.size / 2) {
+                split -= path
+                return
+            }
+        }
+    }
 
     /** Fills in the groups, callers first. [known] groups keep their order and new ones go after them. */
     fun apply(model: MapModel, known: List<MapGroup> = emptyList()): MapModel {
@@ -43,8 +67,9 @@ class Grouping private constructor(private val by: GroupBy, private val packages
                 val parts = parts(file.packageName)
                 val shared = sharedWith(file)
                 if (parts.take(shared.size) != shared) return MapGroup("package:${file.packageName}", file.packageName, GroupKind.PACKAGE)
-                val own = parts.take(shared.size + 1)
-                MapGroup("package:${own.joinToString(".")}", own.lastOrNull() ?: if (isFolder(file.packageName)) "Top folder" else "No package", GroupKind.PACKAGE)
+                val own = groupPath(file)
+                val name = own.drop(shared.size).ifEmpty { own.takeLast(1) }.joinToString(if (isFolder(file.packageName)) "/" else ".")
+                MapGroup("package:${own.joinToString(".")}", name.ifEmpty { if (isFolder(file.packageName)) "Top folder" else "No package" }, GroupKind.PACKAGE)
             }
         }
     }
@@ -54,16 +79,21 @@ class Grouping private constructor(private val by: GroupBy, private val packages
         val parts = parts(file.packageName)
         val shared = sharedWith(file)
         if (parts.take(shared.size) != shared) return null
-        val shown = if (by == GroupBy.PACKAGE && !file.test) shared.size + 1 else shared.size
+        val shown = if (by == GroupBy.PACKAGE && !file.test) groupPath(file).size else shared.size
         return parts.drop(shown).joinToString(if (isFolder(file.packageName)) "/" else ".").ifEmpty { null }
     }
 
     companion object {
         fun of(model: MapModel, by: GroupBy): Grouping {
             fun shared(names: List<String>) = names.map(::parts).reduceOrNull { a, b -> a.zip(b).takeWhile { it.first == it.second }.map { it.first } }.orEmpty()
-            val (folders, packages) = model.files.filter { !it.test }.map { it.packageName }.partition(::isFolder)
-            return Grouping(by, shared(packages), shared(folders))
+            val files = model.files.filter { !it.test }
+            val (folders, packages) = files.map { it.packageName }.partition(::isFolder)
+            return Grouping(by, shared(packages), shared(folders)).apply { splitLargest(files) }
         }
+
+        /** Fewer files than this fit in one group. */
+        private const val MANY_FILES = 20
+        private const val NEARLY_ALL = 0.75
 
         private fun isFolder(name: String) = name.startsWith("/")
         private fun parts(name: String) = name.split(if (isFolder(name)) '/' else '.').filter { it.isNotEmpty() }

@@ -58,6 +58,7 @@ import dev.codemap.review.reviewablesOf
 import dev.codemap.ui.ExplainSettings
 import dev.codemap.ui.ReviewState
 import dev.codemap.ui.Start
+import dev.codemap.view.Picture
 import dev.codemap.view.Projection
 import git4idea.repo.GitRepositoryChangeListener
 import git4idea.repo.GitRepository
@@ -366,6 +367,76 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertTrue("Cancelling a refresh keeps the warning", service.stale)
     }
 
+    fun `test a flow is shown on its own and leaving it brings back the same map`() {
+        val service = CodeMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        service.attach(window)
+        settle("No flows") { service.model?.flowsSearched == true }
+
+        // A box collapsed by hand must still be collapsed afterwards.
+        val placeOrder = "shop.order.service.OrderService#placeOrder(OrderRequest)"
+        val file = "src/main/java/shop/order/service/OrderService.java"
+        service.toggle(file)
+        assertFalse(placeOrder in window.methods)
+        val whole = window.picture!!
+        val post = service.model!!.flows.single { it.label == "POST /orders" }
+        service.chooseFlow(post.id)
+        settle("The flow is not shown") { window.note != null }
+        assertEquals("Only the steps, also from the collapsed box", post.steps.toSet(), window.methods)
+        val changed = service.model!!.members.count { it.kind == MemberKind.METHOD && it.status != Status.EXISTING && it.id !in post.steps }
+        assertTrue(window.note!!, "Showing POST /orders · $changed changed methods not in this flow" in window.note!!)
+        assertEquals("The view to explain is the flow", emptyList<String>(), service.unexplained.methods.map { it.id } - post.steps.toSet())
+
+        // A step added inside the flow stays there, and the boxes of the flow are its own.
+        val methods = service.model!!.members.filter { it.kind == MemberKind.METHOD }.map { it.id }.toSet()
+        val known = service.model!!.edges.first { it.to in post.steps && it.from in methods - post.steps.toSet() }
+        assertTrue("Known callers outside the flow are offered", window.picture!!.members.single { it.id == known.to }.moreCallers)
+        service.showCallers(known.to)
+        settle("Nothing was added") { window.methods.size > post.steps.size }
+        val added = window.methods - post.steps.toSet()
+        assertTrue(window.picture!!.members.filter { it.id in added }.none { m -> m.tags.any { it.kind == "step" } })
+        service.toggle(file)
+        assertFalse(placeOrder in window.methods)
+        service.toggle(file)
+
+        // Given up at once, a flow must leave nothing behind on the whole map.
+        service.model!!.flows.forEach { service.chooseFlow(it.id) }
+
+        // Straight to another flow, then back to everything.
+        val other = service.model!!.flows.first { it.id != post.id && it.steps.toSet() != post.steps.toSet() }
+        service.chooseFlow(other.id)
+        settle("The other flow is not shown") { window.methods == other.steps.toSet() }
+        service.chooseFlow(null)
+        assertEquals(whole.members.map { it.id }, window.picture!!.members.map { it.id })
+        assertEquals(whole.files, window.picture!!.files)
+        assertEquals(whole.groups, window.picture!!.groups)
+        assertEquals(whole.edges.map { it.id }.toSet(), window.arrows)
+        assertNull(window.note)
+
+        // What is outside the flow is reached by leaving it, and what is inside is not.
+        service.chooseFlow(post.id)
+        settle("The flow is not shown again") { window.note != null }
+        service.reveal(placeOrder)
+        assertNotNull(window.note)
+        val outside = service.model!!.members.first { it.kind == MemberKind.METHOD && it.status != Status.EXISTING && it.id !in post.steps }.id
+        service.reveal(outside)
+        assertNull(window.note)
+        assertTrue(outside in window.methods)
+        assertEquals(outside, window.selected)
+
+        // Switched off, the rest of the map stays around the flow.
+        service.showOnlyFlow(false)
+        service.chooseFlow(post.id)
+        settle("The flow is not numbered") { window.picture!!.flow != null }
+        assertNull(window.note)
+        assertTrue(window.methods.containsAll(post.steps + outside))
+        service.showOnlyFlow(true)
+        assertEquals(post.steps.toSet(), window.methods)
+    }
+
     fun `test going back warns only when the code changed since that map was read`() {
         val service = CodeMapService.of(project)
         val window = Window()
@@ -670,8 +741,12 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         var members = emptySet<String>()
         var methods = emptySet<String>()
         var start: String? = null
+        var picture: Picture? = null
+        var note: String? = null
         var selected: String? = null
         override fun mapChanged(projection: Projection, fresh: Boolean) {
+            picture = projection.picture
+            note = projection.flowNote
             members = projection.picture.members.map { it.id }.toSet()
             reviewed = projection.picture.members.associate { it.id to it.reviewed }
             explained = projection.picture.members.mapNotNull { m -> m.explanation?.let { m.id to it } }.toMap()

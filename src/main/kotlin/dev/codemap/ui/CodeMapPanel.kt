@@ -12,7 +12,9 @@ import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.DocumentAdapter
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.GotItTooltip
+import com.intellij.ui.JBColor
 import com.intellij.ui.SearchTextField
+import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
@@ -63,6 +65,18 @@ internal class CodeMapPanel(private val service: CodeMapService, parent: Disposa
     private val summary = WrappingText().apply {
         border = JBUI.Borders.empty(4, 8)
         foreground = UIUtil.getContextHelpForeground()
+    }
+    /** What only showing a flow leaves out, with the way back. Below the map, because the flow menu above already names the flow. */
+    private val flowText = WrappingText().apply { border = JBUI.Borders.empty(4, 8, 4, 12) }
+    private val flowBar = JPanel(BorderLayout()).apply {
+        border = JBUI.Borders.customLineTop(JBColor.border())
+        add(flowText, BorderLayout.CENTER)
+        add(JPanel(BorderLayout()).apply {
+            isOpaque = false
+            border = JBUI.Borders.empty(4, 0, 0, 8)
+            add(ActionLink("Show whole map") { service.chooseFlow(null) }, BorderLayout.NORTH)
+        }, BorderLayout.EAST)
+        isVisible = false
     }
     private var found = 0
 
@@ -123,7 +137,10 @@ internal class CodeMapPanel(private val service: CodeMapService, parent: Disposa
             }, BorderLayout.CENTER)
         }, BorderLayout.NORTH)
         add(center, BorderLayout.CENTER)
-        add(summary, BorderLayout.SOUTH)
+        add(JPanel(BorderLayout()).apply {
+            add(flowBar, BorderLayout.NORTH)
+            add(summary, BorderLayout.CENTER)
+        }, BorderLayout.SOUTH)
         service.attach(this)
         // The project outlives a window that is closed for good.
         Disposer.register(parent) { service.detach(this) }
@@ -174,6 +191,8 @@ internal class CodeMapPanel(private val service: CodeMapService, parent: Disposa
         view.show(projection.picture, fresh)
         val others = service.otherRepositories()
         summary.text = (service.progress.takeIf { it.total > 0 }?.let { "$it · " }.orEmpty()) + projection.summary + if (others > 0) " · $others other Git ${if (others == 1) "repository" else "repositories"} not shown" else ""
+        flowText.text = projection.flowNote.orEmpty()
+        flowBar.isVisible = projection.flowNote != null
         cards.show(center, "map")
         if (fresh) countFound()
         tip.show(toolbar.component, GotItTooltip.BOTTOM_LEFT)
@@ -184,6 +203,7 @@ internal class CodeMapPanel(private val service: CodeMapService, parent: Disposa
     override fun messageShown(text: String) {
         message.text = "<html><div style='text-align: center'>${StringUtil.escapeXmlEntities(text)}</div></html>"
         summary.text = ""
+        flowBar.isVisible = false
         cards.show(center, "message")
     }
 

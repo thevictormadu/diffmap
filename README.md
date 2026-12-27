@@ -27,7 +27,8 @@ If you installed a copy from before 27 December 2026, uninstall it first. The pl
 | Move the map | Scroll, or click the map once, then hold Space and drag |
 | Open the code | Click a method, or click an arrow to go to the call |
 | See more options | Right-click a box |
-| Follow one request | Choose it under **All flows**. The rest is dimmed |
+| Follow one request | Choose it under **All flows**. Only its steps are shown. **Show whole map** below the map goes back, and the eye button can keep the rest in view, dimmed |
+| See the arrows on a large map | Point at a box that says `4 calls →`, or click that count to keep them |
 | Hide tests or fields, or change the grouping | The eye button above the map |
 | Find a name | The magnifying glass above the map |
 | Add callers or callees | Click **+** on a method |
@@ -60,7 +61,7 @@ Without explanations, the plugin makes no network requests.
 - Calls made through reflection, or from one service to another, are not found.
 - A method moved to another file shows as deleted and new.
 - One Git repository is mapped at a time. Others are counted.
-- Above 40 methods, the least important files start collapsed. Very large changes are slow and better read one flow at a time.
+- Above 40 methods, the least important files start collapsed. Above 40 arrows between files, all of them do, and boxes show how many calls they have. Very large changes are better read one flow at a time.
 
 ## Work on it
 

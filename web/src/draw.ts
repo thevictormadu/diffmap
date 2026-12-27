@@ -1,4 +1,4 @@
-import { BUTTON, HEADER, NOTE, ROW, markRoom, tickRoom, type Layout, type PlacedMember, type Point, type Rect } from './layout';
+import { BUTTON, HEADER, NOTE, ROW, callsText, markRoom, tickRoom, type Layout, type PlacedCalls, type PlacedEdge, type PlacedMember, type Point, type Rect } from './layout';
 import type { Picture, PictureClass, Status } from './picture';
 
 type Attributes = Record<string, string | number>;
@@ -107,26 +107,64 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
       ...noteLines(cls.notes, x + 12, y + HEADER - 4),
       ...noteLines(cls.flags, x + 12, y + HEADER - 4 + cls.notes.length * NOTE, 'flag')));
   }
-  for (const { edge, points, crossesGroups, joins } of layout.edges) {
-    const d = roundedPath(points);
-    const middle = middleOf(points);
-    root.append(svg('g', { class: `edge ${edge.certainty}${crossesGroups ? ' crosses-groups' : ''}`, 'data-edge': edge.id, 'data-from': edge.from, 'data-to': edge.to },
-      svg('path', { d, class: 'hit' }),
-      svg('path', { d, class: 'line', 'marker-end': 'url(#arrow)' }),
-      // A dot says that a line splits here, so a branch does not look like a crossing.
-      ...joins.map(({ x, y }) => svg('circle', { cx: x, cy: y, r: 2.75, class: 'join' })),
-      ...(edge.count > 1 ? [svg('text', { x: points[0]!.x + 3, y: points[0]!.y - 3, class: 'count' }, `×${edge.count}`)] : []),
-      ...(edge.explanation ? [aiMark(middle.x, middle.y)] : [])));
-  }
+  const numbers = numbersOf(layout.edges);
+  for (const placed of layout.edges) root.append(drawEdge(placed, numbers.get(placed)));
   for (const placed of layout.members) root.append(drawMember(placed));
+  for (const calls of layout.calls) root.append(drawCalls(calls));
   if (flow) {
     const lit = new Set([...flow.boxes, ...flow.edges]);
     for (const part of root.querySelectorAll<SVGGElement>('[data-id], [data-edge]')) {
-      part.classList.toggle('off-flow', !lit.has(part.dataset['id'] ?? part.dataset['edge']!));
+      part.classList.toggle('off-flow', !flow.only && !lit.has(part.dataset['id'] ?? part.dataset['edge']!));
       part.classList.toggle('on-flow', lit.has(part.dataset['edge'] ?? ''));
     }
   }
   return root;
+}
+
+interface LineNumber { calls: number; before: number }
+
+/**
+ * How many calls each line stands for. Arrows that share a line have one number, on the first of them, and each says its
+ * own when it is pointed at. The numbers of lines that leave a box close together stand side by side.
+ */
+export function numbersOf(edges: PlacedEdge[]): Map<PlacedEdge, LineNumber> {
+  const lines = new Map<string, PlacedEdge[]>();
+  for (const e of edges) {
+    const start = `${e.edge.from} ${e.points[0]!.x} ${e.points[0]!.y}`;
+    lines.set(start, [...(lines.get(start) ?? []), e]);
+  }
+  const before = new Map<string, number>();
+  const numbers = new Map<PlacedEdge, LineNumber>();
+  for (const [first, ...others] of lines.values()) {
+    const calls = [first!, ...others].reduce((sum, e) => sum + e.edge.count, 0);
+    // A single call on each arrow is what the arrows already say.
+    const shown = others.some((e) => e.edge.count > 1) || first!.edge.count > 1 ? calls : 1;
+    numbers.set(first!, { calls: shown, before: before.get(first!.edge.from) ?? 0 });
+    others.forEach((e) => numbers.set(e, { calls: 1, before: 0 }));
+    if (shown > 1) before.set(first!.edge.from, (before.get(first!.edge.from) ?? 0) + 1);
+  }
+  return numbers;
+}
+
+export function drawEdge({ edge, points, crossesGroups, joins, countAtEnd }: PlacedEdge, number: LineNumber | undefined = { calls: edge.count, before: 0 }): SVGGElement {
+  const d = roundedPath(points);
+  const middle = middleOf(points);
+  const at = countAtEnd ? { x: points.at(-1)!.x - 24, y: points.at(-1)!.y - 4 } : { x: points[0]!.x + 3 + number.before * 16, y: points[0]!.y - 3 };
+  return svg('g', { class: `edge ${edge.certainty}${crossesGroups ? ' crosses-groups' : ''}${edge.counted ? ' asked' : ''}`, 'data-edge': edge.id, 'data-from': edge.from, 'data-to': edge.to },
+    svg('path', { d, class: 'hit' }),
+    svg('path', { d, class: 'line', 'marker-end': 'url(#arrow)' }),
+    // A dot says that a line splits here, so a branch does not look like a crossing.
+    ...joins.map(({ x, y }) => svg('circle', { cx: x, cy: y, r: 2.75, class: 'join' })),
+    ...(number.calls > 1 ? [svg('text', { ...at, class: 'count' }, `×${number.calls}`)] : []),
+    ...(edge.explanation ? [aiMark(middle.x, middle.y)] : []));
+}
+
+/** `4 calls →`, in place of the arrows. */
+function drawCalls(calls: PlacedCalls): SVGGElement {
+  return svg('g', { class: 'button calls', 'data-calls': calls.id },
+    svg('title', {}, 'Click to draw these calls'),
+    svg('rect', { x: calls.x - 4, y: calls.y - 2, width: calls.width, height: 17, rx: 3, class: 'hit' }),
+    svg('text', { x: calls.x, y: calls.y + 10 }, callsText(calls).join('\u2003')));
 }
 
 function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember): SVGGElement {

@@ -67,7 +67,7 @@ svg .class-mark text { fill: var(--muted); font: 700 9.5px ui-monospace, Menlo, 
 /* The arrows of a flow have nearly the same colour, so the selected ones stand out by their width. */
 .edge.on.on-flow .line { stroke-width: 3.25; }
 /* A pale colour and not a see-through one, which would add up where arrows share a line. */
-.focused .edge:not(.on):not(:hover):not(.on-flow), .edge.off-flow:not(.on):not(:hover) { --stroke: color-mix(in srgb, var(--edge) 35%, var(--background)); }
+.focused .edge:not(.on):not(:hover):not(.on-flow):not(.asked), .edge.off-flow:not(.on):not(:hover) { --stroke: color-mix(in srgb, var(--edge) 35%, var(--background)); }
 .arrow-head { fill: context-stroke; }
 
 .member { cursor: pointer; --accent: var(--line); }
@@ -93,6 +93,13 @@ svg .tag.start text { fill: var(--foreground); font-weight: 600; }
 .tag.button:hover rect { stroke: var(--foreground); }
 svg .tag.flag text { fill: var(--flag); }
 .tag.flag rect { stroke: var(--flag); }
+
+svg .calls text { font-size: 11px; fill: var(--muted); }
+svg .calls:hover text { fill: var(--foreground); }
+.calls:hover .hit { fill: color-mix(in srgb, var(--foreground) 10%, transparent); }
+/* Drawn over the map because someone asked, so they stand out from any others. */
+.edge.asked { --stroke: var(--selection); }
+.edge.asked .line { stroke-width: 1.75; }
 
 svg text.note.flag { fill: var(--flag); }
 .tag.step rect { fill: var(--foreground); }

@@ -25,10 +25,30 @@ async function first(elk: ELK, ids: string[], picture: Picture): Promise<Placeme
   };
   const nodes = (await elk.layout(graph)).children ?? [];
   const columns = [...new Set(nodes.map((n) => n.x!))].sort((a, b) => a - b);
+  if (picture.edges.some((e) => e.counted)) return packed(nodes.sort((a, b) => a.x! - b.x! || a.y! - b.y!).map((n) => n.id), picture);
   return {
     column: new Map(nodes.map((n) => [n.id, columns.indexOf(n.x!)])),
     order: new Map(nodes.map((n) => [n.id, n.y!])),
   };
+}
+
+/** How many files a group of a large map puts side by side. */
+const ACROSS = 4;
+
+/** Without arrows between them there is nothing to make room for, so the files of a group fill a few columns, callers still first. */
+function packed(ids: string[], picture: Picture): Placement {
+  const groupOf = new Map(picture.files.map((f) => [f.id, f.groupId]));
+  const groups = new Map<string | null | undefined, string[]>();
+  for (const id of ids) groups.set(groupOf.get(id), [...(groups.get(groupOf.get(id)) ?? []), id]);
+  const placement: Placement = { column: new Map(), order: new Map() };
+  for (const files of groups.values()) {
+    const down = Math.ceil(files.length / ACROSS);
+    files.forEach((id, i) => {
+      placement.column.set(id, Math.floor(i / down));
+      placement.order.set(id, i % down);
+    });
+  }
+  return placement;
 }
 
 /** New files go next to the file that brought them in, below everything already there. */

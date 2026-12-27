@@ -45,7 +45,10 @@ export interface PictureMember {
 }
 
 /** `from` and `to` can be a member, a class, a collapsed file or a collapsed group. */
-export interface PictureEdge { id: string; from: string; to: string; certainty: 'exact' | 'possible'; count: number; tooltip: string; explanation: Explanation | null }
+export interface PictureEdge { id: string; from: string; to: string; certainty: 'exact' | 'possible'; count: number; tooltip: string; explanation: Explanation | null;
+  /** On a large map: only drawn when asked for. Its two boxes say how many calls they have. */
+  counted?: boolean;
+}
 
 export interface Picture {
   /** In drawing order, callers first. Empty when there is nothing to tell apart. */
@@ -56,6 +59,6 @@ export interface Picture {
   edges: PictureEdge[];
   /** Which files are joined over the whole map, hidden parts included. */
   links: { from: string; to: string }[];
-  /** The chosen flow: the ids of its steps, what is around them, and its arrows. The rest is dimmed. */
-  flow: { boxes: string[]; edges: string[]; start: string; label: string; explanation: Explanation | null } | null;
+  /** The chosen flow: the ids of its steps, what is around them, and its arrows. The rest is dimmed, unless `only` the flow is shown. */
+  flow: { boxes: string[]; edges: string[]; start: string; label: string; explanation: Explanation | null; only?: boolean } | null;
 }

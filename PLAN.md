@@ -146,8 +146,8 @@ One action opens the map, and one click reaches any code.
 
 1. The developer clicks **Map changes** in the Commit view, or uses a shortcut. All uncommitted changes appear, with no setup.
 2. The map opens in a tool window on the right, beside the editor (see “The tool window”). A menu switches to staged only or this branch.
-3. A **Flow** menu in the toolbar lists the flows, for example `POST /orders`. Choosing one numbers its steps and dims everything else.
-   This is to change: by default only the flow will be shown. See "Moving around, large changes and readable names", step 2.
+3. A **Flow** menu in the toolbar lists the flows, for example `POST /orders`. Choosing one shows only that flow, with its steps numbered.
+   A line below the map counts the changed methods this leaves out, beside **Show whole map**. The View menu can show the whole map with the rest dimmed instead.
 4. **Explain with AI** explains what is on the map now. Resting on a method then shows what it does, and resting on a line shows why one method calls the other, in a small pop-up.
 5. Clicking a method opens its code in the editor and highlights what it calls and what calls it. Its menu also opens the before-and-after diff. The map stays in place.
 6. Methods marked **Look hard** state the reason, such as `Writes to database`.
@@ -201,6 +201,8 @@ Everything else goes in a menu.
 
 - In Changes mode, only changed methods and their direct neighbours appear at first. A `+` on a method brings in one more step of callers or callees.
 - Above 40 visible methods, the least important files start collapsed, each showing how many methods it hides.
+- When that still leaves more than 40 arrows from file to file, every file starts collapsed. Above 40, boxes show counts such as `4 calls →`, and arrows are drawn for the box that is pointed at or selected.
+- On a map of 20 files or more, a package that holds three quarters of them is split by the next part of its name.
 - Test code starts collapsed under one group.
 - The map never rearranges itself while the developer is reading. If code changes, a bar says `Code has changed. Refresh`.
 
@@ -691,11 +693,11 @@ before the next one starts.
 
 **Step 2: large changes**
 
-- [ ] Above a limit, show a count at the box instead of long arrows, and draw them on hover, on selection or in a chosen flow
-- [ ] Open large changes as an overview: files collapsed, and one counted arrow per pair of boxes. Count arrows for the limit, not only methods
-- [ ] Split a group that holds nearly every file by the next part of the package name
-- [ ] Choose the limits by measuring, and keep small maps exactly as they are
-- [ ] Choosing a flow shows only that flow, on small and large maps alike:
+- [x] Above a limit, show a count at the box instead of long arrows, and draw them on hover, on selection or in a chosen flow
+- [x] Open large changes as an overview: files collapsed, and one counted arrow per pair of boxes. Count arrows for the limit, not only methods
+- [x] Split a group that holds nearly every file by the next part of the package name
+- [x] Choose the limits by measuring, and keep small maps exactly as they are
+- [x] Choosing a flow shows only that flow, on small and large maps alike:
   - Only its steps, with their classes, files and groups, laid out close together and fitted to the panel. Steps stay numbered, and those in collapsed boxes are opened
   - It always says what is hidden, such as `Showing POST /orders · 24 changed methods not in this flow`, with "Show whole map" beside it. The "calls not followed" count stays
   - Leaving brings back the same map: collapsed boxes, file places, zoom and scroll position. Going straight from one flow to another keeps that too
@@ -705,6 +707,26 @@ before the next one starts.
   - "Explain with AI" covers only what is in view, and its count matches. The tree view follows the same rule. Refresh keeps the flow if it still exists
   - Tests that expected the whole map to stay visible are listed for approval, not changed quietly
   - Tests cover the hidden count, returning to the same map, switching flows, adding a step in a flow and reaching something outside it. Pictures of a flow in the large sample, before and after
+
+  How it works now. The limits are 40 open methods, as before, and 40 arrows from file to file. On generated changes, an arrow could still be
+  followed among 37, but not among 60. An overview with 40 arrows or fewer draws them, with a number for every line. Above that, each box counts
+  its calls in and out. Pointing at a box or selecting it draws its arrows round every file, and they stay while the pointer follows them.
+  The files of a group then fill up to four columns, callers first.
+
+  What was measured, in a panel 700 wide in 2026.3.2. The sample comes from `samples/large.mjs`: 289 changed methods in 39 files.
+
+  | Map | Before | After |
+  | --- | --- | --- |
+  | The 289 methods, opened | 0.19 of full size, 211 arrows, drawn in 766 to 1,622 ms | 0.84, counts only, 51 to 165 ms |
+  | A flow of 14 steps in it | 0.16, with 120 methods | 0.67, with its 14 |
+  | 896 changed methods in 385 files | 0.53, 666 arrows, 1,141 ms | Full size, counts only, 239 to 711 ms |
+  | The sample project | 0.56, 10 arrows | The same picture, pixel for pixel |
+
+  Pictures are in [docs/large-maps](docs/large-maps): `overview-before`, `overview-after`, `flow-before` and `flow-after`.
+
+  What a flow adds to the map stays in that flow, so leaving it brings back the same map. It is gone once the flow is left.
+
+  One existing test had to ask for the dimmed version: `a collapsed box says which steps it holds`. No expected result changed.
 
 **Step 3: readable names**
 
@@ -754,7 +776,7 @@ If the map does not help after phase 2, change the design before building phase 
 
 | Risk | Response |
 | --- | --- |
-| Large changes become a tangle | Flow first, 40-method limit, collapsed files, one-step expansion |
+| Large changes become a tangle | Flow first, limits of 40 methods and 40 arrows, collapsed files, one-step expansion |
 | Missing or wrong arrows | Exact and possible arrows look different; unresolved calls are counted |
 | Spring and generated code hide connections | Start with common annotations; add others from real misses. Test Lombok explicitly |
 | Explanations sound right but are wrong | Label them, keep code one click away, never use them for flags |

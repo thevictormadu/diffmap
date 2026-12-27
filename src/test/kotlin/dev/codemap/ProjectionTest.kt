@@ -22,6 +22,7 @@ import dev.codemap.model.UnresolvedCall
 import dev.codemap.view.GroupBy
 import dev.codemap.view.Grouping
 import dev.codemap.view.PictureExplanation
+import dev.codemap.view.MAX_ARROWS
 import dev.codemap.view.Projection
 import dev.codemap.view.TESTS_GROUP
 import dev.codemap.view.Toggles
@@ -95,7 +96,7 @@ class ProjectionTest {
     }
 
     @Test fun `a collapsed box says which steps it holds`() {
-        val drawn = draw(ViewOptions(flow = "w", collapsed = setOf("a/Order.java")), model = model.copy(flows = listOf(flow)))
+        val drawn = draw(ViewOptions(flow = "w", onlyFlow = false, collapsed = setOf("a/Order.java")), model = model.copy(flows = listOf(flow)))
         assertTrue(drawn.picture.files.single { it.id == "a/Order.java" }.notes.first().endsWith("step 3"))
         assertTrue("Api#run() -> a/Order.java" in drawn.picture.flow!!.edges)
     }
@@ -238,6 +239,97 @@ class ProjectionTest {
         val box = draw(model = busy).picture.files.single { it.callersOf != null }
         assertEquals("37 callers", box.name)
         assertTrue("${box.id} -> Pay#pay()" in draw(model = busy).arrows())
+    }
+
+    private fun flowView(options: ViewOptions = ViewOptions(), flow: MapFlow = this.flow) = draw(options.copy(flow = "w"), model = model.copy(flows = listOf(flow)))
+
+    @Test fun `a chosen flow is shown on its own, and what that leaves out is counted`() {
+        val drawn = flowView()
+        assertEquals(flow.steps.toSet(), drawn.picture.members.map { it.id }.toSet())
+        assertEquals(setOf("Api.java", "Order.java", "Pay.java"), drawn.picture.files.map { it.name }.toSet())
+        assertEquals(setOf("Api#run() -> Order#close()", "Api#run() -> Pay#pay()"), drawn.arrows().toSet())
+        assertTrue("Only what is shown decides the columns", drawn.picture.links.none { it.from == "t/ApiTest.java" })
+        assertTrue(drawn.picture.flow!!.only)
+        assertEquals("Showing GET /run · no changed method is left out", drawn.flowNote)
+        // Order(), total and id are changed. list(), property:total and runs() are not.
+        assertTrue(drawn.summary, "3 other changes, 3 unchanged members not in this flow" in drawn.summary)
+
+        val short = flowView(flow = flow.copy(steps = listOf("Api#run()", "Order#close()"), notFollowed = 2))
+        assertEquals("Showing GET /run · 1 changed method not in this flow · 2 calls not followed", short.flowNote)
+        assertFalse(short.picture.files.any { it.name == "Pay.java" })
+        assertEquals("The whole map says nothing about it", null, draw().flowNote)
+    }
+
+    @Test fun `a flow has collapsed boxes and added methods of its own`() {
+        val options = ViewOptions(collapsed = setOf("a/Order.java"), flowAdded = setOf("Api#list()"), flowCollapsed = setOf("b/Pay.java"))
+        val inside = flowView(options).picture
+        assertEquals(setOf("Api#run()", "Api#list()", "Order#close()"), inside.members.map { it.id }.toSet())
+        assertEquals("What was added has no number", emptyList<String>(), inside.members.single { it.id == "Api#list()" }.tags.filter { it.kind == "step" }.map { it.text })
+        assertEquals(listOf("b/Pay.java"), inside.files.filter { it.collapsed }.map { it.id })
+        assertEquals("Leaving it brings back the same map", draw(ViewOptions(collapsed = setOf("a/Order.java"))).picture, draw(options.withFlow(null)).picture)
+    }
+
+    @Test fun `known callers outside a flow can be added`() {
+        fun run(options: ViewOptions) = flowView(options).picture.members.single { it.id == "Api#run()" }
+        val shown = model.copy(members = model.members.map { it.copy(callersShown = true, calleesShown = true) }, flows = listOf(flow))
+        fun more(options: ViewOptions) = draw(options, model = shown).picture.members.single { it.id == "Api#run()" }.moreCallers
+        assertTrue(run(ViewOptions()).moreCallers)
+        assertFalse(more(ViewOptions()))
+        assertTrue(more(ViewOptions(flow = "w")))
+        assertFalse(more(ViewOptions(flow = "w", flowAdded = setOf("Api#list()", "ApiTest#runs()"))))
+        assertFalse("Fields are off, so adding them would show nothing", draw(ViewOptions(flow = "w"), model = shown).picture.members.single { it.id == "Api#run()" }.moreCallees)
+    }
+
+    @Test fun `what only came onto the map for a flow is not on the whole map`() {
+        val drawn = draw(ViewOptions(absent = setOf("Order#close()")))
+        assertFalse(drawn.picture.members.any { it.id == "Order#close()" })
+        assertTrue("Order#close()" in flowView(ViewOptions(absent = setOf("Order#close()"), onlyFlow = false)).picture.members.map { it.id })
+    }
+
+    /** Files that each call the next few, all in one package or in packages of ten. */
+    private fun many(files: Int, calls: Int, packageOf: (Int) -> String = { "shop.big.part${it / 10}" }): MapModel {
+        fun id(i: Int) = "C$i#run()"
+        return MapModel(
+            files = (0 until files).map { file("c/C$it.java", packageOf(it)) },
+            classes = (0 until files).map { MapClass("C$it", "c/C$it.java", null, "C$it", ClassKind.CLASS) },
+            members = (0 until files).map { member(id(it), METHOD, Status.CHANGED) },
+            edges = (0 until files).flatMap { i -> (1..calls).filter { i + it < files }.map { edge(id(i), id(i + it)) } },
+        )
+    }
+
+    @Test fun `too many arrows are counted, never dropped, and arrows of a flow are drawn`() {
+        val few = many(40, 1)
+        assertFalse(draw(model = few).picture.edges.any { it.counted })
+        assertEquals(setOf(TESTS_GROUP), initiallyCollapsed(few))
+
+        val lots = many(30, 5)
+        val drawn = draw(model = lots)
+        assertTrue(lots.edges.size > MAX_ARROWS)
+        assertEquals(lots.edges.size, drawn.picture.edges.count { it.counted })
+        assertTrue(drawn.summary, "${lots.edges.size} arrows shown as counts" in drawn.summary)
+        assertEquals("It opens as an overview", lots.files.map { it.id }.toSet() + TESTS_GROUP, initiallyCollapsed(lots))
+
+        val flow = MapFlow("w", "GET /run", listOf("C0#run()", "C1#run()"))
+        val lit = draw(ViewOptions(flow = "w", onlyFlow = false), model = lots.copy(flows = listOf(flow))).picture
+        assertEquals(listOf("C0#run() -> C1#run()"), lit.edges.filter { !it.counted }.map { it.id })
+        assertEquals(listOf(false), draw(ViewOptions(flow = "w"), model = lots.copy(flows = listOf(flow))).picture.edges.map { it.counted })
+    }
+
+    @Test fun `the caret's own file stays open in an overview`() {
+        val lots = many(30, 5).copy(start = "C3#run()")
+        assertFalse("c/C3.java" in initiallyCollapsed(lots))
+        assertTrue("c/C4.java" in initiallyCollapsed(lots))
+    }
+
+    @Test fun `a group that holds nearly every file is split by the next part of the name`() {
+        fun names(files: Int, packageOf: (Int) -> String) = draw(model = many(files, 1, packageOf)).picture.groups.map { it.name }
+        val crowded = { i: Int -> if (i < 3) "shop.mail" else "shop.order.part${i % 3}" }
+        assertEquals(listOf("mail", "order.part0", "order.part1", "order.part2"), names(30, crowded).sorted())
+        assertEquals("A small map keeps its groups", listOf("mail", "order"), names(12, crowded).sorted())
+        assertEquals("Not into a box for every file", listOf("mail", "order"), names(30) { i -> if (i < 3) "shop.mail" else "shop.order.p$i" }.sorted())
+        assertEquals("Folders too", listOf("mail", "order/part0", "order/part1"), names(30) { i -> if (i < 3) "/shop/mail" else "/shop/order/part${i % 2}" }.sorted())
+        val labels = draw(model = many(30, 1) { i -> if (i < 3) "shop.mail" else "shop.order.part${i % 2}.data" }).picture.files.mapNotNull { it.label }.distinct()
+        assertEquals("The label is what the group does not say", listOf("data"), labels)
     }
 
     @Test fun `recursion stays and an arrow remembers its calls`() {

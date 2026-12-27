@@ -344,7 +344,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         requested = start
         reading = true
         val groupBy = groupBy
-        val before = keep?.options ?: options.copy(collapsed = emptySet(), classToggles = emptyMap(), flow = null, since = null)
+        val before = keep?.options ?: options.withFlow(null).copy(collapsed = emptySet(), classToggles = emptyMap(), since = null)
         if (open == null) say("Reading the code…")
         launchWork {
             explanations.load()
@@ -415,7 +415,8 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     ) = Open(
         start, map, changes, Grouping.of(map.model, groupBy), emptyList(),
         options.copy(
-            collapsed = if (refreshed == null) initiallyCollapsed(map.model) else collapsedAfterRefresh(options.collapsed, refreshed, map.model),
+            collapsed = if (refreshed == null) initiallyCollapsed(map.model, options) else collapsedAfterRefresh(options.collapsed, refreshed, map.model, options),
+            absent = emptySet(),
         ), branches,
     )
 
@@ -467,15 +468,22 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         listener?.stateChanged()
     }
 
-    /** Adds a step to the map in the background, then draws it with every file kept in place. */
-    private fun grow(id: String, select: String? = null, step: suspend (CodeMap) -> Unit) {
+    /** Adds a step to the map in the background, then draws it with every file kept in place. [added] finds what the step is about on the map. */
+    private fun grow(id: String, select: String? = null, added: (MapModel) -> Collection<String>, step: suspend (CodeMap) -> Unit) {
         val target = open ?: return
         keepOpenMap()
         launchWork(growing = true) {
             step(target.map)
             val model = target.map.model
             withContext(Dispatchers.EDT) {
+                val inFlow = target.showsOnlyFlow
+                val new = target.newIn(model)
                 target.model = model
+                target.options = target.options.run {
+                    // What is added inside a flow stays there, so that leaving it brings back the same map.
+                    if (inFlow) copy(flowAdded = flowAdded + added(model), absent = absent + new)
+                    else copy(absent = absent - added(model).toSet())
+                }
                 // What was asked for is shown, also when it is not part of the changes since the last review.
                 target.options = target.options.run { copy(since = since?.plus(id)) }
                 if (open !== target) return@withContext
@@ -501,38 +509,73 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         val model = target.map.model
         LOG.info("Flows found in ${(System.nanoTime() - started) / 1_000_000} ms: ${model.flows.size}")
         withContext(Dispatchers.EDT) {
+            target.options = target.options.run { copy(absent = absent + target.newIn(model)) }
             target.model = model
-            if (model.flows.none { it.id == target.options.flow }) target.options = target.options.copy(flow = null)
+            if (model.flows.none { it.id == target.options.flow }) target.options = target.options.withFlow(null)
             if (open === target) redraw()
         }
     }
 
-    /** Numbers the steps of a flow, adding those that are missing, and opens what hides them. Null shows everything alike again. */
+    /** Shows only a flow with its steps numbered, adding those that are missing. Null shows the whole map again, as it was. */
     fun chooseFlow(id: String?) {
-        if (id == null) return change { it.copy(flow = null) }
+        if (id == null) return change { it.withFlow(null) }
         val target = open ?: return
         val steps = target.model.flows.firstOrNull { it.id == id }?.steps ?: return
         launchWork(growing = true) {
             target.map.showFlow(id)
             val model = target.map.model
             withContext(Dispatchers.EDT) {
+                target.options = target.options.run { copy(absent = absent + target.newIn(model)) }
                 target.model = model
                 if (open !== target) return@withContext
-                val groupOf = target.grouping.apply(model, target.groups).fileOfAnchor()
-                val hiding = steps.mapNotNull { groupOf[it] }.flatMap { listOfNotNull(it.id, it.groupId) }.toSet()
-                change { it.copy(flow = id, collapsed = it.collapsed - hiding) }
+                change { it.withFlow(id).openedFor(steps) }
                 listener?.select(steps.first())
             }
         }
     }
 
-    /** Opens whatever hides [id], then centres it. */
+    /** Off, a chosen flow is numbered on the whole map, and the rest is dimmed. */
+    fun showOnlyFlow(on: Boolean) {
+        val steps = open?.run { model.flows.firstOrNull { it.id == options.flow } }?.steps.orEmpty()
+        change { it.withFlow(it.flow).copy(onlyFlow = on).openedFor(steps) }
+        steps.firstOrNull()?.let { listener?.select(it) }
+    }
+
+    /** On the whole map, opens the boxes that hide [steps]. */
+    private fun ViewOptions.openedFor(steps: List<String>): ViewOptions {
+        val open = open
+        if (onlyFlow || open == null) return this
+        val fileOf = open.grouping.apply(open.model, open.groups).fileOfAnchor()
+        return copy(collapsed = collapsed - steps.mapNotNull { fileOf[it] }.flatMap { listOfNotNull(it.id, it.groupId) }.toSet())
+    }
+
+    /** What [next] has that is not on this map yet, also when a step that was given up had begun to add it. */
+    private fun Open.newIn(next: MapModel): List<String> = next.members.map { it.id } - model.members.map { it.id }.toSet()
+
+    private val Open.showsOnlyFlow get() = options.onlyFlow && model.flows.any { it.id == options.flow }
+
+    /** Changes what is collapsed in the view that is open: the whole map, or only a flow. */
+    private fun ViewOptions.collapsing(update: (Set<String>) -> Set<String>) =
+        if (open?.showsOnlyFlow == true && flow != null) copy(flowCollapsed = update(flowCollapsed)) else copy(collapsed = update(collapsed))
+
+    /** Whether [id], a member, a class or a file, is part of the flow that is shown on its own. */
+    private fun isInFlow(id: String, model: MapModel): Boolean {
+        val shown = model.flows.first { it.id == options.flow }.steps + options.flowAdded
+        val fileOf = model.fileOfAnchor()
+        val classOf = model.members.associate { it.id to it.classId }
+        return shown.any { it == id || classOf[it] == id || fileOf[it]?.id == id }
+    }
+
+    /** Opens whatever hides [id], then centres it. A flow that it is not part of is left. */
     fun reveal(id: String) {
         val model = grouped ?: return
         val file = model.fileOfAnchor()[id] ?: model.files.firstOrNull { it.id == id } ?: return
         val member = model.members.firstOrNull { it.id == id }
+        val leave = open?.showsOnlyFlow == true && !isInFlow(id, model)
+        if (leave) change { it.withFlow(null) }
         change { options ->
-            var next = options.copy(collapsed = options.collapsed - setOfNotNull(file.id.takeIf { it != id }, file.groupId))
+            var next = options.collapsing { it - setOfNotNull(file.id.takeIf { it != id }, file.groupId) }
+            if (open?.showsOnlyFlow != true) next = next.copy(absent = next.absent - id)
             if (file.test) next = next.copy(tests = true)
             if (next.since?.let { id !in around(model, it) } == true && projection?.picture?.members?.none { it.id == id } == true) next = next.copy(since = null)
             if (member != null) {
@@ -550,16 +593,25 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         val model = grouped ?: return emptyList()
         if (text.isBlank()) return emptyList()
         fun matches(name: String) = name.contains(text.trim(), ignoreCase = true)
-        return model.members.filter { matches(it.signature.substringBefore('(').substringBefore(':')) }.map { it.id } +
+        // What only came onto the map for a flow can be found in that flow.
+        val absent = options.absent - model.flows.firstOrNull { it.id == options.flow }?.steps.orEmpty().toSet() - options.flowAdded
+        return model.members.filter { it.id !in absent && matches(it.signature.substringBefore('(').substringBefore(':')) }.map { it.id } +
             model.classes.filter { matches(it.name) }.map { it.id }
     }
 
     // What the developer does on the map
 
-    override fun toggle(id: String) = change { it.copy(collapsed = if (id in it.collapsed) it.collapsed - id else it.collapsed + id) }
-    override fun showCallers(id: String) = grow(id) { it.addCallers(id) }
-    override fun showCallees(id: String) = grow(id) { it.addCallees(id) }
-    override fun showImplementations(id: String) = grow(id) { it.addImplementations(id) }
+    override fun toggle(id: String) = change { options -> options.collapsing { if (id in it) it - id else it + id } }
+    override fun showCallers(id: String) = grow(id, added = { it.callersOf(id) }) { it.addCallers(id) }
+    override fun showCallees(id: String) = grow(id, added = { it.calledBy(id) }) { it.addCallees(id) }
+    override fun showImplementations(id: String) = grow(id, added = { it.calledBy(id) }) { it.addImplementations(id) }
+
+    private fun MapModel.callersOf(id: String) = edges.filter { it.to == id }.map { it.from }
+    private fun MapModel.calledBy(id: String) = edges.filter { it.from == id }.map { it.to }
+
+    /** Whether the map offers to add these, also when they are known but not part of the flow that is shown. */
+    internal fun offersCallers(id: String) = projection?.picture?.members?.any { it.id == id && it.moreCallers } == true
+    internal fun offersCallees(id: String) = projection?.picture?.members?.any { it.id == id && it.moreCallees } == true
 
     override fun open(id: String, focus: Boolean) {
         val map = open?.map ?: return
@@ -617,7 +669,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         launchWork {
             val callers = map.listCallers(id)
             withContext(Dispatchers.EDT) {
-                choose("Add a Caller to the Map", callers.map { caller -> Choice(caller.label) { grow(id, select = caller.id) { it.addCaller(id, caller.id) } } }).show(at)
+                choose("Add a Caller to the Map", callers.map { caller -> Choice(caller.label) { grow(id, select = caller.id, added = { listOf(caller.id) }) { it.addCaller(id, caller.id) } } }).show(at)
             }
         }
     }
@@ -701,9 +753,9 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         val left = mutableSetOf<Explainable>()
         fun open(what: Explainable) = if (what in leftOut) false.also { left += what } else explanationOf(what)?.outOfDate != false
         return Unexplained(
-            // With a flow chosen, everything else is dimmed and so not part of the view.
-            picture.members.filter { flow == null || it.id in flow.steps }.map { members.getValue(it.id) }.filter { it.canBeExplained() && open(it.explainable()) },
-            picture.edges.filter { it.id in projection.arrows && (picture.flow == null || it.id in picture.flow.edges) }
+            // What is dimmed is not part of the view.
+            picture.members.filter { flow == null || picture.flow?.only == true || it.id in flow.steps }.map { members.getValue(it.id) }.filter { it.canBeExplained() && open(it.explainable()) },
+            picture.edges.filter { it.id in projection.arrows && (picture.flow == null || picture.flow.only || it.id in picture.flow.edges) }
                 .filter { it.from in members && it.to in members }
                 .flatMap { projection.arrows.getValue(it.id) }.filter { edge -> edge.explainable(members)?.let(::open) == true }.distinctBy { it.connectionId() },
             flow?.takeIf { open(it.explainable()) },
@@ -847,7 +899,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     private fun showPopup(result: TaskResult) {
         taskPopup?.cancel()
         val popup = createTaskPopup(result, isOutOfDate(result)) { id ->
-            if (grouped?.fileOfAnchor()?.containsKey(id) != true) return@createTaskPopup
+            if (id in options.absent || grouped?.fileOfAnchor()?.containsKey(id) != true) return@createTaskPopup
             reveal(id)
             open(id, focus = false)
         }

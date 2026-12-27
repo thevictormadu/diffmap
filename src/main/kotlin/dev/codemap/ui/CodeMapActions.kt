@@ -117,7 +117,7 @@ internal fun shorten(name: String, length: Int): String = StringUtil.shortenText
 
 private const val FLOW_HINT = "Flow from code: the likely path from reading the code, not a recorded run"
 
-/** Choosing a flow numbers its steps and dims the rest. */
+/** Choosing a flow numbers its steps and shows only those. */
 private fun flowItems(service: CodeMapService): List<AnAction> {
     val model = service.model ?: return emptyList()
     if (!model.flowsSearched) return listOf(Do(if (service.busy) "Looking for Flows…" else "Find Entry Points", enabled = { !service.busy }) { service.findEntryPoints() })
@@ -226,6 +226,7 @@ internal fun createButtons(service: CodeMapService, room: Room, find: AnAction):
             Check("Getters and Setters", { service.options.toggles.accessors }) { on -> toggles { copy(accessors = on) } },
             Check("Tests", { service.options.tests }) { on -> service.change { it.copy(tests = on) } },
             Check("Unchanged Callers", { service.options.unchangedCallers }) { on -> service.change { it.copy(unchangedCallers = on) } },
+            Check("Only This Flow", { service.options.onlyFlow }) { on -> service.showOnlyFlow(on) },
             Separator.create("Group by"),
         ) + groups.map { (name, by) -> Pick(name, { service.groupBy == by }) { service.groupBy = by } },
     ).apply {
@@ -287,10 +288,10 @@ internal fun showMapMenu(service: CodeMapService, id: String, at: RelativePoint)
         val callable = member.kind == MemberKind.METHOD || member.kind == MemberKind.CONSTRUCTOR
         group.addSeparator()
         if (member.kind != MemberKind.FIELD) group.add(Do("Start from Here") { service.startFrom(id) })
-        group.add(Do("Add Its Callers", enabled = { !member.callersShown && member.callerCount != 0 }) {
+        group.add(Do("Add Its Callers", enabled = { !member.callersShown && member.callerCount != 0 || service.offersCallers(id) }) {
             if ((member.callerCount ?: 0) > MAX_SHOWN_CALLERS) service.listCallers(id, at) else service.showCallers(id)
         })
-        if (callable) group.add(Do("Add What It Calls", enabled = { !member.calleesShown }) { service.showCallees(id) })
+        if (callable) group.add(Do("Add What It Calls", enabled = { !member.calleesShown || service.offersCallees(id) }) { service.showCallees(id) })
         if (member.implementationCount > 1) {
             group.add(Do("Add Its ${member.implementationCount} Implementations", enabled = { !member.implementationsShown }) { service.showImplementations(id) })
         }

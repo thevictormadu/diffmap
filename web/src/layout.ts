@@ -33,9 +33,14 @@ export interface PlacedFile extends Rect { file: PictureFile }
 export interface PlacedClass extends Rect { cls: PictureClass }
 export interface PlacedTag extends Rect, Tag {}
 export interface PlacedLine extends Point { text: string; kind: 'in-out' | 'ai-title' | 'ai' }
+/** How many calls a box makes and gets that are not drawn. Clicking it draws them. */
+export interface PlacedCalls extends Point { id: string; into: number; out: number; width: number }
 export interface PlacedMember extends Rect { member: PictureMember; tags: PlacedTag[]; lines: PlacedLine[] }
 /** `joins` are the places where the arrow leaves or enters a line that it shares. */
-export interface PlacedEdge { edge: PictureEdge; points: Point[]; crossesGroups: boolean; joins: Point[] }
+export interface PlacedEdge { edge: PictureEdge; points: Point[]; crossesGroups: boolean; joins: Point[];
+  /** Where to say how many calls it stands for: at the end that it shares with no other arrow. */
+  countAtEnd?: boolean;
+}
 
 export interface Layout {
   width: number;
@@ -45,6 +50,7 @@ export interface Layout {
   classes: PlacedClass[];
   members: PlacedMember[];
   edges: PlacedEdge[];
+  calls: PlacedCalls[];
   /** Pass this to the next layout of the same map to keep every file in place. */
   placement: Placement;
 }
@@ -81,15 +87,19 @@ interface Block {
   classes: PlacedClass[];
   members: PlacedMember[];
   anchors: Map<string, Rect>;
+  calls: PlacedCalls[];
   localEdges: PlacedEdge[];
 }
 
 /** With `near`, each method also shows what goes in and out and its explanation. */
-export async function layoutMap(picture: Picture, measure: Measure, previous?: Placement, near = false): Promise<Layout> {
-  const placement = await placeFiles(elk, picture, previous);
+export async function layoutMap(whole: Picture, measure: Measure, previous?: Placement, near = false): Promise<Layout> {
+  const placement = await placeFiles(elk, whole, previous);
+  // What is only counted needs no room for its line. It is routed when it is asked for.
+  const calls = countCalls(whole);
+  const picture = { ...whole, edges: whole.edges.filter((e) => !e.counted) };
   const homes = indexAnchors(picture);
   const homeOf = (id: string) => homes.get(id)!;
-  for (const e of picture.edges) {
+  for (const e of whole.edges) {
     if (!homes.has(e.from) || !homes.has(e.to)) throw new Error(`Arrow ${e.from} -> ${e.to} points at something that is not drawn`);
   }
   const isLocal = (e: PictureEdge) => homeOf(e.from) === homeOf(e.to);
@@ -108,11 +118,11 @@ export async function layoutMap(picture: Picture, measure: Measure, previous?: P
   const rank = (id: string) => (groupAt.get(groupOf(id) ?? '') ?? -1) * 1e8 + (placement.order.get(homeOf(id)) ?? 0) * 1e4 + (down.get(id) ?? 0);
   const ports = new Ports(picture.edges, (e) => (isLocal(e) ? 'local' : crossesGroups(e) ? 'outer' : 'inner'), rank);
   const blocks = picture.files.map((file) =>
-    buildBlock(file, picture, picture.edges.filter((e) => isLocal(e) && homeOf(e.from) === file.id), ports, measure, near));
+    buildBlock(file, picture, picture.edges.filter((e) => isLocal(e) && homeOf(e.from) === file.id), ports, measure, near, calls));
 
   const sections = await Promise.all([null, ...picture.groups].flatMap((group) => {
     const id = group?.id ?? null;
-    if (group?.collapsed) return [Promise.resolve(collapsedSection(group, outer, ports, measure))];
+    if (group?.collapsed) return [Promise.resolve(collapsedSection(group, outer, ports, measure, calls.get(group.id)))];
     const own = blocks.filter((b) => groupOfFile.get(b.file.id) === id);
     if (own.length === 0) return [];
     return [layoutSection({
@@ -123,7 +133,7 @@ export async function layoutMap(picture: Picture, measure: Measure, previous?: P
     })];
   }));
 
-  const result: Layout = { width: 0, height: 0, groups: [], files: [], classes: [], members: [], edges: [], placement };
+  const result: Layout = { width: 0, height: 0, groups: [], files: [], classes: [], members: [], edges: [], calls: [], placement };
   if (sections.length === 0) return result;
   const anchors = new Map<string, Rect>();
   const stack = stackSections(sections, outer, ports);
@@ -135,12 +145,15 @@ export async function layoutMap(picture: Picture, measure: Measure, previous?: P
       const box = { x, y, width: section.width, height: section.height };
       result.groups.push({ group: section.group, ...box });
       anchors.set(section.group.id, box);
+      const own = section.group.collapsed && calls.get(section.group.id);
+      if (own) result.calls.push({ ...own, id: section.group.id, x: x + 2 * PAD + BUTTON + measure(section.group.name, 'title') + measure(section.group.summary, 'tag'), y: y + section.height / 2 - 7, width: callsWidth(own, measure) });
     }
     for (const block of section.blocks) {
       const at = move(section.position.get(block.file.id)!);
       const moveIn = <T extends Point>(p: T): T => ({ ...p, x: p.x + at.x, y: p.y + at.y });
       result.files.push({ file: block.file, x: at.x, y: at.y, width: block.width, height: block.height });
       result.classes.push(...block.classes.map(moveIn));
+      result.calls.push(...block.calls.map(moveIn));
       for (const [id, box] of block.anchors) anchors.set(id, moveIn(box));
       result.members.push(...block.members.map((m) => ({ ...moveIn(m), tags: m.tags.map(moveIn), lines: m.lines.map(moveIn) })));
       result.edges.push(...block.localEdges.map((e) => ({ ...e, points: e.points.map(moveIn) })));
@@ -213,8 +226,8 @@ async function layoutSection(input: {
 }
 
 /** Every arrow to or from a collapsed group meets its one small box. */
-function collapsedSection(group: PictureGroup, outer: PictureEdge[], ports: Ports, measure: Measure): Section {
-  const width = 3 * PAD + BUTTON + measure(group.name, 'title') + measure(group.summary, 'tag');
+function collapsedSection(group: PictureGroup, outer: PictureEdge[], ports: Ports, measure: Measure, calls?: Calls): Section {
+  const width = 3 * PAD + BUTTON + measure(group.name, 'title') + measure(group.summary, 'tag') + (calls ? callsWidth(calls, measure) + PAD : 0);
   const height = HEADER + 6;
   const at = (used: string[], x: number) => new Map(used.map((port) => [port, [{ x, y: height / 2 + ports.offset(port, height) }]]));
   return {
@@ -299,6 +312,25 @@ function stackSections(sections: Section[], outer: PictureEdge[], ports: Ports) 
   };
 }
 
+interface Calls { into: number; out: number }
+
+/** The calls behind the arrows that are only counted, for each box they start or end at. */
+function countCalls(picture: Picture): Map<string, Calls> {
+  const calls = new Map<string, Calls>();
+  const of = (id: string) => calls.get(id) ?? calls.set(id, { into: 0, out: 0 }).get(id)!;
+  for (const e of picture.edges.filter((edge) => edge.counted)) {
+    of(e.from).out += e.count;
+    of(e.to).into += e.count;
+  }
+  return calls;
+}
+
+const callsOf = (n: number) => `${n} call${n === 1 ? '' : 's'}`;
+/** The arrow says which way the calls go: into the box, or out of it. */
+export const callsText = ({ into, out }: Calls) => [...(into ? [`→ ${callsOf(into)}`] : []), ...(out ? [`${callsOf(out)} →`] : [])];
+const CALLS_GAP = 14;
+const callsWidth = (calls: Calls, measure: Measure) => callsText(calls).reduce((sum, text) => sum + measure(text, 'tag') + CALLS_GAP, 0);
+
 /** The box that holds each anchor: a file, or a collapsed group for itself. */
 function indexAnchors(picture: Picture): Map<string, string> {
   const fileOfClass = new Map(picture.classes.map((c) => [c.id, c.fileId]));
@@ -310,7 +342,7 @@ function indexAnchors(picture: Picture): Map<string, string> {
   ]);
 }
 
-function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge[], ports: Ports, measure: Measure, near: boolean): Block {
+function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge[], ports: Ports, measure: Measure, near: boolean, callsAt: Map<string, Calls>): Block {
   const classesIn = (parent: string | null) =>
     picture.classes.filter((c) => c.fileId === file.id && c.parentClassId === parent);
   const fileOf = (m: PictureMember) => picture.classes.find((c) => c.id === m.classId)!.fileId;
@@ -320,20 +352,22 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
 
   // Reasons to look hard get a line each below the name, which keeps the map narrow.
   const flagsOf = (m: PictureMember) => m.tags.filter((t) => t.kind === 'flag');
+  const calls: PlacedCalls[] = [];
+  const callsRoom = (id: string) => (callsAt.has(id) ? callsWidth(callsAt.get(id)!, measure) : 0);
   const linesOf = new Map(picture.members.map((m) => [m.id, near && fileOf(m) === file.id ? nearLines(m, measure) : []]));
   const rowWidth = (m: PictureMember) => 2 * PAD + Math.max(
-    tickRoom(m.reviewed) + measure(m.label, 'member') + m.tags.filter((t) => t.kind !== 'flag').reduce((sum, t) => sum + TAG_GAP + tagWidth(t.text), 0),
+    tickRoom(m.reviewed) + measure(m.label, 'member') + m.tags.filter((t) => t.kind !== 'flag').reduce((sum, t) => sum + TAG_GAP + tagWidth(t.text), 0) + callsRoom(m.id),
     ...flagsOf(m).map((t) => tagWidth(t.text)),
     ...linesOf.get(m.id)!.map((line) => measure(line.text, 'tag')));
   const classWidth = (c: PictureClass): number =>
     2 * PAD + Math.max(
       tickRoom(c.reviewed) + markRoom(c) + measure(c.title, 'title') + PAD + BUTTON,
-      notesWidth([...c.notes, ...c.flags]),
+      notesWidth([...c.notes, ...c.flags]), callsRoom(c.id),
       ...membersOf(c).map(rowWidth),
       ...classesIn(c.id).map(classWidth));
 
   const headerWidth = BUTTON + measure(file.name, 'title') + (file.label ? PAD + measure(file.label, 'tag') : 0);
-  const contentWidth = Math.max(headerWidth, notesWidth(file.notes), ...classesIn(null).map(classWidth));
+  const contentWidth = Math.max(headerWidth, notesWidth(file.notes), callsRoom(file.id), ...classesIn(null).map(classWidth));
 
   const classes: PlacedClass[] = [];
   const members: PlacedMember[] = [];
@@ -344,7 +378,8 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
     const box: PlacedClass = { cls: c, x, y: top, width, height: 0 };
     classes.push(box);
     anchors.set(c.id, { x, y: top, width, height: HEADER });
-    const lines = c.notes.length + c.flags.length;
+    const lines = c.notes.length + c.flags.length + (callsAt.has(c.id) ? 1 : 0);
+    if (callsAt.has(c.id)) calls.push({ ...callsAt.get(c.id)!, id: c.id, x: x + PAD, y: top + HEADER - 4 + (lines - 1) * NOTE, width: callsRoom(c.id) });
     let y = top + HEADER + lines * NOTE + (lines > 0 ? GAP : 0);
     for (const m of membersOf(c)) {
       const flags = flagsOf(m);
@@ -360,6 +395,7 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
         tagX = tag.x + tag.width;
         return tag;
       });
+      if (callsAt.has(m.id)) calls.push({ ...callsAt.get(m.id)!, id: m.id, x: tagX + CALLS_GAP / 2 + 3, y: y + 7, width: callsRoom(m.id) });
       members.push({ member: m, tags, lines, ...row });
       anchors.set(m.id, row);
       y += row.height + ROW_GAP;
@@ -371,11 +407,13 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
 
   const inner = contentWidth + 2 * PAD;
   anchors.set(file.id, { x: 0, y: 0, width: inner, height: HEADER });
-  let y = HEADER + file.notes.length * NOTE + (file.notes.length > 0 ? GAP : 0);
+  const notes = file.notes.length + (callsAt.has(file.id) ? 1 : 0);
+  if (callsAt.has(file.id)) calls.push({ ...callsAt.get(file.id)!, id: file.id, x: PAD, y: HEADER + (notes - 1) * NOTE, width: callsRoom(file.id) });
+  let y = HEADER + notes * NOTE + (notes > 0 ? GAP : 0);
   for (const c of classesIn(null)) y = place(c, PAD, y, contentWidth) + PAD;
 
   const { routed, gutter } = routeLocalEdges(localEdges, anchors, ports, inner);
-  return { file, width: inner + gutter, height: y, classes, members, anchors, localEdges: routed };
+  return { file, width: inner + gutter, height: y, classes, members, anchors, calls, localEdges: routed };
 }
 
 function nearLines(m: PictureMember, measure: Measure): { text: string; kind: PlacedLine['kind'] }[] {

@@ -21,10 +21,11 @@ data class Picture(
     val flow: PictureFlow? = null,
 )
 
-/** The chosen flow, which begins at the method [start]. [boxes] holds the ids of its steps and of everything around them. The rest is dimmed. */
+/** The chosen flow, which begins at the method [start]. [boxes] holds the ids of its steps and of everything around them. The rest is dimmed, unless [only] the flow is shown. */
 @Serializable
 data class PictureFlow(
     val boxes: List<String>, val edges: List<String>, val start: String, val label: String, val explanation: PictureExplanation? = null,
+    val only: Boolean = false,
 )
 
 /** [summary] is set on a collapsed group, whose files are left out. */
@@ -83,10 +84,11 @@ data class PictureExplanation(val title: String, val text: String, val warning: 
 @Serializable
 data class Tag(val text: String, val kind: String, val action: String? = null)
 
+/** [counted] is set on a large map: the arrow is only drawn when it is asked for, and its two boxes say how many calls they have. */
 @Serializable
 data class PictureEdge(
     val id: String, val from: String, val to: String, val certainty: Certainty, val count: Int, val tooltip: String,
-    val explanation: PictureExplanation? = null,
+    val explanation: PictureExplanation? = null, val counted: Boolean = false,
 )
 
 @Serializable

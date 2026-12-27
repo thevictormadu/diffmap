@@ -1,7 +1,8 @@
-import { drawMap, lineOf, outlineOf } from './draw';
+import { drawEdge, drawMap, lineOf, outlineOf } from './draw';
 import { nextBox, type Direction } from './keys';
 import { noteFor, Popup } from './popup';
-import { layoutMap, type Layout, type Rect, type TextStyle } from './layout';
+import { layoutMap, type Layout, type PlacedEdge, type Rect, type TextStyle } from './layout';
+import { routeCounted } from './routes';
 import type { Placement } from './placement';
 import type { Picture } from './picture';
 import { Drags } from './drags';
@@ -50,6 +51,9 @@ let near = false;
 /** Where the reader zoomed. What is there stays there when the boxes change size. */
 let lookingAt: Point | undefined;
 let shown: Picture | undefined;
+/** The flow that is shown on its own, and how the whole map was when it was left for a flow. */
+let onlyFlow: string | undefined;
+let whole: { placement: Placement; scale: number; zoomed: boolean; near: boolean; left: number; top: number; selected: string | undefined } | undefined;
 
 function setScale(next: number): void {
   if (next !== scale) popup.close();
@@ -143,6 +147,19 @@ async function show(picture: Picture, fresh: boolean): Promise<void> {
   drawing = true;
   shown = picture;
   popup.close();
+  const flow = picture.flow?.only ? picture.flow.start : undefined;
+  if (fresh) whole = undefined;
+  else if (flow !== onlyFlow && onlyFlow === undefined) {
+    whole = placement && { placement, scale, zoomed, near, left: map.scrollLeft, top: map.scrollTop, selected };
+  }
+  const back = !fresh && flow === undefined && onlyFlow !== undefined ? whole : undefined;
+  // A flow is a map of its own, laid out from the start and fitted to the panel.
+  if (flow !== onlyFlow && !back) fresh = true;
+  onlyFlow = flow;
+  if (back) {
+    ({ placement, near, selected } = back);
+    lookingAt = undefined;
+  }
   // Cleared before the wait below, so that a selection arriving meanwhile is kept.
   if (fresh) {
     placement = undefined;
@@ -158,7 +175,7 @@ async function show(picture: Picture, fresh: boolean): Promise<void> {
     lookingAt = undefined;
     const placed = (e: SVGGElement | null | undefined) => e?.dataset['id'] !== undefined && inView(e) && isPlaced(next, e.dataset['id']!);
     const nearest = around && nearestTo(around, [...map.querySelectorAll<SVGGElement>('.member')].filter(placed));
-    const kept = fresh ? undefined : nearest ?? [...(selected ? [find(selected)] : []), ...map.querySelectorAll<SVGGElement>('.member'), ...map.querySelectorAll<SVGGElement>('.file')]
+    const kept = fresh || back ? undefined : nearest ?? [...(selected ? [find(selected)] : []), ...map.querySelectorAll<SVGGElement>('.member'), ...map.querySelectorAll<SVGGElement>('.file')]
       .find(placed);
     const before = kept && { id: kept.dataset['id']!, at: boxOf(kept) };
     layout = next;
@@ -166,11 +183,14 @@ async function show(picture: Picture, fresh: boolean): Promise<void> {
     anchor = undefined; // The boxes may have moved.
     size = { width: Math.ceil(layout.width), height: Math.ceil(layout.height) };
     if (fresh) zoomed = false;
+    if (back) ({ zoomed, scale } = back);
     map.replaceChildren(drawMap(layout, picture.flow));
+    routed.clear();
     marked = undefined;
     fitWidth();
     setScale(scale);
     if (fresh) map.scrollTo(0, 0);
+    if (back) map.scrollTo(back.left, back.top);
     const after = before && find(before.id);
     if (before && after) map.scrollBy(boxOf(after).left - before.at.left, boxOf(after).top - before.at.top);
     drawing = false;
@@ -210,11 +230,46 @@ function raiseLit(): void {
   for (const lit of ['on-flow', 'on']) map.querySelectorAll<SVGGElement>(`.edge.${lit}`).forEach(raise);
 }
 
+/** The way of the counted arrows of each box that was asked about, until the map is drawn again. */
+const routed = new Map<string, PlacedEdge[]>();
+function countedArrowsOf(id: string | undefined): PlacedEdge[] {
+  if (id === undefined || !layout || !shown) return [];
+  const known = routed.get(id);
+  if (known) return known;
+  const edges = shown.edges.filter((e) => e.counted && (e.from === id || e.to === id));
+  const arrows = edges.length === 0 ? [] : routeCounted(layout, id, edges);
+  routed.set(id, arrows);
+  return arrows;
+}
+
+/** On a large map, draws the arrows of the selected box and of the one pointed at. */
+let asked: string | undefined;
+function drawAsked(): PlacedEdge[] {
+  const wanted = [...countedArrowsOf(selected), ...(asked === selected ? [] : countedArrowsOf(asked))];
+  const drawn = map.querySelectorAll('.edge.asked');
+  if (wanted.length === 0 && drawn.length === 0) return wanted;
+  drawn.forEach((e) => e.remove());
+  const before = map.querySelector('.member, .calls');
+  for (const arrow of wanted) before?.before(drawEdge(arrow));
+  return wanted;
+}
+
+/** The arrows stay while the pointer follows them, and go when it reaches another box. */
+let asking: number | undefined;
+function askAbout(id: string): void {
+  window.clearTimeout(asking);
+  if (id === asked) return;
+  asking = window.setTimeout(() => {
+    asked = id;
+    markSelected();
+  }, 80);
+}
+
 /** Marks the selected box with everything it calls and everything that calls it, and dims the other arrows. */
 function markSelected(): void {
   const related = new Set<string>();
   let hasArrows = false;
-  const pointsOf = new Map(layout?.edges.map(({ edge, points }) => [edge.id, points]));
+  const pointsOf = new Map([...(layout?.edges ?? []), ...drawAsked()].map(({ edge, points }) => [edge.id, points]));
   for (const edge of map.querySelectorAll<SVGGElement>('.edge')) {
     const { from, to } = edge.dataset;
     const on = selected !== undefined && (from === selected || to === selected);
@@ -240,6 +295,8 @@ function markSelected(): void {
 
 function select(id: string, center: boolean): void {
   selected = id;
+  window.clearTimeout(asking);
+  asked = undefined;
   markSelected();
   const box = find(id);
   if (!box) return;
@@ -272,7 +329,12 @@ function markIn(cls: string | undefined): void {
 map.addEventListener('pointermove', (event) => {
   const target = event.target as Element;
   markIn(target.closest<SVGGElement>('.class')?.dataset['id']);
-  if (event.buttons === 0) pointAt(target.closest<SVGGElement>('.edge'));
+  if (event.buttons === 0) {
+    pointAt(target.closest<SVGGElement>('.edge'));
+    const box = target.closest<SVGGElement>('[data-calls], .member, .class, .collapsed');
+    const id = box?.dataset['calls'] ?? box?.dataset['id'];
+    if (id !== undefined && shown?.edges.some((e) => e.counted)) askAbout(id);
+  }
   // Its own buttons say what they do.
   const part = event.buttons !== 0 || target.closest('.button') ? null : target.closest<SVGGElement>('.member, .edge, .class');
   popup.over(part?.dataset['id'] ?? part?.dataset['edge'], event.clientX, event.clientY);
@@ -281,6 +343,11 @@ map.addEventListener('pointerleave', () => {
   popup.leave();
   markIn(undefined);
   pointAt(null);
+  window.clearTimeout(asking);
+  if (asked !== undefined) {
+    asked = undefined;
+    markSelected();
+  }
 });
 map.addEventListener('pointerdown', () => {
   popup.close();
@@ -300,10 +367,11 @@ function activate(box: SVGGElement, focus: boolean, x: number, y: number): void 
 map.addEventListener('click', (event) => {
   const target = event.target as Element;
   const at = { x: event.clientX, y: event.clientY };
-  const part = target.closest<SVGGElement>('[data-toggle], [data-tick], [data-menu], [data-more], [data-action], [data-edge]');
+  const part = target.closest<SVGGElement>('[data-calls], [data-toggle], [data-tick], [data-menu], [data-more], [data-action], [data-edge]');
   const box = target.closest<SVGGElement>('[data-id]');
   const data = part?.dataset;
-  if (data?.['toggle']) send({ type: 'toggle', id: data['toggle'] });
+  if (data?.['calls']) select(data['calls'], false);
+  else if (data?.['toggle']) send({ type: 'toggle', id: data['toggle'] });
   else if (data?.['tick']) send({ type: 'tick', id: data['tick'] });
   else if (data?.['menu']) send({ type: 'menu', id: data['menu'], ...at });
   else if (data?.['edge']) send({ type: 'arrow', id: data['edge'], ...at });
