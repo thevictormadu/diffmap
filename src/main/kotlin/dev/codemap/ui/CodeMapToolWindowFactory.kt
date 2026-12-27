@@ -13,6 +13,7 @@ class CodeMapToolWindowFactory : ToolWindowFactory, DumbAware {
         val content = toolWindow.contentManager.factory.createContent(panel, null, false)
         content.setDisposer(parent)
         toolWindow.contentManager.addContent(content)
+        toolWindow.setTitleActions(listOf(ExpandAction(CodeMapService.of(project))))
         toolWindow.setAdditionalGearActions(createWindowMenu(CodeMapService.of(project)))
         openAtHalfWidth(project, toolWindow)
     }

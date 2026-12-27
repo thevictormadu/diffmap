@@ -63,10 +63,6 @@ class BrowserMapView(private val events: MapEvents) : MapView {
         if (ready) send(ToPage.Select(id))
     }
 
-    override fun zoom(step: Zoom) {
-        if (ready) send(ToPage.ZoomBy(step))
-    }
-
     private fun receive(message: FromPage) {
         when (message) {
             is FromPage.Ready -> {

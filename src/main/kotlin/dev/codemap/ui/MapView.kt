@@ -14,7 +14,6 @@ interface MapView : Disposable {
     /** [fresh] starts a new map. Otherwise every file keeps its place. */
     fun show(picture: Picture, fresh: Boolean)
     fun select(id: String)
-    fun zoom(step: Zoom)
 }
 
 /** What the developer did on the map. Ids are those of a [Picture]. */

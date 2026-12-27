@@ -91,9 +91,6 @@ class TreeMapView(private val events: MapEvents) : MapView {
         TreeUtil.selectPath(tree, TreeUtil.getPathFromRoot(node))
     }
 
-    /** A tree has nothing to zoom. */
-    override fun zoom(step: Zoom) = Unit
-
     override fun dispose() = Unit
 
     data class Entry(

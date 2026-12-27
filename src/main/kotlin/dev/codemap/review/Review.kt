@@ -23,8 +23,8 @@ fun reviewablesOf(model: MapModel): List<Reviewable> {
 private fun hashOf(status: Status, hash: String) = if (status == Status.DELETED) "deleted:$hash" else hash
 
 data class ReviewProgress(val total: Int, val done: Int, val lookHardLeft: Int) {
-    val short get() = "$done of $total reviewed"
-    override fun toString() = short + if (lookHardLeft > 0) ", $lookHardLeft look-hard left" else ""
+    val short get() = "$done of $total"
+    override fun toString() = "$short reviewed" + if (lookHardLeft > 0) ", $lookHardLeft look-hard left" else ""
 }
 
 /**

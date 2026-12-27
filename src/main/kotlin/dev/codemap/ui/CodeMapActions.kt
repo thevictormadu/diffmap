@@ -96,13 +96,15 @@ internal class Pick(text: String, private val get: () -> Boolean, details: Strin
 }
 
 private class Dropdown(
-    private val text: () -> String, private val visible: () -> Boolean = { true }, private val hint: String? = null, private val items: () -> List<AnAction>,
+    private val text: () -> String, private val room: Room, private val visible: () -> Boolean = { true }, private val hint: String? = null, private val items: () -> List<AnAction>,
 ) : ComboBoxAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.EDT
     override fun update(event: AnActionEvent) {
-        event.presentation.setText(text(), false)
+        val full = text()
+        val shown = shorten(full, room.nameLength)
+        event.presentation.setText(shown, false)
         event.presentation.isVisible = visible()
-        event.presentation.description = hint
+        event.presentation.description = listOfNotNull(full.takeIf { it != shown }, hint).joinToString(". ").ifEmpty { null }
     }
 
     override fun createPopupActionGroup(button: JComponent, context: DataContext) = DefaultActionGroup(items())
@@ -110,6 +112,8 @@ private class Dropdown(
     /** What cannot be chosen yet is grey, so it can still be found. */
     override fun shouldShowDisabledActions() = true
 }
+
+internal fun shorten(name: String, length: Int): String = StringUtil.shortenTextWithEllipsis(name, length, 0, true)
 
 private const val FLOW_HINT = "Flow from code: the likely path from reading the code, not a recorded run"
 
@@ -135,70 +139,49 @@ internal fun createWindowMenu(service: CodeMapService): ActionGroup = DefaultAct
     Do("Code Map Settings…") { service.openSettings() },
 )
 
-internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): ActionGroup {
+/** The buttons on the right always stay in sight. When space is tight, first Explain with AI loses its words, then the menus on the left are shortened. */
+internal interface Room {
+    /** How many letters the name of a menu may have. */
+    val nameLength: Int
+    val explainInWords: Boolean
+}
+
+internal const val EXPLAIN = "Explain with AI"
+
+private fun scopeName(service: CodeMapService) = when ((service.start as? Start.Changes)?.scope) {
+    Scope.Uncommitted -> "All uncommitted"
+    Scope.Staged -> "Staged only"
+    is Scope.Branch -> "This branch" + service.base?.let { " · $it" }.orEmpty()
+    null -> "From caret"
+}
+
+private fun flowName(service: CodeMapService) = service.model?.flows?.firstOrNull { it.id == service.options.flow }?.label ?: "All flows"
+private fun hasFlowMenu(service: CodeMapService) = service.model.let { it != null && (!it.flowsSearched || it.flows.isNotEmpty()) }
+
+/** The names of the menus on the left, in full. */
+internal fun menuNames(service: CodeMapService): List<String> =
+    listOfNotNull(scopeName(service), flowName(service).takeIf { hasFlowMenu(service) }, service.progress.short.takeIf { service.progress.total > 0 })
+
+/** On the left: what the map shows. */
+internal fun createMenus(service: CodeMapService, room: Room): ActionGroup {
     fun scope() = (service.start as? Start.Changes)?.scope
     fun branch() = scope() as? Scope.Branch
-    fun toggles(change: Toggles.() -> Toggles) = service.change { it.copy(toggles = it.toggles.change()) }
-
-    val from = Dropdown({
-        when (scope()) {
-            Scope.Uncommitted -> "All uncommitted"
-            Scope.Staged -> "Staged only"
-            is Scope.Branch -> "This branch"
-            null -> "From caret"
-        }
-    }) {
-        listOf(
+    val from = Dropdown({ scopeName(service) }, room) {
+        val scopes = listOf(
             Pick("All Uncommitted", { scope() == Scope.Uncommitted }) { service.mapChanges(Scope.Uncommitted) },
             Pick("Staged Only", { scope() == Scope.Staged }) { service.mapChanges(Scope.Staged) },
             Pick("This Branch", { scope() is Scope.Branch }) { service.mapChanges(Scope.Branch()) },
             Pick("From Caret", { scope() == null }) { service.mapFromCaret() },
         )
+        val branch = branch() ?: return@Dropdown scopes
+        scopes + Separator.create("This branch") +
+            Check("Include Uncommitted Work", { branch()?.includeUncommitted ?: true }) { service.mapChanges(Scope.Branch(service.base, it)) } +
+            Separator.create("Compare with") +
+            service.branches.map { name -> Pick(name, { name == service.base }) { service.mapChanges(Scope.Branch(name, branch.includeUncommitted)) } }
     }
-    val base = Dropdown({ "Base: ${service.base ?: "…"}" }, { branch() != null }) {
-        val include = branch()?.includeUncommitted ?: true
-        listOf(Check("Include Uncommitted Work", { branch()?.includeUncommitted ?: true }) { service.mapChanges(Scope.Branch(service.base, it)) }) +
-            service.branches.map { name -> Pick(name, { name == service.base }) { service.mapChanges(Scope.Branch(name, include)) } }
-    }
-    val show = Dropdown({ "Show" }) {
-        listOf(
-            Check("Constructors", { service.options.toggles.constructors }) { on -> toggles { copy(constructors = on) } },
-            Check("Fields", { service.options.toggles.fields }) { on -> toggles { copy(fields = on) } },
-            Check("Getters and Setters", { service.options.toggles.accessors }) { on -> toggles { copy(accessors = on) } },
-            Check("Tests", { service.options.tests }) { on -> service.change { it.copy(tests = on) } },
-            Check("Unchanged Callers", { service.options.unchangedCallers }) { on -> service.change { it.copy(unchangedCallers = on) } },
-        )
-    }
-    val groups = listOf("Package" to GroupBy.PACKAGE, "Layer" to GroupBy.LAYER, "Module" to GroupBy.MODULE, "None" to GroupBy.NONE)
-    val group = Dropdown({ "Group by: ${groups.first { it.second == service.groupBy }.first}" }) {
-        groups.map { (name, by) -> Pick(name, { service.groupBy == by }) { service.groupBy = by } }
-    }
-    // Short, so that the button after it stays in sight in a narrow panel.
-    val flow = Dropdown({ service.model?.flows?.firstOrNull { it.id == service.options.flow }?.label?.let { StringUtil.shortenTextWithEllipsis(it, 20, 0) } ?: "All flows" },
-        { service.model.let { it != null && (!it.flowsSearched || it.flows.isNotEmpty()) } }, FLOW_HINT) { flowItems(service) }
-    val explain = object : DumbAwareAction() {
-        init {
-            templatePresentation.putClientProperty(ActionUtil.SHOW_TEXT_IN_TOOLBAR, true)
-        }
-
-        override fun getActionUpdateThread() = ActionUpdateThread.EDT
-        override fun update(event: AnActionEvent) {
-            val left = service.unexplained
-            event.presentation.icon = if (service.explainingNow) AllIcons.Actions.Suspend else AllIcons.Actions.IntentionBulb
-            event.presentation.text = if (service.explainingNow) "Stop the AI Tool" else "Explain with AI"
-            event.presentation.isEnabled = service.explainingNow || !left.isEmpty
-            event.presentation.description = when {
-                service.explainingNow -> "Waiting for the AI tool"
-                service.model == null -> "There is no map to explain"
-                left.isEmpty -> "Everything in this view that can be explained is explained" + if (left.leftOut > 0) ". ${left.leftOut} left out." else ""
-                else -> "Explains this view: $left"
-            }
-        }
-
-        override fun actionPerformed(event: AnActionEvent) = if (service.explainingNow) service.stopExplaining() else service.explainView()
-    }
-    // The line below the map counts too, because in a narrow panel this is behind the arrow.
-    val review = Dropdown({ service.progress.short }, { service.progress.total > 0 }, "What is left to review") {
+    val flow = Dropdown({ flowName(service) }, room, { hasFlowMenu(service) }, FLOW_HINT) { flowItems(service) }
+    // The line below the map says it in full.
+    val review = Dropdown({ service.progress.short }, room, { service.progress.total > 0 }, "How many changes you have reviewed, and what is left") {
         listOf(
             Do("Next to Review", enabled = { service.progress.run { done < total } }) { service.nextToReview() },
             Pick("Since My Last Review", { service.options.since != null }, "only what is new or different", { service.options.since != null || service.hasChangedSince }) {
@@ -209,6 +192,22 @@ internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): Actio
             Do("Show the Last Comparison", enabled = { service.taskResult != null }) { service.showLastComparison() },
         )
     }
+    // Back comes last, so that nothing moves when it appears.
+    val back = object : DumbAwareAction("Back", "Go back to the map before this one", AllIcons.Actions.Back) {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+        override fun update(event: AnActionEvent) {
+            event.presentation.isVisible = service.canGoBack
+        }
+
+        override fun actionPerformed(event: AnActionEvent) = service.back()
+    }
+    return DefaultActionGroup(from, flow, review, back)
+}
+
+/** On the right: what can be done with it. */
+internal fun createButtons(service: CodeMapService, room: Room, find: AnAction): ActionGroup {
+    fun toggles(change: Toggles.() -> Toggles) = service.change { it.copy(toggles = it.toggles.change()) }
+
     val refresh = object : DumbAwareAction() {
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
         override fun update(event: AnActionEvent) {
@@ -218,26 +217,61 @@ internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): Actio
 
         override fun actionPerformed(event: AnActionEvent) = if (service.busy) service.cancel() else service.refresh()
     }
-    val expand = object : DumbAwareAction() {
-        override fun getActionUpdateThread() = ActionUpdateThread.EDT
-        override fun update(event: AnActionEvent) {
-            event.presentation.icon = if (service.expanded) AllIcons.General.CollapseComponent else AllIcons.General.ExpandComponent
-            event.presentation.text = if (service.expanded) "Shrink" else "Expand"
-        }
-
-        override fun actionPerformed(event: AnActionEvent) = service.toggleExpanded()
-    }
-    return DefaultActionGroup(
-        from, base, flow, explain, review, Do("Back", AllIcons.Actions.Back, { service.canGoBack }) { service.back() }, refresh,
+    val groups = listOf("Package" to GroupBy.PACKAGE, "Layer" to GroupBy.LAYER, "Module" to GroupBy.MODULE, "None" to GroupBy.NONE)
+    val view = DefaultActionGroup(
+        listOf(
+            Separator.create("Show"),
+            Check("Constructors", { service.options.toggles.constructors }) { on -> toggles { copy(constructors = on) } },
+            Check("Fields", { service.options.toggles.fields }) { on -> toggles { copy(fields = on) } },
+            Check("Getters and Setters", { service.options.toggles.accessors }) { on -> toggles { copy(accessors = on) } },
+            Check("Tests", { service.options.tests }) { on -> service.change { it.copy(tests = on) } },
+            Check("Unchanged Callers", { service.options.unchangedCallers }) { on -> service.change { it.copy(unchangedCallers = on) } },
+            Separator.create("Group by"),
+        ) + groups.map { (name, by) -> Pick(name, { service.groupBy == by }) { service.groupBy = by } },
     ).apply {
-        addSeparator()
-        addAll(show, group)
-        addSeparator()
-        addAll(
-            Do("Zoom Out", AllIcons.General.ZoomOut) { zoom(Zoom.OUT) }, Do("Zoom In", AllIcons.General.ZoomIn) { zoom(Zoom.IN) },
-            Do("Fit", AllIcons.General.FitContent) { zoom(Zoom.FIT) }, expand,
-        )
+        isPopup = true
+        templatePresentation.text = "View"
+        templatePresentation.description = "What is shown, and how it is grouped"
+        templatePresentation.icon = AllIcons.Actions.Show
     }
+    return DefaultActionGroup(ExplainAction(service, room, withText = true), ExplainAction(service, room, withText = false), refresh, view, find)
+}
+
+/** There are two of these, one [withText]. Only the one that fits is visible, because a button cannot gain or lose its text. */
+internal class ExplainAction(private val service: CodeMapService, private val room: Room, private val withText: Boolean) : DumbAwareAction() {
+    init {
+        // Needed from the start, because the button is measured before its first update.
+        templatePresentation.text = EXPLAIN
+        templatePresentation.putClientProperty(ActionUtil.SHOW_TEXT_IN_TOOLBAR, withText)
+    }
+
+    override fun getActionUpdateThread() = ActionUpdateThread.EDT
+    override fun update(event: AnActionEvent) {
+        val left = service.unexplained
+        event.presentation.isVisible = room.explainInWords == withText
+        event.presentation.icon = if (service.explainingNow) AllIcons.Actions.Suspend else AllIcons.Actions.IntentionBulb
+        event.presentation.text = if (service.explainingNow) "Stop the AI Tool" else EXPLAIN
+        event.presentation.isEnabled = service.explainingNow || !left.isEmpty
+        event.presentation.description = when {
+            service.explainingNow -> "Waiting for the AI tool"
+            service.model == null -> "There is no map to explain"
+            left.isEmpty -> "Everything in this view that can be explained is explained" + if (left.leftOut > 0) ". ${left.leftOut} left out." else ""
+            else -> "Explains this view: $left"
+        }
+    }
+
+    override fun actionPerformed(event: AnActionEvent) = if (service.explainingNow) service.stopExplaining() else service.explainView()
+}
+
+/** In the title bar of the tool window. */
+internal class ExpandAction(private val service: CodeMapService) : DumbAwareAction() {
+    override fun getActionUpdateThread() = ActionUpdateThread.EDT
+    override fun update(event: AnActionEvent) {
+        event.presentation.icon = if (service.expanded) AllIcons.General.CollapseComponent else AllIcons.General.ExpandComponent
+        event.presentation.text = if (service.expanded) "Shrink" else "Expand"
+    }
+
+    override fun actionPerformed(event: AnActionEvent) = service.toggleExpanded()
 }
 
 /** The menu of a method or a class on the map. */

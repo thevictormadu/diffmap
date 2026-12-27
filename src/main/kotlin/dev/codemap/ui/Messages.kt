@@ -21,18 +21,7 @@ sealed interface ToPage {
     @SerialName("select")
     data class Select(val id: String) : ToPage
 
-    @Serializable
-    @SerialName("zoom")
-    data class ZoomBy(val step: Zoom) : ToPage
-
     fun toJson(): String = MapJson.encodeToString(serializer(), this)
-}
-
-@Serializable
-enum class Zoom {
-    @SerialName("in") IN,
-    @SerialName("out") OUT,
-    @SerialName("fit") FIT,
 }
 
 @Serializable

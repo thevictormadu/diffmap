@@ -150,7 +150,7 @@ One action opens the map, and one click reaches any code.
 4. **Explain with AI** explains what is on the map now. Resting on a method then shows what it does, and resting on a line shows why one method calls the other, in a small pop-up.
 5. Clicking a method opens its code in the editor and highlights what it calls and what calls it. Its menu also opens the before-and-after diff. The map stays in place.
 6. Methods marked **Look hard** state the reason, such as `Writes to database`.
-7. The developer ticks a method as reviewed. A counter shows `14 of 23 reviewed, 2 look-hard left`.
+7. The developer ticks a method as reviewed. The line below the map shows `14 of 23 reviewed, 2 look-hard left`.
 
 ### Exploring from the caret
 
@@ -170,13 +170,22 @@ Details that must work:
 
 ### Controls
 
-- **Start from:** all uncommitted, staged only, this branch, or caret.
+On the left of the toolbar, what the map shows:
+
+- **Start from:** all uncommitted, staged only, this branch, or caret. For a branch, the same menu holds the base to compare with.
 - **Flow:** all flows, or one flow from code.
+- **Review:** a short count such as `14 of 23`. The line below the map says it in full.
+- **Back**, only when there is a map to go back to.
+
+On the right, always in sight:
+
 - **Explain with AI:** one button for the current view: its scope, flow and what is shown. It is off when everything in view is explained.
-- **Show:** constructors, fields, getters and setters, tests, unchanged callers.
-- **Group by:** package, layer, module or none.
-- **Find:** type a name to centre it.
-- **Fit**, zoom, **Expand** and **Refresh**.
+- **Refresh**.
+- **View:** shows or hides constructors, fields, getters and setters, tests and unchanged callers, and groups by package, layer, module or none.
+- **Find:** an icon that opens a text box. Type a name to centre it. Esc closes it.
+
+When space is tight, Explain with AI becomes an icon first, then the names on the left are shortened.
+Zoom and fit are on the map, bottom right. **Expand** is in the window’s title bar.
 
 Everything else goes in a menu.
 
@@ -429,6 +438,7 @@ Build in seven phases, and stop at the end of each one for the developer to try 
 - [x] Add a settings page: choose the tool, set its path, and **Test connection** using harmless sample code
 - [x] Show method and flow explanations on hover and at near zoom
 - [x] Move flows into a toolbar menu, and explain the current view with one **Explain with AI** button
+- [x] Slim the toolbar: menus on the left, four buttons always in sight on the right, zoom on the map
 - [x] Explain connections too, and show explanations in a pop-up on methods, classes and lines
 - [x] Add cache, out-of-date state, cancel and clear error messages
 

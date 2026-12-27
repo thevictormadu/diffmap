@@ -23,6 +23,8 @@ You need IntelliJ IDEA 2025.3.1 or later, with its own Java, Git and browser plu
 | Open the code | Click a method, or click an arrow to go to the call |
 | See more options | Right-click a box |
 | Follow one request | Choose it under **All flows**. The rest is dimmed |
+| Hide tests or fields, or change the grouping | The eye button above the map |
+| Find a name | The magnifying glass above the map |
 | Add callers or callees | Click **+** on a method |
 | Keep track of a review | Tick methods as you go. A tick clears when that method's code changes |
 

@@ -1,5 +1,6 @@
 package dev.codemap.ui
 
+import com.intellij.ide.ActivityTracker
 import com.intellij.diff.DiffContentFactory
 import com.intellij.diff.DiffManager
 import com.intellij.diff.contents.DiffContent
@@ -942,6 +943,8 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     fun toggleExpanded() {
         val window = toolWindow() ?: return
         ToolWindowManager.getInstance(project).setMaximized(window, !expanded)
+        // Otherwise the button in the title bar keeps its old picture until the next click or key press.
+        ActivityTracker.getInstance().inc()
     }
 
     /** Gives the editor its room back, so the code that was opened can be seen. */

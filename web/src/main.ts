@@ -11,8 +11,7 @@ interface Theme { dark: boolean; colors: Record<string, string>; fontFamily: str
 type FromPlugin =
   | { type: 'theme'; theme: Theme }
   | { type: 'picture'; picture: Picture; fresh: boolean }
-  | { type: 'select'; id: string }
-  | { type: 'zoom'; step: 'in' | 'out' | 'fit' };
+  | { type: 'select'; id: string };
 
 type ToPlugin =
   | { type: 'ready' }
@@ -77,7 +76,7 @@ function updateNear(): void {
   void show(shown, false);
 }
 
-function zoom(step: 'in' | 'out' | 'fit'): void {
+function zoom(step: string): void {
   if (step === 'fit') {
     zoomed = false;
     fitWidth();
@@ -257,6 +256,7 @@ map.addEventListener('contextmenu', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
+  if (zoomButtons.contains(event.target as Node)) return; // They have their own use for Enter and Space.
   const boxes = [...map.querySelectorAll<SVGGElement>('.nav')];
   const current = selected === undefined ? null : find(selected);
   if (event.key.startsWith('Arrow') && !event.metaKey && !event.ctrlKey && !event.altKey) {
@@ -281,6 +281,12 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+const zoomButtons = document.getElementById('zoom')!;
+zoomButtons.addEventListener('click', (event) => {
+  const step = (event.target as Element).closest('button')?.dataset['step'];
+  if (step) zoom(step);
+});
+
 new ResizeObserver(fitWidth).observe(map);
 
 /** Pinch, or Cmd or Ctrl with the wheel, zooms around the pointer. */
@@ -299,7 +305,6 @@ const codeMap = {
   receive(message: FromPlugin): void {
     if (message.type === 'theme') applyTheme(message.theme);
     else if (message.type === 'picture') void show(message.picture, message.fresh);
-    else if (message.type === 'zoom') zoom(message.step);
     else {
       if (drawing) centerNext = message.id;
       select(message.id, true);

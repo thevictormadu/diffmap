@@ -1,7 +1,12 @@
 package dev.codemap.ui
 
 import com.intellij.openapi.Disposable
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.CommonShortcuts
+import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.DocumentAdapter
@@ -14,6 +19,10 @@ import com.intellij.util.ui.UIUtil
 import dev.codemap.view.Projection
 import java.awt.BorderLayout
 import java.awt.CardLayout
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
+import java.awt.event.FocusAdapter
+import java.awt.event.FocusEvent
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
 import javax.swing.JPanel
@@ -21,10 +30,22 @@ import javax.swing.SwingConstants
 import javax.swing.event.DocumentEvent
 
 /** The tool window: controls above, the map in the middle, and below it a count of everything that is not shown. */
-class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JPanel(BorderLayout()), CodeMapListener {
+internal class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JPanel(BorderLayout()), CodeMapListener, Room {
     private val view = createMapView(parent, service)
-    private val toolbar = ActionManager.getInstance().createActionToolbar("CodeMap", createToolbar(service, view::zoom), true)
+    private val toolbar = ActionManager.getInstance().createActionToolbar("CodeMap", createMenus(service, this), true)
     private val search = SearchTextField(false)
+
+    /** Gives way to the text box while that is open. */
+    private val find = object : DumbAwareAction("Find", "Find a name on the map", AllIcons.Actions.Search) {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+        override fun update(event: AnActionEvent) {
+            event.presentation.isEnabled = service.model != null
+            event.presentation.isVisible = !search.isVisible
+        }
+
+        override fun actionPerformed(event: AnActionEvent) = showFind(true)
+    }
+    private val buttons = ActionManager.getInstance().createActionToolbar("CodeMap", createButtons(service, this, find), true)
     private val cards = CardLayout()
     private val center = JPanel(cards)
     /** Fills the window, so that a long message wraps instead of being cut off. */
@@ -55,7 +76,20 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
     init {
         toolbar.targetComponent = this
         search.textEditor.emptyText.text = "Find"
-        search.textEditor.columns = 6
+        search.isVisible = false
+        buttons.targetComponent = this
+        object : DumbAwareAction() {
+            override fun actionPerformed(event: AnActionEvent) {
+                search.text = ""
+                showFind(false)
+                view.component.requestFocusInWindow()
+            }
+        }.registerCustomShortcutSet(CommonShortcuts.ESCAPE, search.textEditor)
+        search.textEditor.addFocusListener(object : FocusAdapter() {
+            override fun focusLost(event: FocusEvent) {
+                if (!event.isTemporary && search.text.isBlank()) showFind(false)
+            }
+        })
         search.addDocumentListener(object : DocumentAdapter() {
             override fun textChanged(event: DocumentEvent) {
                 found = 0
@@ -69,11 +103,17 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
                 showFound()
             }
         })
+        addComponentListener(object : ComponentAdapter() {
+            override fun componentResized(event: ComponentEvent) = updateToolbars()
+        })
         center.add(view.component, "map")
         center.add(message, "message")
         val controls = JPanel(BorderLayout()).apply {
             add(toolbar.component, BorderLayout.CENTER)
-            add(search, BorderLayout.EAST)
+            add(JPanel(BorderLayout()).apply {
+                add(buttons.component, BorderLayout.CENTER)
+                add(search, BorderLayout.EAST)
+            }, BorderLayout.EAST)
         }
         add(JPanel(BorderLayout()).apply {
             add(controls, BorderLayout.NORTH)
@@ -87,6 +127,34 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
         service.attach(this)
         // The project outlives a window that is closed for good.
         Disposer.register(parent) { service.detach(this) }
+    }
+
+    override val explainInWords: Boolean
+        get() = leftOver(menuNames(service)) >= widthOf(EXPLAIN) + JBUI.scale(8)
+
+    override val nameLength: Int
+        get() = NAME_LENGTHS.first { length -> length == NAME_LENGTHS.last() || leftOver(menuNames(service).map { shorten(it, length) }) >= 0 }
+
+    /** The width left when the menus have these names and every button is only an icon. */
+    private fun leftOver(names: List<String>): Int {
+        val icons = 4 + (if (search.isVisible) -1 else 0) + (if (service.canGoBack) 1 else 0)
+        val find = if (search.isVisible) search.preferredSize.width else 0
+        return width - find - JBUI.scale(icons * 26 + names.size * 40 + 24) - names.sumOf(::widthOf)
+    }
+
+    private fun widthOf(text: String) = getFontMetrics(JBUI.Fonts.label()).stringWidth(text)
+
+    private fun updateToolbars() {
+        toolbar.updateActionsAsync()
+        buttons.updateActionsAsync()
+    }
+
+    private fun showFind(open: Boolean) {
+        search.textEditor.columns = if (width < JBUI.scale(560)) 6 else 12
+        search.isVisible = open
+        updateToolbars()
+        revalidate()
+        if (open) search.textEditor.requestFocusInWindow()
     }
 
     /** Goes to the match, wrapping round at either end. */
@@ -122,6 +190,9 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
     override fun stateChanged() {
         staleBar.isVisible = service.stale
         explainBar.update()
-        toolbar.updateActionsAsync()
+        updateToolbars()
     }
 }
+
+/** From names in full to the shortest that can still be told apart. */
+private val NAME_LENGTHS = listOf(40, 30, 24, 20, 17, 14, 12, 10, 8)

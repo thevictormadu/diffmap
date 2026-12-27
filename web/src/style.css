@@ -10,7 +10,8 @@ html, body { margin: 0; height: 100%; background: var(--background); color: var(
 /* The IDE's own border colour can be too faint to show a boundary, so it is mixed with the text colour. */
 :root { --line: color-mix(in srgb, var(--foreground) 22%, var(--border)); }
 body { font: 13px var(--font, system-ui, sans-serif); }
-#map { height: 100%; overflow: auto; }
+/* The room at the end keeps the last boxes clear of the zoom buttons. */
+#map { box-sizing: border-box; height: 100%; padding-bottom: 48px; overflow: auto; }
 svg { display: block; }
 #map:focus { outline: none; }
 svg text { fill: var(--foreground); font-size: 13px; user-select: none; }
@@ -95,6 +96,15 @@ svg .tag.step text { fill: var(--surface); font-weight: 600; }
 svg text.detail { font-size: 11px; }
 svg text.detail.in-out, svg text.detail.ai-title { fill: var(--muted); }
 svg text.detail.ai-title { font-weight: 600; }
+
+#zoom {
+  position: fixed; right: 20px; bottom: 16px; display: flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+}
+#zoom button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: none; }
+#zoom button:hover { background: color-mix(in srgb, var(--foreground) 10%, var(--surface)); }
+#zoom button:focus-visible { outline: 2px solid var(--selection); }
+#zoom path { fill: none; stroke: var(--foreground); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 
 #popup {
   position: fixed; z-index: 1; box-sizing: border-box; width: max-content; max-width: min(360px, calc(100vw - 12px)); max-height: 60vh; overflow: auto;
