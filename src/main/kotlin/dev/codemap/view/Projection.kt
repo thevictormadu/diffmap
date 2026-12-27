@@ -67,6 +67,12 @@ fun initiallyCollapsed(model: MapModel): Set<String> {
     }
 }
 
+/** What stays collapsed after a refresh. A file that was not on the map [before] is treated as on a new map. */
+fun collapsedAfterRefresh(collapsed: Set<String>, before: MapModel, now: MapModel): Set<String> {
+    val known = before.files.map { it.id }.toSet()
+    return collapsed + (initiallyCollapsed(now) - known - TESTS_GROUP)
+}
+
 /** The members to show when only [since] is asked for: those, and one step around them. */
 internal fun around(model: MapModel, since: Set<String>): Set<String> =
     since + model.edges.filter { it.from in since || it.to in since }.flatMap { listOf(it.from, it.to) }

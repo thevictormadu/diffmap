@@ -6,6 +6,8 @@ import com.intellij.diff.contents.DiffContent
 import com.intellij.diff.requests.SimpleDiffRequest
 import com.intellij.diff.util.DiffUserDataKeys
 import com.intellij.diff.util.Side
+import com.intellij.dvcs.repo.VcsRepositoryManager
+import com.intellij.dvcs.repo.VcsRepositoryMappingListener
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.readAction
@@ -90,6 +92,7 @@ import dev.codemap.view.explainable
 import dev.codemap.view.count
 import dev.codemap.view.ViewOptions
 import dev.codemap.view.fileOfAnchor
+import dev.codemap.view.collapsedAfterRefresh
 import dev.codemap.view.initiallyCollapsed
 import dev.codemap.view.label
 import dev.codemap.view.project
@@ -114,6 +117,9 @@ sealed interface Start {
 
 /** Why the last request for explanations failed. */
 class ExplainNote(val text: String)
+
+/** How many maps Back can return to. */
+private const val MAX_HISTORY = 20
 
 /** What the window shows besides the map itself. */
 interface CodeMapListener {
@@ -156,6 +162,8 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     var stale = false
         private set
     private var wasStale = false
+    private var foundRepository = false
+    private var reading = false
     private val settings = ExplainSettings.get()
     private val explanations = ExplanationStore(PathManager.getSystemDir().resolve("code-map/explanations/${project.locationHash}.json"))
     private var explaining: Job? = null
@@ -203,17 +211,28 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         })
         bus.subscribe(GitRepository.GIT_REPO_CHANGE, GitRepositoryChangeListener {
             onEdt {
-                // The IDE may find the repository only after the window has opened, or while the first map is being read.
-                if (open == null && listener != null) refresh()
-                else if (requested is Start.Changes) becameStale()
+                if (open == null) repositoryFound() else if (requested is Start.Changes) becameStale()
             }
         })
+        // The change above can arrive just before the repository is listed. This one comes after.
+        bus.subscribe(VcsRepositoryManager.VCS_REPOSITORY_MAPPING_UPDATED, VcsRepositoryMappingListener { onEdt { repositoryFound() } })
+    }
+
+    /** The IDE may find the repository only after the window has opened, or while the first map is being read. */
+    private fun repositoryFound() {
+        if (open != null || listener == null) return
+        // A map that is being read goes on, unless it turns out to have started too early.
+        if (busy && reading) foundRepository = true else refresh()
     }
 
     fun attach(listener: CodeMapListener) {
         this.listener = listener
         projection?.let { listener.mapChanged(it, fresh = true) } ?: message?.let(listener::messageShown)
         if (projection == null && message == null && !busy) load(requested)
+    }
+
+    fun detach(listener: CodeMapListener) {
+        if (this.listener === listener) this.listener = null
     }
 
     fun toolWindow(): ToolWindow? = ToolWindowManager.getInstance(project).getToolWindow(TOOL_WINDOW_ID)
@@ -301,6 +320,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     private fun load(start: Start, keep: Open? = null) {
         LOG.info("Map requested: ${if (start is Start.Changes) start.scope else "from caret"}")
         requested = start
+        reading = true
         val groupBy = groupBy
         val before = keep?.options ?: options.copy(collapsed = emptySet(), classToggles = emptyMap(), flow = null, since = null)
         if (open == null) say("Reading the code…")
@@ -312,11 +332,16 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
             val started = System.nanoTime()
             val next = try {
                 when (start) {
-                    is Start.Changes -> openChanges(start, groupBy, before, keep != null)
-                    is Start.Caret -> openCaret(start, groupBy, before, keep != null)
+                    is Start.Changes -> openChanges(start, groupBy, before, keep?.model)
+                    is Start.Caret -> openCaret(start, groupBy, before, keep?.model)
                 }
             } catch (e: ChangesException) {
-                withContext(Dispatchers.EDT) { say(e.message!!) }
+                withContext(Dispatchers.EDT) {
+                    reading = false
+                    say(e.message!!)
+                    if (foundRepository) onEdt { refresh() }
+                    foundRepository = false
+                }
                 return@launchWork
             }
             LOG.info("Map read in ${(System.nanoTime() - started) / 1_000_000} ms: ${next.model.members.size} members, ${next.model.edges.size} arrows")
@@ -326,8 +351,9 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
                     return@withContext false
                 }
                 val replaced = open
-                if (keep == null && replaced != null && replaced.start != start) history.addLast(replaced)
-                if (history.size > 20) history.removeFirst()
+                if (keep == null && replaced != null && replaced.start != start) remember(replaced)
+                foundRepository = false
+                reading = false
                 open = next
                 wasStale = false
                 // What counts as changed since the last review is worked out again. With nothing left, the whole map is shown.
@@ -343,14 +369,14 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         }
     }
 
-    private suspend fun openChanges(start: Start.Changes, groupBy: GroupBy, options: ViewOptions, refreshed: Boolean): Open {
+    private suspend fun openChanges(start: Start.Changes, groupBy: GroupBy, options: ViewOptions, refreshed: MapModel?): Open {
         val reader = GitChangeReader(project, repositoryRoot() ?: throw ChangesException("This project has no Git repository."))
         val changes = reader.read(start.scope, analyzer::handles)
         val branches = if (start.scope is Scope.Branch) reader.branches() else emptyList()
         return opened(start, analyzer.mapChanges(changes), changes, groupBy, options, refreshed, branches)
     }
 
-    private suspend fun openCaret(start: Start.Caret, groupBy: GroupBy, options: ViewOptions, refreshed: Boolean): Open {
+    private suspend fun openCaret(start: Start.Caret, groupBy: GroupBy, options: ViewOptions, refreshed: MapModel?): Open {
         val root = repositoryRoot(start.file)
         val changes = if (root != null) GitChangeReader(project, root).read(Scope.Uncommitted, analyzer::handles)
         else ChangeSet(project.guessProjectDir() ?: start.file.parent, emptyList(), 0)
@@ -358,10 +384,12 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     }
 
     private fun opened(
-        start: Start, map: CodeMap, changes: ChangeSet, groupBy: GroupBy, options: ViewOptions, refreshed: Boolean, branches: List<String>,
+        start: Start, map: CodeMap, changes: ChangeSet, groupBy: GroupBy, options: ViewOptions, refreshed: MapModel?, branches: List<String>,
     ) = Open(
         start, map, changes, Grouping.of(map.model, groupBy), emptyList(),
-        if (refreshed) options else options.copy(collapsed = initiallyCollapsed(map.model)), branches,
+        options.copy(
+            collapsed = if (refreshed == null) initiallyCollapsed(map.model) else collapsedAfterRefresh(options.collapsed, refreshed, map.model),
+        ), branches,
     )
 
     private fun nothingToShow(start: Start, changes: ChangeSet): String {
@@ -931,9 +959,14 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         listener?.stateChanged()
     }
 
+    private fun remember(map: Open) {
+        history.addLast(map)
+        if (history.size > MAX_HISTORY) history.removeFirst()
+    }
+
     /** Replaces the map with a message. Back still leads to the map that was open. */
     private fun say(text: String) {
-        open?.let(history::addLast)
+        open?.let(::remember)
         open = null
         projection = null
         unexplained = Unexplained(emptyList(), emptyList(), null)

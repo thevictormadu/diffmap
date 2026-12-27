@@ -26,6 +26,7 @@ import dev.codemap.view.Projection
 import dev.codemap.view.TESTS_GROUP
 import dev.codemap.view.Toggles
 import dev.codemap.view.ViewOptions
+import dev.codemap.view.collapsedAfterRefresh
 import dev.codemap.view.initiallyCollapsed
 import dev.codemap.view.project
 import org.junit.Assert.assertEquals
@@ -221,6 +222,14 @@ class ProjectionTest {
         val extra = (1..50).map { member("Pay#m$it()", METHOD) }
         val large = model.copy(members = model.members + extra + (1..30).map { member("Order#n$it()", METHOD, Status.CHANGED) })
         assertEquals(setOf(TESTS_GROUP, "b/Pay.java"), initiallyCollapsed(large))
+    }
+
+    @Test fun `a refresh keeps what is open, but does not open a flood of new files`() {
+        val added = MapFile("n/New.java", path = "n/New.java", status = Status.NEW)
+        val methods = (1..50).map { member("New#m$it()", METHOD) }
+        val now = model.copy(files = model.files + added, classes = model.classes + MapClass("New", added.id, null, "New", ClassKind.CLASS), members = model.members + methods)
+        assertEquals(setOf("a/Api.java", added.id), collapsedAfterRefresh(setOf("a/Api.java"), model, now))
+        assertEquals("Files opened by hand stay open.", emptySet<String>(), collapsedAfterRefresh(emptySet(), now, now))
     }
 
     @Test fun `many callers become one box`() {
