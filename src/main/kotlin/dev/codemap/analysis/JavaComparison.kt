@@ -2,6 +2,9 @@ package dev.codemap.analysis
 
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMethod
+import dev.codemap.attention.reasonsForDeleted
+import dev.codemap.attention.reasonsInChange
 import dev.codemap.model.ClassKind
 import dev.codemap.model.MemberKind
 import dev.codemap.model.Status
@@ -14,9 +17,13 @@ private const val MIN_RENAME_TOKENS = 12
 
 internal data class ComparedClass(
     val id: String, val parentId: String?, val name: String, val kind: ClassKind, val status: Status,
+    val reasons: List<String> = emptyList(),
 )
 
-internal data class ComparedMember(val member: JavaMember, val status: Status, val renamedFrom: String? = null)
+/** [reasons] say why to look hard at the change itself. */
+internal data class ComparedMember(
+    val member: JavaMember, val status: Status, val renamedFrom: String? = null, val reasons: List<String> = emptyList(),
+)
 
 internal class Comparison(val classes: List<ComparedClass>, val members: List<ComparedMember>)
 
@@ -41,7 +48,10 @@ internal fun compareJava(old: PsiJavaFile?, new: PsiJavaFile?): Comparison {
             before.headerTokens() != after.headerTokens() -> Status.CHANGED
             else -> Status.EXISTING
         }
-        classes += ComparedClass(cls.qualifiedName!!, cls.containingClass?.qualifiedName, cls.name!!, cls.mapKind(), status)
+        classes += ComparedClass(
+            cls.qualifiedName!!, cls.containingClass?.qualifiedName, cls.name!!, cls.mapKind(), status,
+            if (before != null && after != null) reasonsInChange(before, after) else emptyList(),
+        )
         members += compareMembers(before?.let(::membersOf).orEmpty(), after?.let(::membersOf).orEmpty())
     }
     for ((name, after) in newByName) add(oldByName[oldNameOf(name)], after)
@@ -67,19 +77,20 @@ private fun compareMembers(old: List<JavaMember>, new: List<JavaMember>): List<C
             previous != null -> {
                 // A constructor takes the name of its class.
                 val oldName = previous.signature.takeIf { member.kind == MemberKind.CONSTRUCTOR && it != member.signature }
-                if (previous.tokens == member.tokens) null else ComparedMember(member, Status.CHANGED, oldName)
+                if (previous.tokens == member.tokens) null else ComparedMember(member, Status.CHANGED, oldName, reasonsInChange(previous, member))
             }
             else -> {
                 val origin = removed.filter { isSameMethod(it, member) }.maxByOrNull { similarity(it.bodyTokens, member.bodyTokens) }
                 if (origin == null) ComparedMember(member, Status.NEW)
                 else {
                     removed -= origin
-                    ComparedMember(member, Status.CHANGED, renamedFrom = origin.signature)
+                    ComparedMember(member, Status.CHANGED, origin.signature, reasonsInChange(origin, member))
                 }
             }
         }
     }
-    return current + removed.map { ComparedMember(it, Status.DELETED) }
+    val stillThere = new.flatMap { it.elements }.filterIsInstance<PsiMethod>().map { it.mapSignature() }.toSet()
+    return current + removed.map { ComparedMember(it, Status.DELETED, reasons = reasonsForDeleted(it, replaced = it.signature in stillThere)) }
 }
 
 private fun isSameMethod(old: JavaMember, new: JavaMember): Boolean {

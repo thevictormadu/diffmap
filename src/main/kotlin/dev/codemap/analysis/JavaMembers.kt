@@ -106,7 +106,7 @@ private fun describe(cls: PsiClass, group: List<PsiElement>): JavaMember {
 }
 
 /** Uses the types as written, because an old version held as text cannot always resolve them. */
-private fun PsiMethod.mapSignature(): String =
+internal fun PsiMethod.mapSignature(): String =
     // A compact record constructor has no parameter list of its own.
     if (parameterList.text.isNullOrEmpty()) "$name(${containingClass?.recordComponents.orEmpty().joinToString { it.typeText() }})"
     else "$name(${parameterList.parameters.joinToString { it.typeText() }})"

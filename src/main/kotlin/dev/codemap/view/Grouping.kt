@@ -5,7 +5,7 @@ import dev.codemap.model.MapFile
 import dev.codemap.model.MapGroup
 import dev.codemap.model.MapModel
 
-enum class GroupBy { PACKAGE, MODULE, NONE }
+enum class GroupBy { PACKAGE, LAYER, MODULE, NONE }
 
 const val TESTS_GROUP = "tests"
 
@@ -34,6 +34,7 @@ class Grouping private constructor(private val by: GroupBy, private val shared: 
         if (file.test) return MapGroup(TESTS_GROUP, "Tests", GroupKind.PACKAGE)
         return when (by) {
             GroupBy.NONE -> null
+            GroupBy.LAYER -> (file.layer ?: "Other").let { MapGroup("layer:$it", it, GroupKind.LAYER) }
             GroupBy.MODULE -> MapGroup("module:${file.module}", file.module.ifEmpty { "No module" }, GroupKind.MODULE)
             GroupBy.PACKAGE -> {
                 val parts = parts(file.packageName)

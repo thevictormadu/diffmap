@@ -14,17 +14,27 @@ import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethod
 import com.intellij.psi.SmartPointerManager
 import com.intellij.psi.SmartPsiElementPointer
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.PsiTreeUtil
+import dev.codemap.attention.UNTESTED
+import dev.codemap.attention.attentionOf
+import dev.codemap.attention.reasonsInCode
 import dev.codemap.changes.ChangeSet
 import dev.codemap.changes.Version
+import dev.codemap.flow.CallSource
+import dev.codemap.flow.Callee
+import dev.codemap.flow.Callers
+import dev.codemap.flow.FlowFinder
+import dev.codemap.flow.entryLabel
 import dev.codemap.model.Certainty
 import dev.codemap.model.EdgeKind
 import dev.codemap.model.MapClass
 import dev.codemap.model.MapEdge
 import dev.codemap.model.MapFile
+import dev.codemap.model.MapFlow
 import dev.codemap.model.MapMember
 import dev.codemap.model.MapModel
 import dev.codemap.model.MemberKind
@@ -70,7 +80,7 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
         val start = read {
             PsiManager.getInstance(project).findFile(file)?.findElementAt(offset)?.let(::enclosingMember)?.let(::pointerTo)
         } ?: throw IllegalArgumentException("There is no method at the caret.")
-        val map = JavaCodeMap(uncommitted.root, compare(uncommitted), 0, start.id)
+        val map = JavaCodeMap(uncommitted.root, compare(uncommitted, blame = false), 0, start.id)
         map.addMember(start)
         map.addCallers(start)
         // A property only reads or sets its field, so there is nothing further to follow.
@@ -88,9 +98,10 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
 
     private class Labels(val files: Map<String, MapFile>, val classes: Map<String, MapClass>, val members: Map<String, MapMember>)
 
-    private class Compared(val file: MapFile, val classes: List<ComparedClass>, val members: List<MapMember>)
+    private class Compared(val file: MapFile, val classes: List<MapClass>, val members: List<MapMember>)
 
-    private suspend fun compare(changes: ChangeSet): Labels {
+    /** Without [blame], the rules that look at the change itself are left out. */
+    private suspend fun compare(changes: ChangeSet, blame: Boolean = true): Labels {
         val files = LinkedHashMap<String, MapFile>()
         val classes = LinkedHashMap<String, MapClass>()
         val members = LinkedHashMap<String, MapMember>()
@@ -117,20 +128,27 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
                 Compared(
                     MapFile(
                         path, path = path, status = status, alsoUnstaged = change.alsoUnstaged, test = place.test,
-                        packageName = (new ?: old)?.packageName.orEmpty(), module = place.module,
+                        packageName = (new ?: old)?.packageName.orEmpty(), module = place.module, layer = (new ?: old)?.springLayer(),
                     ),
-                    comparison.classes, comparison.members.map { it.toMapMember() },
+                    comparison.classes.map { cls ->
+                        val reasons = if (blame && !place.test) cls.reasons else emptyList()
+                        MapClass(cls.id, path, cls.parentId, cls.name, cls.kind, cls.status, attentionOf(reasons))
+                    },
+                    comparison.members.map { it.toMapMember(blame, place.test) },
                 )
             }
             files[path] = compared.file
-            compared.classes.forEach { classes[it.id] = MapClass(it.id, path, it.parentId, it.name, it.kind, it.status) }
+            compared.classes.forEach { classes[it.id] = it }
             compared.members.forEach { members[it.id] = it }
         }
         return Labels(files, classes, members)
     }
 
-    private fun ComparedMember.toMapMember() = MapMember(
+    private fun ComparedMember.toMapMember(blame: Boolean, test: Boolean) = MapMember(
         member.id, member.classId, member.kind, member.signature, status, contentHash = member.hash, renamedFrom = renamedFrom,
+        attention = if (test) null else attentionOf(
+            (if (blame) reasons else emptyList()) + if (status == Status.DELETED) emptyList() else reasonsInCode(member),
+        ),
     )
 
     private fun parse(text: String) =
@@ -194,8 +212,17 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
         private val unresolved = LinkedHashSet<UnresolvedCall>()
         private val counted = mutableSetOf<String>()
 
+        // Flows, and everything on them that may not be on the map yet
+        private var flows: List<MapFlow>? = null
+        private var flowsComplete = true
+        private val parts = mutableMapOf<String, FlowPart>()
+        private val reachedBy = mutableMapOf<String, Set<String>>()
+
         override val model
             get() = MapModel(
+                flows = flows.orEmpty(),
+                flowsSearched = flows != null,
+                flowsComplete = flowsComplete,
                 files = files.values.toList(),
                 classes = classes.values.toList(),
                 members = members.values.toList(),
@@ -245,6 +272,85 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
 
         override suspend fun addCaller(id: String, callerId: String) {
             callersOf(pointers[id] ?: return).orEmpty().filter { it.first.member!!.id == callerId }.forEach(::addCaller)
+            countImplementations()
+        }
+
+        private inner class FlowPart(val pointer: Pointer, val label: String?, val test: Boolean) {
+            var box: Box? = null
+            var calls: List<MapEdge>? = null
+        }
+
+        /** Remembers a member the search came across. Needs a read action. */
+        private fun partOf(member: JavaMember): FlowPart {
+            val label = (member.elements.first() as? PsiMethod)?.let(::entryLabel)
+            return FlowPart(pointerTo(member), label, isTest(member))
+        }
+
+        private val source = object : CallSource {
+            override suspend fun callers(id: String): Callers {
+                val pointer = parts[id]?.pointer ?: return Callers(emptyList(), emptySet(), true)
+                val (found, new) = read {
+                    val search = findCallers(pointer.find() ?: return@read null, scope, MAX_CALLER_REFERENCES, ::inProject)
+                    Callers(search.callers.map { it.id }, search.viaParent, search.complete) to search.callers.map(::partOf)
+                } ?: return Callers(emptyList(), emptySet(), true)
+                new.forEach { parts.putIfAbsent(it.pointer.id, it) }
+                return found
+            }
+
+            override suspend fun callees(id: String): List<Callee> {
+                val part = parts[id] ?: return emptyList()
+                val calls = part.calls ?: read {
+                    val member = part.pointer.find() ?: return@read null
+                    val called = outgoingFrom(member, ::inProject).edges.mapNotNull { edge ->
+                        (edge.target as? Target.Member)?.let { it.member to edge.from(id, it.id, Certainty.EXACT) }
+                    }
+                    val implementing = findImplementations(member, scope, MAX_IMPLEMENTATIONS).members
+                        .map { it to MapEdge(id, it.id, EdgeKind.CALLS, Certainty.POSSIBLE) }
+                    Triple(box(member), (called + implementing).map { it.second }, (called + implementing).map { partOf(it.first) })
+                }?.let { (box, edges, new) ->
+                    new.forEach { parts.putIfAbsent(it.pointer.id, it) }
+                    part.box = box
+                    edges
+                }.orEmpty().also { part.calls = it }
+                return calls.map { Callee(it.to, it.context) }
+            }
+
+            override fun entryLabel(id: String) = parts[id]?.label
+            override fun isTest(id: String) = parts[id]?.test == true
+            override fun isMethod(id: String) = parts[id]?.pointer?.kind == MemberKind.METHOD
+        }
+
+        override suspend fun findFlows() {
+            val roots = if (start != null) listOf(start)
+            else labels.members.values.filter { it.status != Status.DELETED && !labels.files.getValue(labels.classes.getValue(it.classId).fileId).test }.map { it.id }
+            parts.clear()
+            for (id in roots) {
+                val pointer = pointers[id] ?: continue
+                read { pointer.find()?.let(::partOf) }?.let { parts[id] = it }
+            }
+            val found = FlowFinder(source, roots.filter { it in parts }, members.keys.toSet(), MAX_FLOW_MEMBERS).find()
+            for (id in found.untested) update(id) { it.copy(attention = attentionOf(it.attention?.reasons.orEmpty() + UNTESTED)) }
+            reachedBy.clear()
+            flows = found.flows.map { flow ->
+                val id = "flow:${flow.start}"
+                reachedBy[id] = flow.reached
+                val first = parts.getValue(flow.start).box?.member
+                val label = flow.label ?: "${classNameOf(flow.start)}.${first?.name() ?: flow.start}()"
+                MapFlow(id, label, flow.steps, flow.conditions, flow.steps.count { (members[it] ?: parts[it]?.box?.member)?.attention != null })
+            }.sortedByDescending { it.lookHard }
+            flowsComplete = found.complete
+        }
+
+        private fun MapMember.name() = signature.substringBefore('(')
+
+        private fun classNameOf(memberId: String) = memberId.substringBefore('#').substringAfterLast('.')
+
+        override suspend fun showFlow(id: String) {
+            val reached = reachedBy[id] ?: return
+            for (part in reached.mapNotNull { parts[it] }) {
+                part.box?.let(::add)
+                part.calls.orEmpty().filter { it.to in reached }.forEach(::add)
+            }
             countImplementations()
         }
 
@@ -347,10 +453,16 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
 
         private fun box(member: JavaMember): Box {
             val label = labels.members[member.id]
-                ?: MapMember(member.id, member.classId, member.kind, member.signature, Status.EXISTING, contentHash = member.hash)
+                ?: MapMember(
+                    member.id, member.classId, member.kind, member.signature, Status.EXISTING, contentHash = member.hash,
+                    attention = attentionOf(if (isTest(member)) emptyList() else reasonsInCode(member)),
+                )
             val declaration = member.elements.first() as PsiMember
             return box(declaration.containingClass!!, label, pointerTo(member))
         }
+
+        private fun isTest(member: JavaMember) = member.elements.first().containingFile.virtualFile
+            ?.let { ProjectFileIndex.getInstance(project).isInTestSourceContent(it) } == true
 
         private fun box(cls: PsiClass, member: MapMember?, pointer: Pointer?): Box {
             val virtualFile = cls.containingFile.virtualFile
@@ -359,6 +471,7 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
                 MapFile(
                     path, path = path, status = Status.EXISTING, test = place.test,
                     packageName = (cls.containingFile as? PsiJavaFile)?.packageName.orEmpty(), module = place.module,
+                    layer = (cls.containingFile as? PsiJavaFile)?.springLayer(),
                 )
             }
             val chain = generateSequence(cls) { it.containingClass }.map {

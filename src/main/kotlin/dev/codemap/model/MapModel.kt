@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
  *
  * [start] is the member the map was started from in caret mode.
  * [otherChangedFiles] counts changed files the map cannot show, such as XML.
+ * [flows] is only filled in once [flowsSearched]. When [flowsComplete] is false the search stopped at its limit.
  */
 @Serializable
 data class MapModel(
@@ -18,6 +19,8 @@ data class MapModel(
     val members: List<MapMember>,
     val edges: List<MapEdge>,
     val flows: List<MapFlow> = emptyList(),
+    val flowsSearched: Boolean = false,
+    val flowsComplete: Boolean = true,
     val unresolved: List<UnresolvedCall> = emptyList(),
     val start: String? = null,
     val otherChangedFiles: Int = 0,
@@ -26,7 +29,10 @@ data class MapModel(
 @Serializable
 data class MapGroup(val id: String, val name: String, val kind: GroupKind)
 
-/** [layerLabel] is the layer inside a feature package, such as `service`. */
+/**
+ * [layerLabel] is the layer inside a feature package, such as `service`.
+ * [layer] comes from a Spring annotation, and is null when there is none.
+ */
 @Serializable
 data class MapFile(
     val id: String,
@@ -38,6 +44,7 @@ data class MapFile(
     val test: Boolean = false,
     val packageName: String = "",
     val module: String = "",
+    val layer: String? = null,
 ) {
     val name: String get() = path.substringAfterLast('/')
 }
@@ -50,6 +57,7 @@ data class MapClass(
     val name: String,
     val kind: ClassKind,
     val status: Status = Status.EXISTING,
+    val attention: Attention? = null,
 )
 
 /**
@@ -96,8 +104,15 @@ data class MapEdge(
 @Serializable
 data class CallSite(val line: Int)
 
+/**
+ * The likely path from reading the code, not a recorded run. [steps] are methods in source order, and may not be on
+ * the map yet. [conditions] says which steps run inside a condition, loop, catch or lambda.
+ * [lookHard] counts the steps that have a reason to look hard.
+ */
 @Serializable
-data class MapFlow(val id: String, val label: String, val steps: List<String>)
+data class MapFlow(
+    val id: String, val label: String, val steps: List<String>, val conditions: Map<String, String> = emptyMap(), val lookHard: Int = 0,
+)
 
 @Serializable
 data class UnresolvedCall(val from: String, val text: String, val line: Int)

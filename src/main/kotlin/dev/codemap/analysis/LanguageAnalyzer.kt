@@ -30,6 +30,12 @@ interface CodeMap {
     suspend fun listCallers(id: String): List<Caller>
     suspend fun addCaller(id: String, callerId: String)
 
+    /** Fills in the flows of [model] and which methods no test reaches. Adds nothing else to the map. */
+    suspend fun findFlows()
+
+    /** Adds the steps of a flow that are not on the map yet, with the calls between them. */
+    suspend fun showFlow(id: String)
+
     /** Where a member, class or file is in the working code. Null when it is not there any more. */
     suspend fun locate(id: String): Location?
 }
@@ -55,3 +61,6 @@ const val MAX_SHOWN_CALLERS = 10
 const val MAX_CALLER_REFERENCES = 500
 
 const val MAX_IMPLEMENTATIONS = 100
+
+/** The search for entry points stops after climbing through this many members and says so. */
+const val MAX_FLOW_MEMBERS = 500
