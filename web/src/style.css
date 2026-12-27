@@ -9,12 +9,23 @@
   --new: #6cc287; --changed: #86aaf5; --deleted: #f0868d; --flag: #e8b04f; --edge: #868a96;
   --selection: #f7f8fa;
 }
+/* Also for the scrollbars, which are otherwise white. */
+:root { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+#map, #popup { scrollbar-color: color-mix(in srgb, var(--foreground) 30%, var(--background)) transparent; }
 html, body { margin: 0; height: 100%; background: var(--background); color: var(--foreground); }
 /* The IDE's own border colour can be too faint to show a boundary, so it is mixed with the text colour. */
 :root { --line: color-mix(in srgb, var(--foreground) 22%, var(--border)); }
 body { font: 13px var(--font, system-ui, sans-serif); }
 /* The room at the end keeps the last boxes clear of the zoom buttons. */
 #map { box-sizing: border-box; height: 100%; padding-bottom: 48px; overflow: auto; }
+/* Moving the map or choosing an area, where nothing on the map is pointed at. */
+#map.dragging { cursor: crosshair; }
+#map.hand { cursor: grab; }
+#map.grabbing { cursor: grabbing; }
+#map.dragging svg { pointer-events: none; }
+#area { position: fixed; box-sizing: border-box; border: 1.5px solid var(--focus); background: color-mix(in srgb, var(--focus) 12%, transparent); pointer-events: none; }
+#area[hidden] { display: none; }
 svg { display: block; }
 #map:focus { outline: none; }
 svg text { fill: var(--foreground); font-size: 13px; user-select: none; }
@@ -122,6 +133,7 @@ svg text.detail.ai-title { font-weight: 600; }
 }
 #zoom button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: none; }
 #zoom button:hover { background: color-mix(in srgb, var(--foreground) 10%, var(--surface)); }
+#zoom button[aria-pressed='true'] { background: color-mix(in srgb, var(--focus) 25%, var(--surface)); }
 #zoom button:focus-visible { outline: 2px solid var(--focus); }
 #zoom path { fill: none; stroke: var(--foreground); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 

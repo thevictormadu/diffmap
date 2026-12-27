@@ -4,6 +4,8 @@ import { noteFor, Popup } from './popup';
 import { layoutMap, type Layout, type Rect, type TextStyle } from './layout';
 import type { Placement } from './placement';
 import type { Picture } from './picture';
+import { Drags } from './drags';
+import { enlargement, limited, type Area, type Point } from './zoom';
 
 interface Theme { dark: boolean; colors: Record<string, string>; fontFamily: string }
 
@@ -11,7 +13,8 @@ interface Theme { dark: boolean; colors: Record<string, string>; fontFamily: str
 type FromPlugin =
   | { type: 'theme'; theme: Theme }
   | { type: 'picture'; picture: Picture; fresh: boolean }
-  | { type: 'select'; id: string };
+  | { type: 'select'; id: string }
+  | { type: 'zoom'; by: number; x: number; y: number };
 
 type ToPlugin =
   | { type: 'ready' }
@@ -44,6 +47,8 @@ let zoomed = false;
 const NEAR = 1.2;
 const NOT_NEAR = 1.05;
 let near = false;
+/** Where the reader zoomed. What is there stays there when the boxes change size. */
+let lookingAt: Point | undefined;
 let shown: Picture | undefined;
 
 function setScale(next: number): void {
@@ -58,21 +63,44 @@ function fitWidth(): void {
   if (!zoomed && size.width > 0) setScale(Math.min(1, map.clientWidth / size.width));
 }
 
+/**
+ * The part of the map that a pinch, or turning the wheel, began on. A small map cannot scroll yet, so each step on its own
+ * would lose the point a little more.
+ */
+let anchor: (Point & { time: number; on: Point }) | undefined;
+
 /** Zooms and keeps the given point of the panel over the same part of the map. */
 function zoomAt(next: number, x: number, y: number): void {
-  const ratio = Math.min(2, Math.max(0.2, next)) / scale;
-  const at = { x: map.scrollLeft + x, y: map.scrollTop + y };
+  if (size.width === 0) return;
+  const now = performance.now();
+  if (!anchor || anchor.x !== x || anchor.y !== y || now - anchor.time > 300) {
+    anchor = { x, y, time: now, on: { x: (map.scrollLeft + x) / scale, y: (map.scrollTop + y) / scale } };
+  }
+  anchor.time = now;
   zoomed = true;
-  setScale(scale * ratio);
-  map.scrollTo(at.x * ratio - x, at.y * ratio - y);
-  updateNear();
+  setScale(limited(next, size, panel()));
+  map.scrollTo(anchor.on.x * scale - x, anchor.on.y * scale - y);
+  updateNear({ x, y });
+}
+
+const panel = () => ({ width: map.clientWidth, height: map.clientHeight });
+
+/** Zooms until an area of the panel fills it. */
+function zoomTo(area: Area): void {
+  if (size.width === 0) return;
+  const middle = { x: (map.scrollLeft + area.x + area.width / 2) / scale, y: (map.scrollTop + area.y + area.height / 2) / scale };
+  zoomed = true;
+  setScale(limited(scale * enlargement(area, panel()), size, panel()));
+  map.scrollTo(middle.x * scale - map.clientWidth / 2, middle.y * scale - map.clientHeight / 2);
+  updateNear({ x: middle.x * scale - map.scrollLeft, y: middle.y * scale - map.scrollTop });
 }
 
 /** Lays the same picture out again when the reader has zoomed in or out far enough. */
-function updateNear(): void {
+function updateNear(around?: Point): void {
   const next = scale >= (near ? NOT_NEAR : NEAR);
   if (next === near || !shown) return;
   near = next;
+  lookingAt = around;
   void show(shown, false);
 }
 
@@ -99,6 +127,16 @@ const inView = (element: Element) => {
 };
 const boxOf = (element: Element) => element.querySelector('.box')!.getBoundingClientRect();
 
+function nearestTo({ x, y }: Point, elements: SVGGElement[]): SVGGElement | undefined {
+  let best: { element: SVGGElement; distance: number } | undefined;
+  for (const element of elements) {
+    const box = boxOf(element);
+    const distance = Math.hypot(Math.max(box.left - x, 0, x - box.right), Math.max(box.top - y, 0, y - box.bottom));
+    if (!best || distance < best.distance) best = { element, distance };
+  }
+  return best?.element;
+}
+
 async function show(picture: Picture, fresh: boolean): Promise<void> {
   const draw = ++latestDraw;
   const started = performance.now();
@@ -116,11 +154,16 @@ async function show(picture: Picture, fresh: boolean): Promise<void> {
     const next = await layoutMap(picture, measure, placement, near);
     if (draw !== latestDraw) return; // A newer picture arrived while this one was being laid out.
     // The box being looked at stays where it is on the screen: the selected one, or the first in view.
-    const kept = fresh ? undefined : [...(selected ? [find(selected)] : []), ...map.querySelectorAll<SVGGElement>('.member'), ...map.querySelectorAll<SVGGElement>('.file')]
-      .find((e) => e && inView(e) && e.dataset['id'] !== undefined && isPlaced(next, e.dataset['id']!));
+    const around = lookingAt;
+    lookingAt = undefined;
+    const placed = (e: SVGGElement | null | undefined) => e?.dataset['id'] !== undefined && inView(e) && isPlaced(next, e.dataset['id']!);
+    const nearest = around && nearestTo(around, [...map.querySelectorAll<SVGGElement>('.member')].filter(placed));
+    const kept = fresh ? undefined : nearest ?? [...(selected ? [find(selected)] : []), ...map.querySelectorAll<SVGGElement>('.member'), ...map.querySelectorAll<SVGGElement>('.file')]
+      .find(placed);
     const before = kept && { id: kept.dataset['id']!, at: boxOf(kept) };
     layout = next;
     placement = next.placement;
+    anchor = undefined; // The boxes may have moved.
     size = { width: Math.ceil(layout.width), height: Math.ceil(layout.height) };
     if (fresh) zoomed = false;
     map.replaceChildren(drawMap(layout, picture.flow));
@@ -287,6 +330,7 @@ map.addEventListener('contextmenu', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (zoomButtons.contains(event.target as Node)) return; // They have their own use for Enter and Space.
+  if (drags.key(event)) return;
   if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) map.classList.add('keys');
   const boxes = [...map.querySelectorAll<SVGGElement>('.nav')];
   const current = selected === undefined ? null : find(selected);
@@ -298,11 +342,6 @@ document.addEventListener('keydown', (event) => {
     if (next) select(next.dataset['id']!, false);
   } else if (event.key === 'Escape') {
     popup.close();
-  } else if (current && event.key === ' ') {
-    // For the keyboard, what resting the pointer does.
-    event.preventDefault();
-    if (popup.isOpen) popup.close();
-    else popup.open(selected!, boxOf(current));
   } else if (current && (event.key === 'Enter' || event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
     event.preventDefault();
     const at = boxOf(current);
@@ -316,6 +355,22 @@ document.addEventListener('keydown', (event) => {
 for (const type of ['focus', 'blur']) window.addEventListener(type, () => map.classList.toggle('away', type === 'blur'));
 
 const zoomButtons = document.getElementById('zoom')!;
+const drags = new Drags(map, zoomButtons.querySelector('[data-area]')!, {
+  started: () => {
+    popup.close();
+    markIn(undefined);
+    pointAt(null);
+  },
+  zoomTo,
+  // For the keyboard, what resting the pointer does.
+  tapped: () => {
+    const current = selected === undefined ? null : find(selected);
+    if (!current) return;
+    map.classList.add('keys');
+    if (popup.isOpen) popup.close();
+    else popup.open(selected!, boxOf(current));
+  },
+});
 zoomButtons.addEventListener('click', (event) => {
   const step = (event.target as Element).closest('button')?.dataset['step'];
   if (step) zoom(step);
@@ -323,7 +378,7 @@ zoomButtons.addEventListener('click', (event) => {
 
 new ResizeObserver(fitWidth).observe(map);
 
-/** Pinch, or Cmd or Ctrl with the wheel, zooms around the pointer. */
+/** Cmd or Ctrl with the wheel zooms around the pointer. A pinch comes from the IDE, which does not pass it on to the page. */
 map.addEventListener('wheel', (event) => {
   if (!event.ctrlKey && !event.metaKey) return;
   event.preventDefault();
@@ -339,6 +394,7 @@ const codeMap = {
   receive(message: FromPlugin): void {
     if (message.type === 'theme') applyTheme(message.theme);
     else if (message.type === 'picture') void show(message.picture, message.fresh);
+    else if (message.type === 'zoom') zoomAt(scale * message.by, message.x, message.y);
     else {
       if (drawing) centerNext = message.id;
       select(message.id, true);

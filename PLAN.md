@@ -678,11 +678,16 @@ before the next one starts.
 **Step 1: moving around**
 
 - [x] Back says "Code has changed" only when the code did change since that map was read
-- [ ] Find out whether the IDE's browser passes on a real trackpad pinch, and zoom around the pointer. Use public APIs only. A person has to try the pinch
-- [ ] Hold Space and drag to move the map, without clicking or selecting. A quick tap of Space still opens the note. Let go when the window loses focus
-- [ ] Hold Shift and drag to zoom to an area, with a button that does it once. Escape cancels, and a tiny drag does nothing
-- [ ] Let very large maps zoom out below 0.2, with Fit still working
-- [ ] Fix the white scrollbar in the dark theme
+- [x] Find out whether the IDE's browser passes on a real trackpad pinch, and zoom around the pointer. Use public APIs only. A person has to try the pinch
+- [x] Hold Space and drag to move the map, without clicking or selecting. A quick tap of Space still opens the note. Let go when the window loses focus
+- [x] Hold Shift and drag to zoom to an area, with a button that does it once. Escape cancels, and a tiny drag does nothing
+- [x] Let very large maps zoom out below 0.2, with Fit still working
+- [x] Fix the white scrollbar in the dark theme
+
+  How it works now. The IDE's browser drops a pinch, in both versions. The IDE hands it to the `ZoomableViewport` under the pointer, which is
+  a public interface, so the map sits in one and tells the page. A person tried a real trackpad pinch, and it works. The rest was
+  driven with real mouse and key events in 2025.3.1 and 2026.3.2, on the sample and on 200 changed methods. Zooming out ends where the
+  whole map is in view, which was 0.08 for the 200. A single click with Shift held does nothing. Holding Space works when the map has the keyboard, so after a click on it.
 
 **Step 2: large changes**
 

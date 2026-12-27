@@ -5,6 +5,8 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.util.Disposer
 import com.intellij.ui.awt.RelativePoint
+import com.intellij.ui.components.Magnificator
+import com.intellij.ui.components.ZoomableViewport
 import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.ui.jcef.JBCefJSQuery
@@ -12,8 +14,10 @@ import dev.codemap.view.Picture
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.handler.CefLoadHandlerAdapter
+import java.awt.BorderLayout
 import java.awt.Point
 import javax.swing.JComponent
+import javax.swing.JPanel
 
 private const val PAGE_URL = "https://code-map.invalid/map.html"
 private val LOG = logger<BrowserMapView>()
@@ -31,9 +35,35 @@ class BrowserMapView(private val events: MapEvents) : MapView {
     @Volatile
     private var disposed = false
 
-    override val component: JComponent get() = browser.component
+    override val component: JComponent = PinchPanel { by, at -> if (ready) send(ToPage.Zoom(by, at.x, at.y)) }
+
+    // The browser's own component does nothing with a pinch.
+    private class PinchPanel(private val zoom: (by: Double, at: Point) -> Unit) : JPanel(BorderLayout()), ZoomableViewport {
+        private var at = Point()
+        private var scale = 1.0
+
+        override fun requestFocusInWindow() = components.firstOrNull()?.requestFocusInWindow() ?: false
+
+        /** The IDE only looks whether there is one. */
+        override fun getMagnificator() = Magnificator { _, point -> point }
+
+        override fun magnificationStarted(at: Point) {
+            this.at = at
+            scale = 1.0
+        }
+
+        /** [magnification] is counted from the start of the pinch: 1 is twice as large, and -1 half as large. */
+        override fun magnify(magnification: Double) {
+            val next = if (magnification < 0) 1 / (1 - magnification) else 1 + magnification
+            zoom(next / scale, at)
+            scale = next
+        }
+
+        override fun magnificationFinished(magnification: Double) = Unit
+    }
 
     init {
+        component.add(browser.component, BorderLayout.CENTER)
         Disposer.register(this, browser)
         Disposer.register(browser, fromPage)
 

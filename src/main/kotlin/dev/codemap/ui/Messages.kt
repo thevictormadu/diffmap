@@ -21,6 +21,11 @@ sealed interface ToPage {
     @SerialName("select")
     data class Select(val id: String) : ToPage
 
+    /** Makes the map [by] times as large, and keeps the point where it is. */
+    @Serializable
+    @SerialName("zoom")
+    data class Zoom(val by: Double, val x: Int, val y: Int) : ToPage
+
     fun toJson(): String = MapJson.encodeToString(serializer(), this)
 }
 

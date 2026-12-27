@@ -22,6 +22,9 @@ If you installed a copy from before 27 December 2026, uninstall it first. The pl
 | Map your changes | **Ctrl+Alt+Shift+G** (Cmd+Option+Shift+G on a Mac), or the button in the Commit view |
 | Map from a method | **Ctrl+Alt+Shift+M** (Cmd+Option+Shift+M), or right-click in the editor |
 | Map staged changes or a branch | Choose it in the first menu above the map |
+| Zoom | Pinch, or hold Cmd or Ctrl and scroll. The buttons at the bottom right do the same |
+| Zoom to an area | Hold Shift and drag over it, or use the button with the dashed frame |
+| Move the map | Scroll, or click the map once, then hold Space and drag |
 | Open the code | Click a method, or click an arrow to go to the call |
 | See more options | Right-click a box |
 | Follow one request | Choose it under **All flows**. The rest is dimmed |
