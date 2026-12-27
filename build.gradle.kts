@@ -22,7 +22,10 @@ dependencies {
     intellijPlatform {
         intellijIdea(providers.gradleProperty("platformVersion"))
         bundledPlugin("com.intellij.modules.jcef")
+        bundledPlugin("com.intellij.java")
+        bundledPlugin("Git4Idea")
         testFramework(TestFrameworkType.Platform)
+        testFramework(TestFrameworkType.Plugin.Java)
         pluginVerifier()
     }
     testImplementation("junit:junit:4.13.2")
@@ -90,6 +93,15 @@ val testWeb = tasks.register<Exec>("testWeb") {
     runInWeb("npm", "test")
 }
 
+/** The tests build a Git repository from the sample project. */
+fun Test.useSamples() {
+    inputs.dir("samples").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir("src/test/resources/expected").withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("codemap.samples", file("samples").path)
+    systemProperty("codemap.expected", file("src/test/resources/expected").path)
+}
+tasks.test { useSamples() }
+
 sourceSets.main { resources.srcDir(files(webOutput).builtBy(buildWeb)) }
 tasks.check { dependsOn(checkWeb, testWeb) }
 
@@ -115,9 +127,21 @@ intellijPlatformTesting.runIde.register("runIdeWithoutBrowser") {
     task { systemProperty("ide.browser.jcef.enabled", "false") }
 }
 
-/** Runs the plugin in an IDE that is already installed: -PlocalIde="/Applications/IntelliJ IDEA.app". */
+/** Runs and tests the plugin in an IDE that is already installed: -PlocalIde="/Applications/IntelliJ IDEA.app". */
 providers.gradleProperty("localIde").orNull?.let { path ->
     intellijPlatformTesting.runIde.register("runLocalIde") { localPath = file(path) }
+    intellijPlatformTesting.testIde.register("testLocalIde") {
+        localPath = file(path)
+        testFrameworks(TestFrameworkType.Platform, TestFrameworkType.Plugin.Java)
+        task {
+            useSamples()
+            // Without a matching test framework, tests that need the IDE are skipped without a word.
+            val results = reports.junitXml.outputLocation
+            doLast {
+                check(results.file("TEST-dev.codemap.SampleProjectTest.xml").get().asFile.exists()) { "The IDE tests did not run." }
+            }
+        }
+    }
 }
 
 // Without this the verifier downloads unrelated Marketplace plugins.

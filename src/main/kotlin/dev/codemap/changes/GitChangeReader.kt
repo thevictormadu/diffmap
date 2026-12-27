@@ -1,0 +1,124 @@
+package dev.codemap.changes
+
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.vfs.VirtualFile
+import git4idea.commands.Git
+import git4idea.commands.GitCommand
+import git4idea.commands.GitCommandResult
+import git4idea.commands.GitLineHandler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
+/** The tree with nothing in it, which stands in for the last commit before there is one. */
+private const val EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+private val BASE_CANDIDATES = listOf("origin/main", "origin/master", "origin/develop", "main", "master", "develop")
+
+/** Reads changed files from one repository. It only runs Git commands that change nothing. */
+class GitChangeReader(private val project: Project, private val root: VirtualFile) {
+
+    /** [handles] picks the files whose content is needed. The rest are only counted. */
+    suspend fun read(scope: Scope, handles: (path: String) -> Boolean): ChangeSet = withContext(Dispatchers.IO) {
+        val head = if (run(GitCommand.REV_PARSE, "--verify", "--quiet", "HEAD").success()) "HEAD" else EMPTY_TREE
+        var base: String? = null
+        var alsoUnstaged = emptySet<String>()
+        val oldRevision: String
+        val newRevision: String?
+        val entries: List<Entry>
+        when (scope) {
+            Scope.Uncommitted -> {
+                oldRevision = head
+                newRevision = null
+                entries = withUntracked(diff(head))
+            }
+            Scope.Staged -> {
+                oldRevision = head
+                newRevision = "" // `:path` names the staged version.
+                entries = diff("--cached", head)
+                alsoUnstaged = split(output(GitCommand.DIFF, "--name-only", "-z")).toSet()
+            }
+            is Scope.Branch -> {
+                base = scope.base ?: detectBase()
+                oldRevision = splitPoint(base)
+                newRevision = if (scope.includeUncommitted) null else "HEAD"
+                entries = if (scope.includeUncommitted) withUntracked(diff(oldRevision)) else diff(oldRevision, "HEAD")
+            }
+        }
+
+        val (wanted, others) = entries.partition { handles(it.newPath) || handles(it.oldPath) }
+        val files = wanted.map { entry ->
+            ensureActive()
+            FileChange(
+                oldPath = entry.oldPath,
+                newPath = entry.newPath,
+                old = if (entry.type == 'A') null else Version.Text(content(oldRevision, entry.oldPath)),
+                new = when {
+                    entry.type == 'D' -> null
+                    newRevision == null -> Version.Working
+                    else -> Version.Text(content(newRevision, entry.newPath))
+                },
+                alsoUnstaged = entry.newPath in alsoUnstaged,
+            )
+        }
+        ChangeSet(root, files, others.size, base)
+    }
+
+    /** The branch this one most likely started from. */
+    suspend fun detectBase(): String = withContext(Dispatchers.IO) {
+        val current = run(GitCommand.REV_PARSE, "--abbrev-ref", "HEAD").outputAsJoinedString.trim()
+        val remoteDefault = run(GitCommand.REV_PARSE, "--abbrev-ref", "origin/HEAD")
+            .takeIf { it.success() }?.outputAsJoinedString?.trim()
+        (listOfNotNull(remoteDefault) + BASE_CANDIDATES)
+            .firstOrNull { it != current && run(GitCommand.REV_PARSE, "--verify", "--quiet", "$it^{commit}").success() }
+            ?: throw ChangesException("No base branch was found for $current. Choose the branch to compare with.")
+    }
+
+    /** Where the current branch split from [base], so newer commits on the base do not count as changes. */
+    private fun splitPoint(base: String): String {
+        val result = run(GitCommand.MERGE_BASE, base, "HEAD")
+        if (!result.success()) throw ChangesException("The current branch has no history in common with $base.")
+        return result.outputAsJoinedString.trim()
+    }
+
+    private data class Entry(val type: Char, val oldPath: String, val newPath: String)
+
+    private fun diff(vararg arguments: String): List<Entry> {
+        val parts = split(output(GitCommand.DIFF, "--name-status", "-z", "-M", "--ignore-submodules", *arguments)).iterator()
+        return buildList {
+            while (parts.hasNext()) {
+                val type = parts.next().first()
+                val oldPath = parts.next()
+                // Only renames and copies list two paths.
+                val newPath = if (type == 'R' || type == 'C') parts.next() else oldPath
+                add(Entry(if (type == 'C') 'A' else type, oldPath, newPath))
+            }
+        }
+    }
+
+    private fun withUntracked(tracked: List<Entry>): List<Entry> {
+        val untracked = split(output(GitCommand.LS_FILES, "--others", "--exclude-standard", "-z")).toSet()
+        // A file removed from Git but still on disk is listed as deleted and as untracked. It was only edited.
+        val (kept, plain) = tracked.partition { it.type == 'D' && it.oldPath in untracked }
+        val keptPaths = kept.map { it.oldPath }.toSet()
+        return plain + kept.map { it.copy(type = 'M') } + (untracked - keptPaths).map { Entry('A', it, it) }
+    }
+
+    private fun content(revision: String, path: String) = output(GitCommand.CAT_FILE, "blob", "$revision:$path")
+
+    private fun split(text: String) = text.split('\u0000').filter { it.isNotEmpty() }
+
+    private fun output(command: GitCommand, vararg arguments: String): String {
+        val result = run(command, *arguments)
+        if (!result.success()) throw ChangesException("Git could not read the changes. ${result.errorOutputAsJoinedString}")
+        return result.outputAsJoinedString
+    }
+
+    private fun run(command: GitCommand, vararg arguments: String): GitCommandResult {
+        val handler = GitLineHandler(project, root, command)
+        handler.setSilent(true)
+        handler.setStdoutSuppressed(true)
+        handler.addParameters(*arguments)
+        return Git.getInstance().runCommand(handler)
+    }
+}

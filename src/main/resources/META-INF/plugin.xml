@@ -8,6 +8,8 @@
   ]]></description>
 
   <depends>com.intellij.modules.platform</depends>
+  <depends>com.intellij.java</depends>
+  <depends>Git4Idea</depends>
   <!-- The IDE's web browser is a separate plugin from 2026.2. This name works from 2025.3.1. -->
   <depends>com.intellij.modules.jcef</depends>
 
