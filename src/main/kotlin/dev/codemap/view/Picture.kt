@@ -1,0 +1,66 @@
+package dev.codemap.view
+
+import dev.codemap.model.Certainty
+import dev.codemap.model.Status
+import kotlinx.serialization.Serializable
+
+/**
+ * Exactly what is drawn: the map after toggles, grouping and collapsing. Mirrors `web/src/picture.ts`.
+ *
+ * An arrow can end at a member, a class, a collapsed file or a collapsed group, so all of their ids are unique.
+ * [links] joins files over the whole map, hidden parts included. Columns come from it, so a toggle cannot move a file.
+ */
+@Serializable
+data class Picture(
+    val groups: List<PictureGroup>,
+    val files: List<PictureFile>,
+    val classes: List<PictureClass>,
+    val members: List<PictureMember>,
+    val edges: List<PictureEdge>,
+    val links: List<Link>,
+)
+
+/** [summary] is set on a collapsed group, whose files are left out. */
+@Serializable
+data class PictureGroup(val id: String, val name: String, val collapsed: Boolean, val summary: String)
+
+/** [callersOf] is set on the box that stands for many callers of one method. */
+@Serializable
+data class PictureFile(
+    val id: String,
+    val groupId: String?,
+    val name: String,
+    val label: String?,
+    val tooltip: String,
+    val status: Status,
+    val notes: List<String>,
+    val collapsed: Boolean,
+    val callersOf: String? = null,
+)
+
+@Serializable
+data class PictureClass(val id: String, val fileId: String, val parentClassId: String?, val title: String, val notes: List<String>)
+
+@Serializable
+data class PictureMember(
+    val id: String,
+    val classId: String,
+    val label: String,
+    val tooltip: String,
+    val status: Status,
+    val tags: List<Tag>,
+    val moreCallers: Boolean,
+    val moreCallees: Boolean,
+)
+
+/** A short word after the name. One with an [action] can be clicked. */
+@Serializable
+data class Tag(val text: String, val kind: String, val action: String? = null)
+
+@Serializable
+data class PictureEdge(
+    val id: String, val from: String, val to: String, val certainty: Certainty, val count: Int, val tooltip: String,
+)
+
+@Serializable
+data class Link(val from: String, val to: String)

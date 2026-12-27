@@ -1,0 +1,248 @@
+package dev.codemap.view
+
+import dev.codemap.analysis.MAX_SHOWN_CALLERS
+import dev.codemap.model.Certainty
+import dev.codemap.model.ClassKind
+import dev.codemap.model.MapClass
+import dev.codemap.model.MapEdge
+import dev.codemap.model.MapFile
+import dev.codemap.model.MapMember
+import dev.codemap.model.MapModel
+import dev.codemap.model.MemberKind
+import dev.codemap.model.Status
+
+/** Above this, the least important files start collapsed. */
+const val MAX_OPEN_METHODS = 40
+
+data class Toggles(val constructors: Boolean = false, val fields: Boolean = false, val accessors: Boolean = false) {
+    fun shows(kind: MemberKind) = when (kind) {
+        MemberKind.METHOD -> true
+        MemberKind.CONSTRUCTOR -> constructors
+        MemberKind.FIELD -> fields
+        MemberKind.PROPERTY -> accessors
+    }
+}
+
+/** What the developer chose to see. [collapsed] holds file and group ids. */
+data class ViewOptions(
+    val toggles: Toggles = Toggles(),
+    val classToggles: Map<String, Toggles> = emptyMap(),
+    val tests: Boolean = true,
+    val unchangedCallers: Boolean = true,
+    val collapsed: Set<String> = emptySet(),
+) {
+    fun togglesOf(classId: String) = classToggles[classId] ?: toggles
+}
+
+/** [arrows] leads from a drawn arrow back to the calls behind it. [summary] counts what is not on the screen. */
+class Projection(val picture: Picture, val arrows: Map<String, List<MapEdge>>, val summary: String)
+
+/** Which files and groups a new map starts with collapsed. */
+fun initiallyCollapsed(model: MapModel): Set<String> {
+    val fileOf = model.fileOfAnchor()
+    val methods = model.members.filter { it.kind == MemberKind.METHOD && !fileOf.getValue(it.id).test }.groupBy { fileOf.getValue(it.id).id }
+    val arrows = model.edges.flatMap { listOf(it.from, it.to) }.groupingBy { fileOf.getValue(it).id }.eachCount()
+    val leastImportantFirst = methods.keys.sortedWith(
+        compareBy(
+            { file -> model.start != null && fileOf[model.start]?.id == file },
+            { file -> methods.getValue(file).count { it.status != Status.EXISTING } },
+            { file -> arrows[file] ?: 0 },
+        ),
+    )
+    var open = methods.values.sumOf { it.size }
+    return buildSet {
+        if (model.start == null || !fileOf.getValue(model.start).test) add(TESTS_GROUP)
+        for (file in leastImportantFirst.dropLast(1)) {
+            if (open <= MAX_OPEN_METHODS) break
+            add(file)
+            open -= methods.getValue(file).size
+        }
+    }
+}
+
+/** Works out what to draw. The model must already have its groups. */
+fun project(model: MapModel, options: ViewOptions): Projection = Projector(model, options).run()
+
+private class Projector(private val model: MapModel, private val options: ViewOptions) {
+    private val fileOf = model.fileOfAnchor()
+    private val members = model.members.associateBy { it.id }
+    private val classes = model.classes.associateBy { it.id }
+    private val unresolved = model.unresolved.groupingBy { it.from }.eachCount()
+    private val idleCallers = if (options.unchangedCallers) emptySet() else unchangedCallers()
+
+    private fun groupCollapsed(file: MapFile) = file.groupId != null && file.groupId in options.collapsed
+    private fun fileCollapsed(file: MapFile) = file.id in options.collapsed
+    private fun fileOff(file: MapFile) = file.test && !options.tests
+
+    fun run(): Projection {
+        val arrows = LinkedHashMap<Pair<String, String>, MutableList<MapEdge>>()
+        for (edge in model.edges) {
+            val from = anchorOf(edge.from) ?: continue
+            val to = anchorOf(edge.to) ?: continue
+            // Calls inside one collapsed box have nowhere to be drawn. The box says how much it holds.
+            if (from == to && edge.from != edge.to) continue
+            if (from == to && from != edge.from) continue
+            arrows.getOrPut(from to to) { mutableListOf() } += edge
+        }
+        val touched = arrows.keys.flatMap { listOf(it.first, it.second) }.toSet()
+
+        val open = model.members.filter { anchorOf(it.id) == it.id }
+        val shownClasses = LinkedHashSet<String>()
+        for (cls in model.classes) {
+            val file = fileOf.getValue(cls.id)
+            if (fileOff(file) || groupCollapsed(file) || fileCollapsed(file)) continue
+            val wanted = cls.status != Status.EXISTING || cls.id in touched || hiddenChanges(cls).isNotEmpty() || open.any { it.classId == cls.id }
+            if (wanted) shownClasses += generateSequence(cls) { classes[it.parentClassId] }.map { it.id }
+        }
+
+        val shownFiles = model.files.filter { file ->
+            !fileOff(file) && !groupCollapsed(file) &&
+                (file.status != Status.EXISTING || (fileCollapsed(file) && methodsIn(file).isNotEmpty()) || shownClasses.any { fileOf.getValue(it).id == file.id })
+        }
+        val busy = open.filter { hasCallersBox(it) }
+
+        val inUse = model.files.filter { !fileOff(it) && (it in shownFiles || groupCollapsed(it)) }.map { it.groupId }.toSet()
+        val drawGroups = inUse.size > 1 || inUse.any { it in options.collapsed }
+        val groups = if (drawGroups) model.groups.filter { it.id in inUse } else emptyList()
+
+        val edges = arrows.map { (ends, calls) -> pictureEdge(ends.first, ends.second, calls) }
+        val ids = edges.map { it.id }.zip(arrows.values).toMap()
+        val picture = Picture(
+            groups = groups.map { group ->
+                PictureGroup(group.id, group.name, group.id in options.collapsed, methodCount(model.files.filter { it.groupId == group.id }.flatMap(::methodsIn)))
+            },
+            files = shownFiles.map(::pictureFile) + busy.map(::callersBox),
+            classes = model.classes.filter { it.id in shownClasses }.map { cls ->
+                PictureClass(cls.id, cls.fileId, cls.parentClassId, if (cls.kind == ClassKind.CLASS) cls.name else "${cls.kind.name.lowercase()} ${cls.name}", hiddenChanges(cls))
+            },
+            members = open.map(::pictureMember),
+            edges = edges + busy.map { PictureEdge("callers ${it.id}", callersId(it), it.id, Certainty.EXACT, 1, callersText(it)) },
+            links = (model.edges.map { Link(fileOf.getValue(it.from).id, fileOf.getValue(it.to).id) }.filter { it.from != it.to } +
+                busy.map { Link(callersId(it), fileOf.getValue(it.id).id) }).distinct(),
+        )
+        return Projection(picture, ids, summary())
+    }
+
+    /** The box an arrow to or from [id] is drawn at. Null when the plan says not to draw it. */
+    private fun anchorOf(id: String): String? {
+        val file = fileOf.getValue(id)
+        val member = members[id]
+        return when {
+            fileOff(file) || id in idleCallers -> null
+            member != null && !isOn(member) && member.kind != MemberKind.CONSTRUCTOR -> null
+            groupCollapsed(file) -> file.groupId
+            fileCollapsed(file) -> file.id
+            member != null && !isOn(member) -> member.classId
+            else -> id
+        }
+    }
+
+    private fun isOn(member: MapMember) = options.togglesOf(member.classId).shows(member.kind)
+
+    /** Existing members that call something on the map while nothing on the map calls them. */
+    private fun unchangedCallers(): Set<String> {
+        val called = model.edges.filter { it.from != it.to }.map { it.to }.toSet()
+        val calling = model.edges.map { it.from }.toSet()
+        return model.members.filter { it.status == Status.EXISTING && it.id != model.start && !fileOff(fileOf.getValue(it.id)) && it.id in calling && it.id !in called }.map { it.id }.toSet()
+    }
+
+    private fun methodsIn(file: MapFile) =
+        model.members.filter { it.kind == MemberKind.METHOD && fileOf.getValue(it.id).id == file.id && it.id !in idleCallers }
+
+    private fun hiddenChanges(cls: MapClass): List<String> =
+        model.members.filter { it.classId == cls.id && !isOn(it) && it.status != Status.EXISTING }
+            .groupBy { it.kind }.toSortedMap(compareBy { it.name })
+            .map { (kind, hidden) -> count(hidden.size, "changed ${kind.name.lowercase()}") + " hidden" }
+
+    private fun pictureFile(file: MapFile): PictureFile {
+        val hasChanges = model.members.any { fileOf.getValue(it.id).id == file.id && it.status != Status.EXISTING } ||
+            model.classes.any { it.fileId == file.id && it.status != Status.EXISTING }
+        val notes = listOfNotNull(
+            methodsIn(file).takeIf { fileCollapsed(file) }?.let { methods ->
+                val changed = methods.count { it.status != Status.EXISTING }
+                count(methods.size, "method") + if (changed > 0) ", $changed changed" else ""
+            },
+            "Also has unstaged edits".takeIf { file.alsoUnstaged },
+            "No class or member changed".takeIf { file.status == Status.CHANGED && !hasChanges },
+        )
+        val tooltip = listOf(file.path, file.packageName, file.module).filter { it.isNotEmpty() }.joinToString("\n")
+        return PictureFile(file.id, file.groupId, file.name, file.layerLabel, tooltip, file.status, notes, fileCollapsed(file))
+    }
+
+    private fun pictureMember(member: MapMember): PictureMember {
+        val gone = member.status == Status.DELETED
+        val tags = listOfNotNull(
+            Tag("Start", "start").takeIf { member.id == model.start },
+            Tag(member.status.name.lowercase(), "status").takeIf { member.status != Status.EXISTING },
+            Tag("renamed", "info").takeIf { member.renamedFrom != null },
+            Tag("${member.implementationCount} implementations", "info", "implementations".takeIf { !member.implementationsShown })
+                .takeIf { member.implementationCount > 1 },
+            unresolved[member.id]?.let { Tag("$it unresolved", "info", "unresolved") },
+        ) + member.attention?.reasons.orEmpty().map { Tag(it, "flag") }
+        val tooltip = listOfNotNull(
+            member.signature,
+            member.renamedFrom?.let { "Was $it" },
+            member.callerCount?.let { callersText(member) },
+            member.libraryCalls.takeIf { it.isNotEmpty() }?.let { "Library calls: ${it.joinToString(", ")}" },
+        )
+        val expandable = member.kind == MemberKind.METHOD || member.kind == MemberKind.CONSTRUCTOR
+        return PictureMember(
+            member.id, member.classId, member.label(), tooltip.joinToString("\n"), member.status, tags,
+            moreCallers = !gone && !member.callersShown && member.callerCount != 0 && !hasCallersBox(member),
+            moreCallees = !gone && !member.calleesShown && expandable,
+        )
+    }
+
+    private fun hasCallersBox(member: MapMember) = !member.callersShown && (member.callerCount ?: 0) > MAX_SHOWN_CALLERS
+
+    private fun callersId(member: MapMember) = "callers:${member.id}"
+
+    private fun callersText(member: MapMember) = count(member.callerCount ?: 0, "caller") + if (member.callersComplete) "" else " or more"
+
+    private fun callersBox(member: MapMember) = PictureFile(
+        callersId(member), fileOf.getValue(member.id).groupId, callersText(member), null, "Click to list them", Status.EXISTING, emptyList(),
+        collapsed = true, callersOf = member.id,
+    )
+
+    private fun pictureEdge(from: String, to: String, calls: List<MapEdge>): PictureEdge {
+        val sites = calls.sumOf { it.callSites.size }
+        val tooltip = calls.joinToString("\n") { call ->
+            val lines = call.callSites.map { it.line }.distinct()
+            listOfNotNull(
+                "${nameOf(call.from)} ${call.kind.name.lowercase()} ${nameOf(call.to)}",
+                "possible".takeIf { call.certainty == Certainty.POSSIBLE },
+                call.context,
+                lines.takeIf { it.isNotEmpty() }?.let { (if (it.size == 1) "line " else "lines ") + it.joinToString(", ") },
+            ).joinToString(", ")
+        }
+        val certainty = if (calls.any { it.certainty == Certainty.EXACT }) Certainty.EXACT else Certainty.POSSIBLE
+        return PictureEdge("$from -> $to", from, to, certainty, maxOf(1, sites), tooltip)
+    }
+
+    private fun nameOf(id: String) = members[id]?.let { "${classes.getValue(it.classId).name}.${it.label()}" } ?: classes.getValue(id).name
+
+    private fun summary(): String {
+        val visible = model.members.filter { !fileOff(fileOf.getValue(it.id)) }
+        val boxed = visible.filter { groupCollapsed(fileOf.getValue(it.id)) || fileCollapsed(fileOf.getValue(it.id)) }
+        val off = (visible - boxed.toSet()).filter { !isOn(it) }.groupingBy { it.kind }.eachCount().toSortedMap(compareBy { it.name })
+        return listOfNotNull(
+            count(model.members.count { it.kind == MemberKind.METHOD && anchorOf(it.id) == it.id }, "method") + " shown",
+            boxed.count { it.kind == MemberKind.METHOD && it.id !in idleCallers }.takeIf { it > 0 }?.let { count(it, "method") + " in collapsed boxes" },
+            off.takeIf { it.isNotEmpty() }?.let { kinds -> kinds.map { (kind, n) -> count(n, kind.name.lowercase()) }.joinToString(", ") + " off" },
+            idleCallers.size.takeIf { it > 0 }?.let { count(it, "unchanged caller") + " off" },
+            model.files.count { fileOff(it) }.takeIf { it > 0 }?.let { count(it, "test file") + " off" },
+            model.unresolved.size.takeIf { it > 0 }?.let { count(it, "unresolved call") },
+            model.otherChangedFiles.takeIf { it > 0 }?.let { count(it, "changed file") + (if (it == 1) " that is" else " that are") + " not Java" },
+        ).joinToString(" · ")
+    }
+
+    private fun methodCount(methods: List<MapMember>): String {
+        val changed = methods.count { it.status != Status.EXISTING }
+        return if (changed > 0) count(changed, "changed method") else count(methods.size, "method")
+    }
+}
+
+/** `placeOrder(OrderRequest)` is shown as `placeOrder()`. */
+internal fun MapMember.label() = if ('(' in signature && kind != MemberKind.PROPERTY) signature.substringBefore('(') + "()" else signature
+
+internal fun count(n: Int, what: String) = if (n == 1) "1 $what" else "$n ${if (what.endsWith("y")) what.dropLast(1) + "ies" else what + "s"}"

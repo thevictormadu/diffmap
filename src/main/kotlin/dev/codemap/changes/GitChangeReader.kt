@@ -74,6 +74,12 @@ class GitChangeReader(private val project: Project, private val root: VirtualFil
             ?: throw ChangesException("No base branch was found for $current. Choose the branch to compare with.")
     }
 
+    /** Every branch the current one can be compared with. */
+    suspend fun branches(): List<String> = withContext(Dispatchers.IO) {
+        output(GitCommand.FOR_EACH_REF, "--format=%(refname:short)", "refs/heads", "refs/remotes").lines()
+            .map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
     /** Where the current branch split from [base], so newer commits on the base do not count as changes. */
     private fun splitPoint(base: String): String {
         val result = run(GitCommand.MERGE_BASE, base, "HEAD")

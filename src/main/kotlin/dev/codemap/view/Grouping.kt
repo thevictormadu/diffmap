@@ -1,0 +1,86 @@
+package dev.codemap.view
+
+import dev.codemap.model.GroupKind
+import dev.codemap.model.MapFile
+import dev.codemap.model.MapGroup
+import dev.codemap.model.MapModel
+
+enum class GroupBy { PACKAGE, MODULE, NONE }
+
+const val TESTS_GROUP = "tests"
+
+/**
+ * Decides the group of every file. The shared package path is fixed when the map is built, so files added
+ * later never move the ones already shown.
+ */
+class Grouping private constructor(private val by: GroupBy, private val shared: List<String>) {
+
+    /** Fills in the groups, callers first. [known] groups keep their order and new ones go after them. */
+    fun apply(model: MapModel, known: List<MapGroup> = emptyList()): MapModel {
+        val groups = LinkedHashMap<String, MapGroup>()
+        val files = model.files.map { file ->
+            val group = groupOf(file)
+            if (group != null) groups.putIfAbsent(group.id, group)
+            file.copy(groupId = group?.id, layerLabel = labelOf(file))
+        }
+        val grouped = model.copy(files = files)
+        val old = known.filter { it.id in groups }
+        val new = callersFirst(groups.values - old.toSet(), grouped)
+        // Tests call everything, but the code they test matters more.
+        return grouped.copy(groups = (old + new).sortedBy { it.id == TESTS_GROUP })
+    }
+
+    private fun groupOf(file: MapFile): MapGroup? {
+        if (file.test) return MapGroup(TESTS_GROUP, "Tests", GroupKind.PACKAGE)
+        return when (by) {
+            GroupBy.NONE -> null
+            GroupBy.MODULE -> MapGroup("module:${file.module}", file.module.ifEmpty { "No module" }, GroupKind.MODULE)
+            GroupBy.PACKAGE -> {
+                val parts = parts(file.packageName)
+                if (parts.take(shared.size) != shared) return MapGroup("package:${file.packageName}", file.packageName, GroupKind.PACKAGE)
+                val own = parts.take(shared.size + 1)
+                MapGroup("package:${own.joinToString(".")}", own.lastOrNull() ?: "No package", GroupKind.PACKAGE)
+            }
+        }
+    }
+
+    /** The rest of the package, after what the group already says. */
+    private fun labelOf(file: MapFile): String? {
+        val parts = parts(file.packageName)
+        if (parts.take(shared.size) != shared) return null
+        val shown = if (by == GroupBy.PACKAGE && !file.test) shared.size + 1 else shared.size
+        return parts.drop(shown).joinToString(".").ifEmpty { null }
+    }
+
+    companion object {
+        fun of(model: MapModel, by: GroupBy): Grouping {
+            val packages = model.files.filter { !it.test }.map { parts(it.packageName) }
+            val shared = packages.reduceOrNull { a, b -> a.zip(b).takeWhile { it.first == it.second }.map { it.first } }.orEmpty()
+            return Grouping(by, shared)
+        }
+
+        private fun parts(name: String) = name.split('.').filter { it.isNotEmpty() }
+    }
+}
+
+/** Repeatedly takes the group that the fewest remaining groups call. Ties keep the given order. */
+private fun callersFirst(groups: Collection<MapGroup>, model: MapModel): List<MapGroup> {
+    val groupOf = model.fileOfAnchor().mapValues { (_, file) -> file.groupId }
+    val calls = model.edges.map { groupOf[it.from] to groupOf[it.to] }.filter { it.first != it.second }
+    val left = groups.toMutableList()
+    return buildList {
+        while (left.isNotEmpty()) {
+            val waiting = left.map { it.id }.toSet()
+            val next = left.minBy { group -> calls.count { it.second == group.id && it.first in waiting } }
+            left -= next
+            add(next)
+        }
+    }
+}
+
+/** The file of every member and class. */
+internal fun MapModel.fileOfAnchor(): Map<String, MapFile> {
+    val files = files.associateBy { it.id }
+    val ofClass = classes.associate { it.id to files.getValue(it.fileId) }
+    return ofClass + members.associate { it.id to ofClass.getValue(it.classId) }
+}

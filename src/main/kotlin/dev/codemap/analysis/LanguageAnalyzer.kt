@@ -9,14 +9,34 @@ interface LanguageAnalyzer {
     fun handles(path: String): Boolean
 
     /** The changed members, what they call and what calls them. */
-    suspend fun mapChanges(changes: ChangeSet): MapModel
+    suspend fun mapChanges(changes: ChangeSet): CodeMap
 
     /** What a map should start from when the caret is at [offset]. */
     suspend fun startAt(file: VirtualFile, offset: Int): CaretStart
 
     /** The method at [offset], one step of callers and two of callees. [uncommitted] supplies the change labels. */
-    suspend fun mapFromCaret(file: VirtualFile, offset: Int, uncommitted: ChangeSet): MapModel
+    suspend fun mapFromCaret(file: VirtualFile, offset: Int, uncommitted: ChangeSet): CodeMap
 }
+
+/** A map that can grow by one step at a time. Only one step may run at once. */
+interface CodeMap {
+    val model: MapModel
+
+    suspend fun addCallers(id: String)
+    suspend fun addCallees(id: String)
+    suspend fun addImplementations(id: String)
+
+    /** Every caller of [id], for the list behind a `37 callers` box. */
+    suspend fun listCallers(id: String): List<Caller>
+    suspend fun addCaller(id: String, callerId: String)
+
+    /** Where a member, class or file is in the working code. Null when it is not there any more. */
+    suspend fun locate(id: String): Location?
+}
+
+data class Caller(val id: String, val label: String, val path: String)
+
+data class Location(val file: VirtualFile, val offset: Int)
 
 sealed interface CaretStart {
     data class Member(val id: String) : CaretStart

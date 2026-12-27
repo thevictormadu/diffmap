@@ -36,6 +36,8 @@ data class MapFile(
     val status: Status,
     val alsoUnstaged: Boolean = false,
     val test: Boolean = false,
+    val packageName: String = "",
+    val module: String = "",
 ) {
     val name: String get() = path.substringAfterLast('/')
 }
@@ -55,6 +57,7 @@ data class MapClass(
  * [callerCount] is only known for members whose callers were searched. When [callersComplete] is false the
  * search stopped at its limit, so there may be more. Callers above the display limit are counted but not in the map.
  * [implementationCount] counts the methods that implement or override this one.
+ * The `Shown` values say whether that step is already on the map.
  */
 @Serializable
 data class MapMember(
@@ -70,6 +73,9 @@ data class MapMember(
     val callersComplete: Boolean = true,
     val implementationCount: Int = 0,
     val libraryCalls: List<String> = emptyList(),
+    val callersShown: Boolean = false,
+    val calleesShown: Boolean = false,
+    val implementationsShown: Boolean = false,
 )
 
 @Serializable

@@ -56,18 +56,18 @@ internal fun findCallers(member: JavaMember, scope: GlobalSearchScope, limit: In
 }
 
 /** The methods that implement or override this one. [count] also includes lambdas, which have no box. */
-internal class Implementations(val count: Int, val single: JavaMember?)
+internal class Implementations(val count: Int, val members: List<JavaMember>)
 
 internal fun findImplementations(member: JavaMember, scope: GlobalSearchScope, limit: Int): Implementations {
-    val method = member.elements.singleOrNull() as? PsiMethod ?: return Implementations(0, null)
-    if (method.isConstructor || listOf("private", "static", "final").any(method::hasModifierProperty)) return Implementations(0, null)
+    val method = member.elements.singleOrNull() as? PsiMethod ?: return Implementations(0, emptyList())
+    if (method.isConstructor || listOf("private", "static", "final").any(method::hasModifierProperty)) return Implementations(0, emptyList())
     val found = mutableListOf<PsiMethod>()
     OverridingMethodsSearch.search(method, scope, true).forEach(Processor { found.add(it) && found.size < limit })
     var count = found.size
     if (method.hasModifierProperty("abstract")) {
         FunctionalExpressionSearch.search(method, scope).forEach(Processor { ++count < limit })
     }
-    return Implementations(count, if (count == 1) found.singleOrNull()?.let(::memberOf) else null)
+    return Implementations(count, found.mapNotNull(::memberOf))
 }
 
 /** The member around [element]. Lambdas, anonymous classes and local classes belong to the member that contains them. */
