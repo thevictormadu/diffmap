@@ -187,6 +187,13 @@ class PyCallsTest : BasePlatformTestCase() {
         assertEquals(listOf("send(text)"), callers("till.py", "port").filter { it != "__init__(port: Port)" })
     }
 
+    // The IDE looks through many files on several threads at once.
+    fun `test no caller is lost among many files`() {
+        for (n in 1..60) add("many/m$n.py", "from till import fee\n" + (1..3).joinToString("\n") { "def f${n}_$it(): fee($it)" })
+        val expected = (1..60).flatMap { n -> (1..3).map { "f${n}_$it()" } } + "twice(n)"
+        repeat(20) { assertEquals(expected.sorted(), callers("till.py", "fee", limit = 500)) }
+    }
+
     private var count = 0
     private fun add(name: String, code: String): PsiFile = myFixture.addFileToProject(name, code)
     private fun file(name: String) = psiManager.findFile(myFixture.findFileInTempDir(name))!!
@@ -194,7 +201,7 @@ class PyCallsTest : BasePlatformTestCase() {
         py.classesIn(file).flatMap { it.members }.filter { it.id.substringAfterLast('#') == name }.sortedBy { it.elements.first().textOffset }[at]
     private fun outgoing(file: PsiFile, name: String = "f"): Outgoing = py.outgoingFrom(find(file, name), inProject)
     private fun arrows(file: PsiFile, name: String = "f") = outgoing(file, name).edges.map { "${it.kind.name.lowercase()} ${it.target.id.substringAfterLast(':').substringAfter("py#")}" }.sorted()
-    private fun search(file: String, name: String) = py.findCallers(find(file(file), name), GlobalSearchScope.projectScope(project), 100, inProject).callers
-    private fun callers(file: String, name: String) = search(file, name).map { it.signature }.sorted()
+    private fun search(file: String, name: String, limit: Int = 100) = py.findCallers(find(file(file), name), GlobalSearchScope.projectScope(project), limit, inProject).callers
+    private fun callers(file: String, name: String, limit: Int = 100) = search(file, name, limit).map { it.signature }.sorted()
     private fun callerIds(file: String, name: String) = search(file, name).map { it.id.substringAfterLast(':').substringAfterLast('/') }.sorted()
 }

@@ -279,31 +279,35 @@ internal fun pyCallers(member: PyMember, scope: GlobalSearchScope, limit: Int, i
 
     fun search(word: String, where: GlobalSearchScope, leadsHere: PyResolveContext.(PyReferenceOwner) -> Boolean) {
         if (!complete || !searched.add(word)) return
-        val otherNames = mutableListOf<String>()
+        // The IDE may call this on several threads at once, so it only collects. What each place means is worked out afterwards.
+        val places = mutableListOf<PyReferenceOwner>()
         PsiSearchHelper.getInstance(project).processElementsWithWord({ at, _ ->
             ProgressManager.checkCanceled()
-            if (at !is PyReferenceOwner || at !is PyReferenceExpression && at !is PyTargetExpression || (at as PyExpression).name != word || !seen.add(at)) return@processElementsWithWord true
-            if (seen.size > limit * LOOKED_AT_PER_USE) {
-                complete = false
-                return@processElementsWithWord false
+            if (at !is PyReferenceOwner || at !is PyReferenceExpression && at !is PyTargetExpression || (at as PyExpression).name != word) true
+            else synchronized(places) {
+                if (seen.add(at)) places += at
+                seen.size <= limit * LOOKED_AT_PER_USE
             }
-            val file = at.containingFile as? PyFile ?: return@processElementsWithWord true
-            if (PsiTreeUtil.getParentOfType(at, PyAnnotation::class.java) != null) return@processElementsWithWord true
-            val context = contexts.getOrPut(file) { resolving(file) }
-            if (!context.leadsHere(at)) return@processElementsWithWord true
-            val import = PsiTreeUtil.getParentOfType(at, PyImportStatementBase::class.java)
-            if (import != null) {
+        }, where, word, UsageSearchContext.IN_CODE, true)
+        if (seen.size > limit * LOOKED_AT_PER_USE) complete = false
+
+        val otherNames = mutableListOf<String>()
+        for (at in places) {
+            ProgressManager.checkCanceled()
+            val file = at.containingFile as? PyFile ?: continue
+            if (PsiTreeUtil.getParentOfType(at, PyAnnotation::class.java) != null) continue
+            if (!contexts.getOrPut(file) { resolving(file) }.leadsHere(at)) continue
+            if (PsiTreeUtil.getParentOfType(at, PyImportStatementBase::class.java) != null) {
                 // `from fees import fee as cost`. Other files may import that name from here.
                 (at.parent as? PyImportElement)?.asName?.takeIf { it != word }?.let { otherNames += it }
-                return@processElementsWithWord true
+                continue
             }
             if (uses++ >= limit) {
                 complete = false
-                return@processElementsWithWord false
+                break
             }
             pyMemberAround(at)?.let { callers.putIfAbsent(it.id, it) }
-            true
-        }, where, word, UsageSearchContext.IN_CODE, true)
+        }
         for (other in otherNames) search(other, where, leadsHere)
     }
 
