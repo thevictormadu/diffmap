@@ -75,6 +75,6 @@ class NoLanguageTest : BasePlatformTestCase() {
             override fun stateChanged() = Unit
         })
         CodeMapService.of(project).mapChanges(Scope.Uncommitted)
-        PlatformTestUtil.waitWithEventsDispatching({ "Shown: $message" }, { message.orEmpty().startsWith("Code Map can map Java, Kotlin, Groovy, JavaScript, TypeScript and Python, which need the IDE's own plugins for them.") }, 20)
+        PlatformTestUtil.waitWithEventsDispatching({ "Shown: $message" }, { message.orEmpty().startsWith("Code Map can map Java, Kotlin, Groovy, JavaScript, TypeScript and Python, which need the IDE's own plugins for them, and C# in Rider.") }, 20)
     }
 }
