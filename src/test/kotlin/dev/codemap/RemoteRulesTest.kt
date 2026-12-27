@@ -1,6 +1,7 @@
 package dev.codemap
 
 import dev.codemap.analysis.RemoteFacts
+import dev.codemap.analysis.partsOf
 import dev.codemap.attention.ordered
 import dev.codemap.attention.remoteReasonsInChange
 import java.nio.file.Path
@@ -41,6 +42,18 @@ class RemoteRulesTest {
     fun `reasons come in the usual order`() {
         val old = RemoteFacts("GET", listOf("/cakes"), listOf("Authorize"), validations = 1)
         assertEquals(listOf("Access rule changed", "Validation removed", "Endpoint path changed"), reasons(old, RemoteFacts("GET", listOf("/cake"))))
+    }
+
+    @Test
+    fun `a long question is asked in parts that keep a name together`() {
+        val few = List(19) { "A#m$it()" }
+        assertEquals(listOf(few), partsOf(few))
+        val many = List(90) { "Class$it#m${it % 30}(String)" }
+        val parts = partsOf(many)
+        assertEquals(4, parts.size)
+        assertEquals(many.sorted(), parts.flatten().sorted())
+        assertEquals("no name is in two parts", 30, parts.sumOf { part -> part.map { it.substringAfter('#') }.distinct().size })
+        assertEquals("one name cannot be split", 1, partsOf(List(50) { "Class$it#same()" }).size)
     }
 
     /** A reason with other words would be sorted wrongly and explained nowhere. */

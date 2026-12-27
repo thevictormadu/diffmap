@@ -13,6 +13,9 @@ import dev.codemap.model.MemberKind
 import dev.codemap.model.Status
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 internal class RemoteHandle(id: String, kind: MemberKind, val language: RemoteLanguage) : Handle(id, kind)
 
@@ -20,15 +23,21 @@ internal class RemoteHandle(id: String, kind: MemberKind, val language: RemoteLa
 internal class RemoteSource(
     private val project: Project, private val language: RemoteLanguage, private val root: VirtualFile, private val labels: Labels,
 ) : CodeSource {
-    private class Answers<T : Any>(private val ask: suspend (List<String>) -> List<T?>) {
+    private class Answers<T : Any>(private val parts: (List<String>) -> List<List<String>> = ::listOf, private val ask: suspend (List<String>) -> List<T?>) {
         private val known: MutableMap<String, T> = ConcurrentHashMap()
 
         suspend fun prepare(ids: Collection<String>) {
             val missing = ids.distinct().filter { it !in known }
             if (missing.isEmpty()) return
-            val answers = ask(missing)
-            check(answers.size == missing.size) { "Asked about ${missing.size} members and got ${answers.size} answers." }
-            missing.zip(answers).forEach { (id, answer) -> if (answer != null) known[id] = answer }
+            coroutineScope {
+                parts(missing).map { part ->
+                    async {
+                        val answers = ask(part)
+                        check(answers.size == part.size) { "Asked about ${part.size} members and got ${answers.size} answers." }
+                        part.zip(answers).forEach { (id, answer) -> if (answer != null) known[id] = answer }
+                    }
+                }.awaitAll()
+            }
         }
 
         suspend fun get(id: String): T? = known[id] ?: run { prepare(listOf(id)); known[id] }
@@ -37,7 +46,7 @@ internal class RemoteSource(
 
     private val members = Answers { language.members(project, it) }
     private val calls = Answers { ids -> language.calls(project, ids).onEach { it?.edges?.forEach { edge -> remember(edge.to) } } }
-    private val callers = Answers { ids -> language.callers(project, ids, MAX_CALLER_REFERENCES).onEach { it?.callers?.forEach(::remember) } }
+    private val callers = Answers(::partsOf) { ids -> language.callers(project, ids, MAX_CALLER_REFERENCES).onEach { it?.callers?.forEach(::remember) } }
     private val implementations = Answers { ids -> language.implementations(project, ids, MAX_IMPLEMENTATIONS).onEach { it?.members?.forEach(::remember) } }
 
     private fun remember(box: RemoteBox) {
@@ -119,6 +128,21 @@ internal class RemoteSource(
             member?.let { handleTo(from) },
         )
     }
+}
+
+private const val PARTS = 4
+private const val WORTH_PARTING = 20
+
+/**
+ * A program searches on one processor, so a long search for callers is asked in parts, at the same time. Members with the same
+ * name stay together, because a search looks at every place that has the name.
+ */
+internal fun partsOf(ids: List<String>): List<List<String>> {
+    if (ids.size < WORTH_PARTING) return listOf(ids)
+    val parts = List(PARTS) { mutableListOf<String>() }
+    ids.groupBy { it.substringAfterLast('#').substringBefore('(') }.values.sortedByDescending { it.size }
+        .forEach { same -> parts.minBy { it.size } += same }
+    return parts.filter { it.isNotEmpty() }
 }
 
 /** A file outside the repository is on the map with its whole path already. */
