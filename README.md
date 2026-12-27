@@ -29,6 +29,8 @@ If you installed a copy from before 27 December 2026, uninstall it first. The pl
 | Open the code | Click a method, or click an arrow to go to the call |
 | See more options | Right-click a box |
 | Follow one request | Choose it under **All flows**. Only its steps are shown. **Show whole map** below the map goes back, and the eye button can keep the rest in view, dimmed |
+| Know where to start | Open **All flows**. The flows with the most left to look hard at come first |
+| See deleted methods | Two or more in a class share a row. Click it to open it |
 | See the arrows on a large map | Point at a box that says `4 calls →`, or click that count to keep them |
 | Hide tests or fields, or change the grouping | The eye button above the map |
 | Find a name | The magnifying glass above the map |

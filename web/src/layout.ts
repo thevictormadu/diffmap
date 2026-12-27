@@ -63,6 +63,8 @@ export const ROW = 26;
 /** Room for the box that says a change was reviewed. */
 export const TICK = 20;
 export const tickRoom = (reviewed: boolean | null) => (reviewed === null ? 0 : TICK);
+/** Room before the name of a method: for its tick, or for the arrow that opens a row of deleted methods. */
+export const leadRoom = (m: PictureMember) => (typeof m.folded === 'boolean' ? BUTTON : tickRoom(m.reviewed));
 /** Room for the letter that says a class is an interface or abstract. */
 const MARK = 18;
 export const markRoom = (cls: PictureClass) => (cls.mark === null ? 0 : MARK);
@@ -356,7 +358,7 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
   const callsRoom = (id: string) => (callsAt.has(id) ? callsWidth(callsAt.get(id)!, measure) : 0);
   const linesOf = new Map(picture.members.map((m) => [m.id, near && fileOf(m) === file.id ? nearLines(m, measure) : []]));
   const rowWidth = (m: PictureMember) => 2 * PAD + Math.max(
-    tickRoom(m.reviewed) + measure(m.label, 'member') + m.tags.filter((t) => t.kind !== 'flag').reduce((sum, t) => sum + TAG_GAP + tagWidth(t.text), 0) + callsRoom(m.id),
+    leadRoom(m) + measure(m.label, 'member') + m.tags.filter((t) => t.kind !== 'flag').reduce((sum, t) => sum + TAG_GAP + tagWidth(t.text), 0) + callsRoom(m.id),
     ...flagsOf(m).map((t) => tagWidth(t.text)),
     ...linesOf.get(m.id)!.map((line) => measure(line.text, 'tag')));
   const classWidth = (c: PictureClass): number =>
@@ -386,7 +388,7 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
       const linesTop = ROW + flags.length * FLAG + (flags.length > 0 ? 3 : 0);
       const lines = linesOf.get(m.id)!.map((line, i): PlacedLine => ({ ...line, x: x + 2 * PAD, y: y + linesTop + i * NOTE }));
       const row = { x: x + PAD, y, width: width - 2 * PAD, height: linesTop + lines.length * NOTE + (lines.length > 0 ? 4 : 0) };
-      let tagX = row.x + PAD + tickRoom(m.reviewed) + measure(m.label, 'member');
+      let tagX = row.x + PAD + leadRoom(m) + measure(m.label, 'member');
       const tags = m.tags.map((t): PlacedTag => {
         if (t.kind === 'flag') {
           return { ...t, x: row.x + PAD, y: y + ROW - 1 + flags.indexOf(t) * FLAG, width: tagWidth(t.text), height: ROW - 10 };

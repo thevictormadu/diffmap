@@ -3,6 +3,7 @@ package dev.codemap.view
 import dev.codemap.analysis.MAX_SHOWN_CALLERS
 import dev.codemap.analysis.anyOf
 import dev.codemap.explain.Found
+import dev.codemap.model.AttentionLevel
 import dev.codemap.model.Certainty
 import dev.codemap.model.ClassKind
 import dev.codemap.model.MapClass
@@ -38,6 +39,8 @@ data class Toggles(val constructors: Boolean = false, val fields: Boolean = fals
  *
  * With [onlyFlow], a chosen flow is a view of its own: its steps and what was [flowAdded] there, with its own [flowCollapsed] boxes.
  * So the whole map is still as it was when the flow is left. [absent] holds what only came onto the map for a flow.
+ *
+ * [unfolded] holds the rows of deleted methods that were opened, by [deletedRow].
  */
 data class ViewOptions(
     val toggles: Toggles = Toggles(),
@@ -51,6 +54,7 @@ data class ViewOptions(
     val flowCollapsed: Set<String> = emptySet(),
     val flowAdded: Set<String> = emptySet(),
     val absent: Set<String> = emptySet(),
+    val unfolded: Set<String> = emptySet(),
 ) {
     fun togglesOf(classId: String) = classToggles[classId] ?: toggles
 
@@ -62,6 +66,16 @@ data class ViewOptions(
  * [flowNote] is set when only a flow is shown, and says what that leaves out.
  */
 class Projection(val picture: Picture, val arrows: Map<String, List<MapEdge>>, val summary: String, val flowNote: String? = null)
+
+private const val DELETED_ROW = "deleted:"
+
+/** The id of the row that stands for the deleted methods of a class. */
+fun deletedRow(classId: String) = DELETED_ROW + classId
+fun isDeletedRow(id: String) = id.startsWith(DELETED_ROW)
+
+/** The deleted methods that share a row, by class. One on its own needs as much room as the row would. */
+private fun deletedTogether(members: List<MapMember>) =
+    members.filter { it.kind == MemberKind.METHOD && it.status == Status.DELETED }.groupBy { it.classId }.filterValues { it.size > 1 }
 
 /** Which files and groups a new map starts with collapsed. A map that would still have too many arrows opens as an overview, with every file collapsed. */
 fun initiallyCollapsed(model: MapModel, options: ViewOptions = ViewOptions()): Set<String> {
@@ -75,13 +89,15 @@ fun initiallyCollapsed(model: MapModel, options: ViewOptions = ViewOptions()): S
             { file -> arrows[file] ?: 0 },
         ),
     )
-    var open = methods.values.sumOf { it.size }
+    // Deleted methods that share a row take the room of one.
+    val rows = methods.mapValues { (_, own) -> own.size - deletedTogether(own).values.sumOf { it.size - 1 } }
+    var open = rows.values.sum()
     val collapsed = buildSet {
         if (model.start == null || !fileOf.getValue(model.start).test) add(TESTS_GROUP)
         for (file in leastImportantFirst.dropLast(1)) {
             if (open <= MAX_OPEN_METHODS) break
             add(file)
-            open -= methods.getValue(file).size
+            open -= rows.getValue(file)
         }
     }
     val drawn = project(model, options.copy(collapsed = collapsed, tests = false, flow = null, since = null)).picture
@@ -127,6 +143,8 @@ private class Projector(
     private val off = outside + before
     /** With these, a change is shown only when it was asked for. */
     private val limited = flowOnly || options.since != null
+    private val deleted = deletedTogether(model.members.filter { it.id !in off })
+    private val rowOf = deleted.filterKeys { deletedRow(it) !in options.unfolded }.flatMap { (cls, own) -> own.map { it.id to deletedRow(cls) } }.toMap()
     private val inView = model.edges.filter { it.from !in outside && it.to !in outside }
     private val idleCallers = if (options.unchangedCallers || flowOnly) emptySet() else unchangedCallers()
     /** Whose callers, and what whose calls, are known but not part of this view. */
@@ -151,7 +169,8 @@ private class Projector(
         val touched = arrows.keys.flatMap { listOf(it.first, it.second) }.toSet()
 
         val open = model.members.filter { anchorOf(it.id) == it.id }
-        val withOpen = open.map { it.classId }.toSet()
+        val rows = deleted.keys.filter { cls -> fileOf.getValue(cls).let { !fileOff(it) && !groupCollapsed(it) && !fileCollapsed(it) } }
+        val withOpen = open.map { it.classId }.toSet() + rows
         val shownClasses = LinkedHashSet<String>()
         for (cls in model.classes) {
             val file = fileOf.getValue(cls.id)
@@ -190,7 +209,8 @@ private class Projector(
                 val mark = if (cls.kind == ClassKind.INTERFACE) "interface" else "abstract class".takeIf { cls.abstract }
                 PictureClass(cls.id, cls.fileId, cls.parentClassId, title, hiddenChanges(cls), cls.attention?.reasons.orEmpty(), reviewed(cls.id), mark)
             },
-            members = open.map(::pictureMember),
+            members = open.filter { it.classId !in deleted || it.status != Status.DELETED || it.kind != MemberKind.METHOD }.map(::pictureMember) +
+                rows.flatMap { cls -> listOf(foldedRow(cls)) + open.filter { it in deleted.getValue(cls) }.map(::pictureMember) },
             edges = edges + busy.map { PictureEdge("callers ${it.id}", callersId(it), it.id, Certainty.EXACT, 1, callersText(it)) },
             links = (inView.map { Link(fileOf.getValue(it.from).id, fileOf.getValue(it.to).id) }.filter { it.from != it.to } +
                 busy.map { Link(callersId(it), fileOf.getValue(it.id).id) }).distinct(),
@@ -203,7 +223,7 @@ private class Projector(
     private fun isOutside(file: MapFile) = file.status == Status.EXISTING && membersIn[file.id].orEmpty().let { it.isNotEmpty() && it.all { member -> member.id in outside } }
 
     /** The file, or the collapsed group, that an arrow's end is drawn in. */
-    private fun homeOf(anchor: String) = fileOf[anchor]?.id ?: anchor
+    private fun homeOf(anchor: String) = fileOf[anchor.removePrefix(DELETED_ROW)]?.id ?: anchor
 
     private fun arrowId(from: String, to: String) = "$from -> $to"
 
@@ -242,7 +262,7 @@ private class Projector(
             groupCollapsed(file) -> file.groupId
             fileCollapsed(file) -> file.id
             member != null && !isOn(member) -> member.classId
-            else -> id
+            else -> rowOf[id] ?: id
         }
     }
 
@@ -308,6 +328,22 @@ private class Projector(
         )
     }
 
+    /** Stands for the deleted methods of a class. Those still count for the review and for look hard, so it says how many of each it holds. */
+    private fun foldedRow(classId: String): PictureMember {
+        val own = deleted.getValue(classId)
+        val hard = own.count { it.attention?.level == AttentionLevel.LOOK_HARD }
+        val done = own.count { reviewed(it.id) == true }
+        val tags = listOfNotNull(
+            Tag(if (done == own.size) "all reviewed" else "$done of ${own.size} reviewed", "info").takeIf { done > 0 },
+            Tag("$hard to look hard at", "flag").takeIf { hard > 0 },
+        )
+        val label = count(own.size, "deleted method")
+        return PictureMember(
+            deletedRow(classId), classId, label, (listOf(label) + own.map { it.signature }).joinToString("\n"), Status.DELETED, tags,
+            moreCallers = false, moreCallees = false, folded = deletedRow(classId) !in options.unfolded,
+        )
+    }
+
     private fun hasCallersBox(member: MapMember) = !member.callersShown && (member.callerCount ?: 0) > MAX_SHOWN_CALLERS
 
     private fun callersId(member: MapMember) = "callers:${member.id}"
@@ -346,6 +382,7 @@ private class Projector(
         return listOfNotNull(
             count(model.members.count { it.kind == MemberKind.METHOD && anchorOf(it.id) == it.id }, "method") + " shown",
             boxed.count { it.kind == MemberKind.METHOD && it.id !in idleCallers }.takeIf { it > 0 }?.let { count(it, "method") + " in collapsed boxes" },
+            visible.count { it.id in rowOf && it !in boxed }.takeIf { it > 0 }?.let { count(it, "deleted method") + " folded" },
             counted.takeIf { it > 0 }?.let { count(it, "arrow") + " shown as counts" },
             // The changed methods are in the note about the flow.
             outside.takeIf { flowOnly }?.map { members.getValue(it) }?.filter { it.kind != MemberKind.METHOD || it.status == Status.EXISTING }

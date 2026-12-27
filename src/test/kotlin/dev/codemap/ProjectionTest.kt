@@ -2,6 +2,8 @@ package dev.codemap
 
 import dev.codemap.explain.Explanation
 import dev.codemap.explain.Found
+import dev.codemap.model.Attention
+import dev.codemap.model.AttentionLevel
 import dev.codemap.model.CallSite
 import dev.codemap.model.Certainty
 import dev.codemap.model.ClassKind
@@ -28,6 +30,7 @@ import dev.codemap.view.TESTS_GROUP
 import dev.codemap.view.Toggles
 import dev.codemap.view.ViewOptions
 import dev.codemap.view.collapsedAfterRefresh
+import dev.codemap.view.deletedRow
 import dev.codemap.view.initiallyCollapsed
 import dev.codemap.view.project
 import org.junit.Assert.assertEquals
@@ -59,6 +62,43 @@ class ProjectionTest {
         otherChangedFiles = 2,
         languages = listOf("Java"),
     )
+
+    private fun withDeleted(n: Int) = model.copy(
+        members = (1..n).map { member("Pay#gone$it()", METHOD, Status.DELETED).copy(attention = Attention(AttentionLevel.LOOK_HARD, listOf("Method deleted"))) } + model.members,
+    )
+
+    @Test
+    fun `deleted methods share one row that says how many it holds, and opens`() {
+        val ids = { p: Projection -> p.picture.members.filter { it.classId == "Pay" }.map { it.id } }
+        val one = project(withDeleted(1), ViewOptions())
+        assertEquals("One needs as much room as the row would", listOf("Pay#gone1()", "Pay#pay()"), ids(one))
+        assertFalse("folded" in one.summary)
+
+        val folded = project(withDeleted(3), ViewOptions(), { if (it == "Pay#gone2()") true else false })
+        assertEquals(listOf("Pay#pay()", deletedRow("Pay")), ids(folded))
+        val row = folded.picture.members.single { it.folded != null }
+        assertEquals("3 deleted methods", row.label)
+        assertEquals(true, row.folded)
+        assertEquals(listOf("1 of 3 reviewed", "3 to look hard at"), row.tags.map { it.text })
+        assertTrue("The row names them on hover", listOf("gone1()", "gone2()", "gone3()").all { it in row.tooltip })
+        assertTrue(folded.summary, "3 deleted methods folded" in folded.summary)
+
+        val open = project(withDeleted(3), ViewOptions(unfolded = setOf(deletedRow("Pay"))))
+        assertEquals(listOf("Pay#pay()", deletedRow("Pay"), "Pay#gone1()", "Pay#gone2()", "Pay#gone3()"), ids(open))
+        assertEquals(false, open.picture.members.single { it.folded != null }.folded)
+        assertFalse("folded" in open.summary)
+
+        val collapsed = project(withDeleted(3), ViewOptions(collapsed = setOf("b/Pay.java")))
+        assertTrue("A collapsed file counts them itself", collapsed.picture.members.none { it.folded != null } && "folded" !in collapsed.summary)
+    }
+
+    @Test
+    fun `an arrow to a folded method ends at its row, and still counts as one from file to file`() {
+        val called = withDeleted(2).let { it.copy(edges = it.edges + edge("Api#run()", "Pay#gone1()") + edge("Pay#gone1()", "Pay#gone2()")) }
+        val picture = project(called, ViewOptions()).picture
+        assertTrue(picture.edges.any { it.from == "Api#run()" && it.to == deletedRow("Pay") })
+        assertTrue("A call between two in the row has nowhere to go", picture.edges.none { it.from == deletedRow("Pay") })
+    }
 
     @Test
     fun `since my last review shows those changes with one step around them, and counts the rest`() {

@@ -383,7 +383,7 @@ function activate(box: SVGGElement, focus: boolean, x: number, y: number): void 
   const id = box.dataset['id']!;
   select(id, false);
   if (box.dataset['callers']) send({ type: 'callers', id: box.dataset['callers'], x, y });
-  else if (box.classList.contains('collapsed')) send({ type: 'toggle', id });
+  else if (box.matches('.collapsed, .fold')) send({ type: 'toggle', id });
   else if (!box.classList.contains('group')) send({ type: 'open', id, focus });
 }
 
@@ -414,7 +414,7 @@ map.addEventListener('click', (event) => {
 map.addEventListener('contextmenu', (event) => {
   event.preventDefault();
   const box = targetOf(event).closest<SVGGElement>('.member, .class');
-  if (!box) return;
+  if (!box || box.matches('.fold')) return;
   select(box.dataset['id']!, false);
   send({ type: 'menu', id: selected!, x: event.clientX, y: event.clientY });
 });

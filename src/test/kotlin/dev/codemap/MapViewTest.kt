@@ -3,11 +3,13 @@ package dev.codemap
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.awt.RelativePoint
+import dev.codemap.model.Status
 import dev.codemap.ui.MapEvents
 import dev.codemap.view.GroupBy
 import dev.codemap.view.Grouping
 import dev.codemap.view.Picture
 import dev.codemap.view.PictureExplanation
+import dev.codemap.view.PictureMember
 import dev.codemap.view.ViewOptions
 import dev.codemap.view.project
 import java.awt.Point
@@ -24,6 +26,21 @@ class MapViewTest : BasePlatformTestCase() {
     fun `test tree is shown when the browser is unavailable`() {
         val view = createMapView(testRootDisposable, Recorder(), browserAvailable = false)
         assertInstanceOf(view, TreeMapView::class.java)
+    }
+
+    fun `test a row of deleted methods opens and closes in the tree`() {
+        val toggled = mutableListOf<String>()
+        val view = TreeMapView(object : MapEvents by Recorder() {
+            override fun toggle(id: String) { toggled += id }
+        })
+        val picture = picture()
+        val row = PictureMember("deleted:x", picture.classes.first().id, "2 deleted methods", "2 deleted methods", Status.DELETED, emptyList(), false, false, folded = true)
+        for (folded in listOf(true, false)) {
+            view.show(picture.copy(members = picture.members + row.copy(folded = folded)), fresh = true)
+            view.select(row.id)
+            view.activate(Point(0, 0), focus = false)
+        }
+        assertEquals(listOf(row.id, row.id), toggled)
     }
 
     fun `test tree lists file, class, method and calls`() {

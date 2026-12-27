@@ -44,6 +44,7 @@ import dev.codemap.model.Status
 import dev.codemap.model.MapFlow
 import dev.codemap.model.MapModel
 import dev.codemap.model.MemberKind
+import com.intellij.ui.awt.RelativePoint
 import com.intellij.util.concurrency.AppExecutorUtil
 import com.intellij.openapi.util.Disposer
 import dev.codemap.explain.Connection
@@ -60,6 +61,7 @@ import dev.codemap.ui.ReviewState
 import dev.codemap.ui.Start
 import dev.codemap.view.Picture
 import dev.codemap.view.Projection
+import dev.codemap.view.deletedRow
 import git4idea.repo.GitRepositoryChangeListener
 import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryManager
@@ -70,7 +72,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.future.asCompletableFuture
 import kotlinx.coroutines.withTimeout
+import java.awt.Point
 import java.io.File
+import javax.swing.JLabel
 
 /**
  * Builds the sample project with its Git history and compares whole maps with results worked out by hand
@@ -435,6 +439,37 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertTrue(window.methods.containsAll(post.steps + outside))
         service.showOnlyFlow(true)
         assertEquals(post.steps.toSet(), window.methods)
+    }
+
+    fun `test deleted methods share a row that opens, also when one of them is looked for`() {
+        val service = CodeMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        val document = FileDocumentManager.getInstance().getDocument(file("src/main/java/shop/order/repository/JdbcOrderRepository.java"))!!
+        WriteCommandAction.runWriteCommandAction(project) { document.setText("package shop.order.repository;\n\nclass JdbcOrderRepository {\n}\n") }
+        service.attach(window)
+        settle("No map") { service.model?.flowsSearched == true }
+
+        val cls = "shop.order.repository.JdbcOrderRepository"
+        val gone = service.model!!.members.filter { it.classId == cls && it.status == Status.DELETED && it.kind == MemberKind.METHOD }.map { it.id }
+        assertEquals(2, gone.size)
+        val row = deletedRow(cls)
+        assertTrue(row in window.members && gone.none { it in window.members })
+        assertTrue("Folded, they are still there to review", service.progress.total >= 2 && service.reviewables.containsAll(gone))
+        service.openMenu(row, RelativePoint(JLabel(), Point(0, 0))) // It has none, and must not fail.
+
+        service.toggle(row)
+        assertTrue(window.members.containsAll(gone + row))
+        service.toggle(row)
+        assertTrue(gone.none { it in window.members })
+        service.reveal(gone.first())
+        assertTrue(window.members.containsAll(gone))
+        assertEquals(gone.first(), window.selected)
+        service.refresh()
+        settle("Not refreshed") { !service.stale }
+        assertTrue("A refresh keeps the row open", window.members.containsAll(gone))
     }
 
     fun `test going back warns only when the code changed since that map was read`() {

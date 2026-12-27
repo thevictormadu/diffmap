@@ -1,6 +1,7 @@
 package dev.codemap.review
 
 import dev.codemap.model.AttentionLevel
+import dev.codemap.model.MapFlow
 import dev.codemap.model.MapModel
 import dev.codemap.model.Status
 
@@ -21,6 +22,17 @@ fun reviewablesOf(model: MapModel): List<Reviewable> {
 
 /** Agreeing to code is not agreeing to delete the same code. */
 private fun hashOf(status: Status, hash: String) = if (status == Status.DELETED) "deleted:$hash" else hash
+
+/** A flow to begin a review with, and how many of its steps are [left] to look hard at. */
+data class StartHere(val flow: MapFlow, val left: Int)
+
+/** How many flows are suggested, so that a suggestion does not become a list of its own. */
+private const val MAX_SUGGESTED = 3
+
+/** The flows that hold the most of what is [left] to look hard at. Of two with as many, the shorter one is quicker to review. */
+fun whereToStart(flows: List<MapFlow>, left: Set<String>): List<StartHere> =
+    flows.map { flow -> StartHere(flow, flow.steps.count { it in left }) }.filter { it.left > 0 }
+        .sortedWith(compareByDescending<StartHere> { it.left }.thenBy { it.flow.steps.size }).take(MAX_SUGGESTED)
 
 data class ReviewProgress(val total: Int, val done: Int, val lookHardLeft: Int) {
     val short get() = "$done of $total"

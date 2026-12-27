@@ -71,6 +71,8 @@ data class PictureMember(
     val explanation: PictureExplanation? = null,
     /** Null when there is nothing to review. */
     val reviewed: Boolean? = null,
+    /** Only set on the row that stands for the deleted methods of a class: whether they are folded into it, or listed below it. */
+    val folded: Boolean? = null,
 )
 
 /** Written by the AI tool [provider], and always labelled so by [title]. */

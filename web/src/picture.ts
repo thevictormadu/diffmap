@@ -42,6 +42,8 @@ export interface PictureMember {
   explanation: Explanation | null;
   /** Null when there is nothing to review. */
   reviewed: boolean | null;
+  /** Only set on the row that stands for the deleted methods of a class: whether they are folded into it, or listed below it. */
+  folded?: boolean | null;
 }
 
 /** `from` and `to` can be a member, a class, a collapsed file or a collapsed group. */

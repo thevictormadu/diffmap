@@ -748,8 +748,20 @@ before the next one starts.
 
 **Step 4: less to read**
 
-- [ ] Fold a class's deleted methods into one row with a count that opens on click. They still count for review and look hard
-- [ ] Suggest where to start: the flows with the most to look hard at
+- [x] Fold a class's deleted methods into one row with a count that opens on click. They still count for review and look hard
+- [x] Suggest where to start: the flows with the most to look hard at
+
+  How it works now.
+
+  - Two or more deleted methods of a class share one row at its end, such as `4 deleted methods`. It says how many need a hard look and how many are reviewed. A single one stays as it was, since a row would need as much room.
+  - Clicking the row, or Enter, opens and closes it. Hovering names what is in it. Find and Next to Review open it by themselves, and it stays open after a refresh.
+  - The line below the map counts what is folded. For the 40-method limit, a row counts as one method.
+  - **Where to start** heads the flow menu when there are more than three flows. It holds the three flows with the most left to look hard at. Ticking a method lowers the count, so the next flow moves up.
+  - On a map that shows counts in place of arrows, the first of them is also named below the map, with a link. Small maps do not get this line.
+  - A map from the caret has nothing to review, so it suggests nothing.
+  - The tree has the same row, and the same menu and line.
+
+  Pictures are in [docs/large-maps](docs/large-maps): `deleted-folded`, `deleted-open` and `where-to-start`. No expected test result changed, and the map of the sample project is the same as after step 3, pixel for pixel.
 
 The tree view gets an equivalent wherever that makes sense.
 

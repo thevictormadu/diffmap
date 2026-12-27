@@ -68,13 +68,15 @@ internal class CodeMapPanel(private val service: CodeMapService, parent: Disposa
     }
     /** What only showing a flow leaves out, with the way back. Below the map, because the flow menu above already names the flow. */
     private val flowText = WrappingText().apply { border = JBUI.Borders.empty(4, 8, 4, 12) }
+    private val flowLink = ActionLink("") { suggested.let { if (it == null) service.chooseFlow(null) else service.chooseFlow(it) } }
+    private var suggested: String? = null
     private val flowBar = JPanel(BorderLayout()).apply {
         border = JBUI.Borders.customLineTop(JBColor.border())
         add(flowText, BorderLayout.CENTER)
         add(JPanel(BorderLayout()).apply {
             isOpaque = false
             border = JBUI.Borders.empty(4, 0, 0, 8)
-            add(ActionLink("Show whole map") { service.chooseFlow(null) }, BorderLayout.NORTH)
+            add(flowLink, BorderLayout.NORTH)
         }, BorderLayout.EAST)
         isVisible = false
     }
@@ -191,8 +193,12 @@ internal class CodeMapPanel(private val service: CodeMapService, parent: Disposa
         view.show(projection.picture, fresh)
         val others = service.otherRepositories()
         summary.text = (service.progress.takeIf { it.total > 0 }?.let { "$it · " }.orEmpty()) + projection.summary + if (others > 0) " · $others other Git ${if (others == 1) "repository" else "repositories"} not shown" else ""
-        flowText.text = projection.flowNote.orEmpty()
-        flowBar.isVisible = projection.flowNote != null
+        // On a map too large to draw every arrow, it helps to know where to begin.
+        val first = service.whereToStart.firstOrNull()?.takeIf { service.options.flow == null && projection.picture.edges.any { edge -> edge.counted } }
+        suggested = first?.flow?.id
+        flowLink.text = if (first == null) "Show whole map" else "Show this flow"
+        flowText.text = projection.flowNote ?: first?.let { "Where to start: ${it.flow.label} · ${it.left} left to look hard at" }.orEmpty()
+        flowBar.isVisible = flowText.text.isNotEmpty()
         cards.show(center, "map")
         if (fresh) countFound()
         tip.show(toolbar.component, GotItTooltip.BOTTOM_LEFT)

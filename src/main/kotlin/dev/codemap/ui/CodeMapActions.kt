@@ -19,6 +19,7 @@ import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.awt.RelativePoint
 import dev.codemap.analysis.MAX_FLOW_MEMBERS
+import dev.codemap.model.MapFlow
 import dev.codemap.analysis.MAX_SHOWN_CALLERS
 import dev.codemap.analysis.canMap
 import dev.codemap.changes.Scope
@@ -117,19 +118,25 @@ internal fun shorten(name: String, length: Int): String = StringUtil.shortenText
 
 private const val FLOW_HINT = "Flow from code: the likely path from reading the code, not a recorded run"
 
+private const val SHORT_LIST = 3
+
 /** Choosing a flow numbers its steps and shows only those. */
 private fun flowItems(service: CodeMapService): List<AnAction> {
     val model = service.model ?: return emptyList()
     if (!model.flowsSearched) return listOf(Do(if (service.busy) "Looking for Flows…" else "Find Entry Points", enabled = { !service.busy }) { service.findEntryPoints() })
-    val flows = model.flows.map { flow ->
+    // A short list needs no suggestion.
+    val first = if (model.flows.size > SHORT_LIST) service.whereToStart else emptyList()
+    fun item(flow: MapFlow, left: Int? = null): AnAction {
         val counts = listOfNotNull(
-            count(flow.steps.size, "step"), flow.lookHard.takeIf { it > 0 }?.let { "$it to look hard at" },
+            count(flow.steps.size, "step"), left?.let { "$it left to look hard at" } ?: flow.lookHard.takeIf { it > 0 }?.let { "$it to look hard at" },
             flow.notFollowed.takeIf { it > 0 }?.let { "${count(it, "call")} not followed" },
         )
-        Pick(flow.label, { service.options.flow == flow.id }, counts.joinToString(", ")) { service.chooseFlow(flow.id) }
+        return Pick(flow.label, { service.options.flow == flow.id }, counts.joinToString(", ")) { service.chooseFlow(flow.id) }
     }
     val more = if (model.flowsComplete) emptyList() else listOf(Do("There May Be More: the Search Stops After $MAX_FLOW_MEMBERS Methods", enabled = { false }) { })
-    return listOf(Pick("All Flows", { service.options.flow == null }) { service.chooseFlow(null) }, Separator.create("Flow from code")) + flows + more
+    val start = if (first.isEmpty()) emptyList() else listOf(Separator.create("Where to start")) + first.map { item(it.flow, it.left) }
+    val others = model.flows - first.map { it.flow }.toSet()
+    return listOf(Pick("All Flows", { service.options.flow == null }) { service.chooseFlow(null) }) + start + Separator.create("Flow from code") + others.map { item(it) } + more
 }
 
 /** In the menu of the tool window, because these are needed rarely. */

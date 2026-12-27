@@ -95,6 +95,7 @@ class TreeMapView(private val events: MapEvents) : MapView {
 
     data class Entry(
         val text: String, val detail: String, val id: String,
+        /** With [collapsed], a click opens or closes it. */
         val tooltip: String? = null, val hasMenu: Boolean = false, val collapsed: Boolean = false, val callersOf: String? = null,
     )
 
@@ -126,7 +127,7 @@ internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
     }
 
     fun methodNode(member: PictureMember) =
-        node(TreeMapView.Entry(member.label, (member.tags.map { it.text } + reviewText(member.reviewed)).joinToString(", "), member.id, member.hover(), hasMenu = true), calls(member.id))
+        node(TreeMapView.Entry(member.label, (member.tags.map { it.text } + reviewText(member.reviewed)).joinToString(", "), member.id, member.hover(), hasMenu = member.folded == null, collapsed = member.folded != null), calls(member.id))
 
     fun classNode(cls: PictureClass): DefaultMutableTreeNode = node(
         TreeMapView.Entry(cls.named(), (cls.notes + cls.flags + reviewText(cls.reviewed)).joinToString(", "), cls.id, hasMenu = true),

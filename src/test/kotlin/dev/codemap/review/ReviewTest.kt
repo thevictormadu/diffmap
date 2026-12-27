@@ -7,6 +7,7 @@ import dev.codemap.model.AttentionLevel
 import dev.codemap.model.ClassKind
 import dev.codemap.model.MapClass
 import dev.codemap.model.MapFile
+import dev.codemap.model.MapFlow
 import dev.codemap.model.MapMember
 import dev.codemap.model.MapModel
 import dev.codemap.model.MemberKind
@@ -89,6 +90,15 @@ class ReviewTest {
         assertTrue(log.isReviewed(Reviewable("A#m3999()", "h", false)))
         repeat(9) { log.setReviewed(a.copy(hash = "v$it"), all, true) }
         assertEquals("v4+ v5+ v6+ v7+ v8+", log.marks[a.id])
+    }
+
+    @Test
+    fun `the flows with the most left to look hard at come first`() {
+        fun flow(id: String, vararg steps: String) = MapFlow(id, id, steps.toList())
+        val flows = listOf(flow("long", "a", "b", "x", "y"), flow("short", "a", "b"), flow("most", "a", "b", "c"), flow("one", "c"), flow("none", "x"))
+        assertEquals(listOf("most" to 3, "short" to 2, "long" to 2), whereToStart(flows, setOf("a", "b", "c")).map { it.flow.id to it.left })
+        assertEquals("What was reviewed no longer counts", listOf("one", "most"), whereToStart(flows, setOf("c")).map { it.flow.id })
+        assertEquals(emptyList<StartHere>(), whereToStart(flows, emptySet()))
     }
 
     @Test

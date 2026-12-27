@@ -1,4 +1,4 @@
-import { BUTTON, HEADER, NOTE, ROW, callsText, tickRoom, type Layout, type PlacedCalls, type PlacedEdge, type PlacedMember, type Point, type Rect } from './layout';
+import { BUTTON, HEADER, NOTE, ROW, callsText, leadRoom, tickRoom, type Layout, type PlacedCalls, type PlacedEdge, type PlacedMember, type Point, type Rect } from './layout';
 import { type NameKind, type PlacedName } from './names';
 import type { Picture, PictureClass, Status } from './picture';
 
@@ -188,13 +188,14 @@ function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember):
       svg('circle', { cx, cy: y + height / 2, r: 7 }),
       svg('path', { d: `M${cx - 3.5} ${y + height / 2} h7 M${cx} ${y + height / 2 - 3.5} v7` }));
   const box: Rect = { x, y, width, height };
+  const isRow = typeof member.folded === 'boolean';
   return svg('g', {
-    class: `member nav ${statusClass(member.status)}${member.reviewed ? ' reviewed' : ''}`, 'data-id': member.id, role: 'button',
+    class: `member nav ${statusClass(member.status)}${member.reviewed ? ' reviewed' : ''}${isRow ? ' fold' : ''}`, 'data-id': member.id, role: 'button',
     'aria-label': [member.label, ...member.tags.map((t) => t.text), ...(member.reviewed === null ? [] : [member.reviewed ? 'reviewed' : 'not reviewed']), ...(member.explanation ? ['has an AI explanation'] : [])].join(', '),
   },
     svg('rect', { ...box, rx: 4, class: 'box' }),
-    ...tick(member.id, member.reviewed, x + 11, y + ROW / 2),
-    svg('text', { x: x + 12 + tickRoom(member.reviewed), y: y + ROW / 2 + 4, class: 'name' }, member.label),
+    ...(isRow ? [chevron(member.id, member.folded!, x + 12, y + ROW / 2)] : tick(member.id, member.reviewed, x + 11, y + ROW / 2)),
+    svg('text', { x: x + 12 + leadRoom(member), y: y + ROW / 2 + 4, class: 'name' }, member.label),
     ...tags.map((tag) => svg('g', { class: `tag ${tag.kind}${tag.action ? ' button' : ''}`, ...(tag.action ? { 'data-action': tag.action } : {}) },
       svg('rect', { x: tag.x, y: tag.y, width: tag.width, height: tag.height, rx: 3 }),
       svg('text', { x: tag.x + 6, y: tag.y + tag.height / 2 + 4 }, tag.text))),

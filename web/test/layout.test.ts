@@ -379,3 +379,18 @@ test('a tick box makes room for itself, and only where there is something to rev
   }
   assert.equal(plain.members.length, ticked.members.length);
 });
+
+test('a row of deleted methods has room for its arrow, and takes the place of the methods it holds', async () => {
+  const picture = pictureOf(fanMap());
+  const cls = picture.classes[0]!;
+  const own = picture.members.filter((m) => m.classId === cls.id);
+  const heightOf = async (p: typeof picture) => (await layoutMap(p, measure)).classes.find((c) => c.cls.id === cls.id)!.height;
+  const row = { ...own[0]!, id: `deleted:${cls.id}`, label: '3 deleted methods', status: 'deleted' as const, tags: [{ text: '3 to look hard at', kind: 'flag' as const, action: null }], folded: true };
+  const gone = [1, 2, 3].map((i) => ({ ...own[0]!, id: `${cls.id}#gone${i}`, label: `gone${i}()`, status: 'deleted' as const, tags: [] }));
+  const folded = { ...picture, members: [...picture.members, row] };
+  const opened = { ...picture, members: [...picture.members, { ...row, folded: false }, ...gone] };
+  assert.ok(await heightOf(folded) < await heightOf({ ...picture, members: [...picture.members, ...gone] }));
+  assert.ok(await heightOf(opened) > await heightOf(folded));
+  const placed = (await layoutMap(folded, measure)).members.find((m) => m.member.id === row.id)!;
+  assert.ok(placed.width >= measure(row.label) + 16 + 24, 'its name and arrow fit');
+});

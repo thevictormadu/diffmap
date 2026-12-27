@@ -83,7 +83,7 @@ svg .class-mark text { fill: var(--muted); font: 700 9.5px ui-monospace, Menlo, 
 .member.status-deleted { --accent: var(--deleted); }
 .member > .box { fill: color-mix(in srgb, var(--accent) 12%, var(--surface)); stroke: var(--accent); }
 .member:hover > .box { fill: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
-.member.status-deleted .name { text-decoration: line-through; }
+.member.status-deleted:not(.fold) .name { text-decoration: line-through; }
 /* Outside the box, which keeps the border that says what changed. */
 .outline { fill: none; stroke: var(--selection); stroke-width: 2.5; pointer-events: none; }
 /* Around the outline while the map is used from the keyboard. */

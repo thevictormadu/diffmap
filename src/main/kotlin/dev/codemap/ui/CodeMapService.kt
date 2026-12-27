@@ -82,7 +82,9 @@ import dev.codemap.model.MemberKind
 import dev.codemap.model.Status
 import dev.codemap.review.ReviewProgress
 import dev.codemap.review.Reviewable
+import dev.codemap.review.StartHere
 import dev.codemap.review.reviewablesOf
+import dev.codemap.review.whereToStart
 import dev.codemap.view.Explainable
 import dev.codemap.view.GroupBy
 import dev.codemap.view.Grouping
@@ -94,9 +96,11 @@ import dev.codemap.view.canBeExplained
 import dev.codemap.view.collapsedAfterRefresh
 import dev.codemap.view.connectionId
 import dev.codemap.view.count
+import dev.codemap.view.deletedRow
 import dev.codemap.view.explainable
 import dev.codemap.view.fileOfAnchor
 import dev.codemap.view.initiallyCollapsed
+import dev.codemap.view.isDeletedRow
 import dev.codemap.view.label
 import dev.codemap.view.project
 import git4idea.repo.GitRepository
@@ -193,9 +197,14 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     private val review = ReviewState.of(project)
     private var toReview = emptyMap<String, Reviewable>()
 
+    internal val reviewables: Set<String> get() = toReview.keys
+
     /** Counts everything there is to review on this map, hidden or not. */
     internal var progress = ReviewProgress(0, 0, 0)
         private set
+
+    /** The flows with the most left to look hard at, the best one to start with first. */
+    internal val whereToStart: List<StartHere> get() = whereToStart(open?.model?.flows.orEmpty(), toReview.values.filter { it.lookHard && !review.log.isReviewed(it) }.map { it.id }.toSet())
 
     var explainNote: ExplainNote? = null
         private set
@@ -344,7 +353,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         requested = start
         reading = true
         val groupBy = groupBy
-        val before = keep?.options ?: options.withFlow(null).copy(collapsed = emptySet(), classToggles = emptyMap(), since = null)
+        val before = keep?.options ?: options.withFlow(null).copy(collapsed = emptySet(), classToggles = emptyMap(), since = null, unfolded = emptySet())
         if (open == null) say("Reading the code…")
         launchWork {
             explanations.load()
@@ -578,6 +587,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
             if (open?.showsOnlyFlow != true) next = next.copy(absent = next.absent - id)
             if (file.test) next = next.copy(tests = true)
             if (next.since?.let { id !in around(model, it) } == true && projection?.picture?.members?.none { it.id == id } == true) next = next.copy(since = null)
+            if (member?.status == Status.DELETED) next = next.copy(unfolded = next.unfolded + deletedRow(member.classId))
             if (member != null) {
                 val own = next.togglesOf(member.classId)
                 if (!own.shows(member.kind)) next = next.copy(classToggles = next.classToggles + (member.classId to own.with(member.kind)))
@@ -601,7 +611,10 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
 
     // What the developer does on the map
 
-    override fun toggle(id: String) = change { options -> options.collapsing { if (id in it) it - id else it + id } }
+    override fun toggle(id: String) = change { options ->
+        fun Set<String>.flipped() = if (id in this) this - id else this + id
+        if (isDeletedRow(id)) options.copy(unfolded = options.unfolded.flipped()) else options.collapsing { it.flipped() }
+    }
     override fun showCallers(id: String) = grow(id, added = { it.callersOf(id) }) { it.addCallers(id) }
     override fun showCallees(id: String) = grow(id, added = { it.calledBy(id) }) { it.addCallees(id) }
     override fun showImplementations(id: String) = grow(id, added = { it.calledBy(id) }) { it.addImplementations(id) }
@@ -674,7 +687,9 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         }
     }
 
-    override fun openMenu(id: String, at: RelativePoint) = showMapMenu(this, id, at)
+    override fun openMenu(id: String, at: RelativePoint) {
+        if (!isDeletedRow(id)) showMapMenu(this, id, at)
+    }
 
     internal fun member(id: String): MapMember? = open?.model?.members?.firstOrNull { it.id == id }
     internal fun isClass(id: String) = open?.model?.classes.orEmpty().any { it.id == id }
@@ -754,7 +769,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         fun open(what: Explainable) = if (what in leftOut) false.also { left += what } else explanationOf(what)?.outOfDate != false
         return Unexplained(
             // What is dimmed is not part of the view.
-            picture.members.filter { flow == null || picture.flow?.only == true || it.id in flow.steps }.map { members.getValue(it.id) }.filter { it.canBeExplained() && open(it.explainable()) },
+            picture.members.filter { flow == null || picture.flow?.only == true || it.id in flow.steps }.mapNotNull { members[it.id] }.filter { it.canBeExplained() && open(it.explainable()) },
             picture.edges.filter { it.id in projection.arrows && (picture.flow == null || picture.flow.only || it.id in picture.flow.edges) }
                 .filter { it.from in members && it.to in members }
                 .flatMap { projection.arrows.getValue(it.id) }.filter { edge -> edge.explainable(members)?.let(::open) == true }.distinctBy { it.connectionId() },
