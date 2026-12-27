@@ -379,18 +379,18 @@ Build in seven phases, and stop at the end of each one for the developer to try 
 
 ### Phase 2: the first usable map
 
-- [ ] Draw real changes with file, class and method boundaries
-- [ ] Add **Map changes** to the Commit view, with a shortcut and the scope menu
-- [ ] Add **Map from this method** to the editor’s right-click menu, with a shortcut
-- [ ] Add **Start from here** and Back
-- [ ] Open code on click, highlight callers and callees, and offer the before-and-after diff
-- [ ] Add the three member toggles and the per-class override
-- [ ] Add **Group by** package, module and none, with groups that collapse
-- [ ] Add the **Expand** button, and shrink back when a method is clicked
-- [ ] Check docking at the bottom and as a separate window, with the position remembered
-- [ ] Add zoom, fit, find, collapse and expand by one step
-- [ ] Show counts for everything hidden or unresolved
-- [ ] Make it work by keyboard: arrow keys move, Enter opens the code
+- [x] Draw real changes with file, class and method boundaries
+- [x] Add **Map changes** to the Commit view, with a shortcut and the scope menu
+- [x] Add **Map from this method** to the editor’s right-click menu, with a shortcut
+- [x] Add **Start from here** and Back
+- [x] Open code on click, highlight callers and callees, and offer the before-and-after diff
+- [x] Add the three member toggles and the per-class override
+- [x] Add **Group by** package, module and none, with groups that collapse
+- [x] Add the **Expand** button, and shrink back when a method is clicked
+- [x] Check docking at the bottom and as a separate window, with the position remembered
+- [x] Add zoom, fit, find, collapse and expand by one step
+- [x] Show counts for everything hidden or unresolved
+- [x] Make it work by keyboard: arrow keys move, Enter opens the code
 - [ ] Install the plugin in the everyday IntelliJ IDEA on the MacBook and use it on real changes
 
 **Done when:** the developer can map uncommitted, staged and branch changes in a personal or open-source Spring project, and reach any changed method in one click from its box. Mapping from the caret works on a method with no changes at all. Flipping a toggle keeps every file in the same column and order, moving neighbours only to make room.
