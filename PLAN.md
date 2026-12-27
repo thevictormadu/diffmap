@@ -607,6 +607,7 @@ What the trial showed, the same in 2025.3.1 and 2026.3.2:
 Asked for after Phase 11. It changes how the map is drawn, not what is on it.
 
 - [x] Mark interfaces and abstract classes before the class name. The kind comes from the code: `abstract` or `sealed` where the language has it, and `ABC`, `ABCMeta` or an abstract method in Python.
+- [x] Make group boxes the quietest outline, with a light tint inside, and files a step darker
 
 ### Phase 12: C# in Rider
 

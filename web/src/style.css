@@ -23,10 +23,13 @@ svg text { fill: var(--foreground); font-size: 13px; user-select: none; }
 .button:hover > path, .button:hover > circle { fill: var(--foreground); }
 svg text.note, svg text.layer { fill: var(--muted); font-size: 11px; }
 
-.group > .box { fill: none; stroke: var(--muted); stroke-width: 1.25; }
-.group.collapsed > .box { fill: color-mix(in srgb, var(--foreground) 6%, var(--background)); }
+/* The quietest outline on the map. A light tint holds the group together, and its files are a step darker. */
+.group > .box { fill: color-mix(in srgb, var(--foreground) 3%, var(--background)); stroke: color-mix(in srgb, var(--line) 75%, var(--background)); }
+/* A collapsed group is a box to open, so it looks like a file and answers the pointer. */
+.group.collapsed > .box { fill: color-mix(in srgb, var(--foreground) 8%, var(--background)); stroke: var(--line); }
+.group.collapsed:hover > .box { stroke: var(--muted); }
 .group > text.title { font-size: 13px; }
-.file > .box { fill: color-mix(in srgb, var(--foreground) 6%, var(--background)); stroke: var(--line); }
+.file > .box { fill: color-mix(in srgb, var(--foreground) 8%, var(--background)); stroke: var(--line); }
 .file > text.title { fill: var(--muted); }
 .file.callers > .box { stroke-dasharray: 5 4; }
 .class > .box { fill: var(--surface); stroke: var(--line); }
