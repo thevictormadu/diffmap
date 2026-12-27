@@ -616,7 +616,7 @@ Asked for after Phase 11. It changes how the map is drawn, not what is on it.
 - Where both ends of an arrow within a group are crowded, it shares a line at the busier end only. ELK would otherwise join arrows that have nothing in common.
 - Known limit: of 3,000 made-up maps with 77,836 arrows, one still has two lines closer than 2.5 px. A method there is crowded with calls to and from its own file.
 - In a half-screen panel, before and after: 100 methods 1699 and 1728 px wide, both opening at 44%. Two groups 872 and 880 px, opening at 87% and 86%. A map where one method calls eleven others 746 and 736 px, both at 100%. Laying out takes at most 4 ms longer.
-- Pictures: [before](docs/arrows/before-light.jpg) and [after](docs/arrows/after-light.jpg), [before in dark](docs/arrows/before-dark.jpg) and [after in dark](docs/arrows/after-dark.jpg), [IntelliJ IDEA](docs/arrows/java-2026.3.2.png).
+- Pictures: [before](docs/arrows/before-light.jpg) and [after](docs/arrows/after-light.jpg), [before in dark](docs/arrows/before-dark.jpg) and [after in dark](docs/arrows/after-dark.jpg), [IntelliJ IDEA 2025.3.1](docs/arrows/idea-2025.3.1-dark.png) and [2026.3.2](docs/arrows/idea-2026.3.2-light.png).
 
 ### Phase 12: C# in Rider
 
