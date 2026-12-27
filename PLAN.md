@@ -317,6 +317,8 @@ AI is off until the developer turns it on for that project. At work, use only th
 - Show exactly what will be sent before the first request. Skip files that match an exclude list, and mask obvious secrets.
 - Send only the methods being explained, with the names and signatures of what it calls. Do not send the whole project.
 - Explain connections too: why one method calls the other. Only calls that analysis found are sent, each with the code of its caller.
+- While the tool works, the IDE's own progress shows in the status bar, with a cancel button. A notification says when it is done, how much was explained and what was left out.
+- A small mark shows on hover where there is an explanation to read.
 - Explanations take no room above the map. They appear in a pop-up after a short rest on a method, class or line, and at near zoom.
 - Ask for one plain sentence on what the method does, plus one optional warning. Aim for 20 words and no jargon.
 - Accept only IDs already in the model. Discard anything else, and never let AI add an arrow.
