@@ -203,11 +203,10 @@ private class Projector(
                 val methods = filesIn[group.id].orEmpty().flatMap(::methodsIn)
                 PictureGroup(group.id, group.name, group.id in collapsed, methodCount(methods) + stepsIn(methods)?.let { ", $it" }.orEmpty())
             },
-            files = shownFiles.map(::pictureFile) + busy.map(::callersBox),
+            files = shownFiles.map { pictureFile(it, shownClasses) } + busy.map(::callersBox),
             classes = model.classes.filter { it.id in shownClasses }.map { cls ->
-                val title = if (cls.kind in setOf(ClassKind.CLASS, ClassKind.INTERFACE, ClassKind.FILE)) cls.name else "${cls.kind.name.lowercase()} ${cls.name}"
                 val mark = if (cls.kind == ClassKind.INTERFACE) "interface" else "abstract class".takeIf { cls.abstract }
-                PictureClass(cls.id, cls.fileId, cls.parentClassId, title, hiddenChanges(cls), cls.attention?.reasons.orEmpty(), reviewed(cls.id), mark)
+                PictureClass(cls.id, cls.fileId, cls.parentClassId, cls.kindInWords() + cls.name, hiddenChanges(cls), cls.attention?.reasons.orEmpty(), reviewed(cls.id), mark)
             },
             members = open.filter { it.classId !in deleted || it.status != Status.DELETED || it.kind != MemberKind.METHOD }.map(::pictureMember) +
                 rows.flatMap { cls -> listOf(foldedRow(cls)) + open.filter { it in deleted.getValue(cls) }.map(::pictureMember) },
@@ -283,7 +282,7 @@ private class Projector(
             .groupBy { it.kind }.toSortedMap(compareBy { it.name })
             .map { (kind, hidden) -> count(hidden.size, "changed ${kind.name.lowercase()}") + " hidden" }
 
-    private fun pictureFile(file: MapFile): PictureFile {
+    private fun pictureFile(file: MapFile, shownClasses: Set<String>): PictureFile {
         val hasChanges = membersIn[file.id].orEmpty().any { it.status != Status.EXISTING } ||
             classesIn[file.id].orEmpty().any { it.status != Status.EXISTING }
         val notes = listOfNotNull(
@@ -295,8 +294,12 @@ private class Projector(
             "No class or member changed".takeIf { file.status == Status.CHANGED && !hasChanges && model.start == null },
         )
         val tooltip = listOf(file.path, file.packageName, file.module).filter { it.isNotEmpty() }.joinToString("\n")
-        return PictureFile(file.id, file.groupId, file.name, file.layerLabel, tooltip, file.status, notes, fileCollapsed(file))
+        val only = onlyClass(file)?.takeIf { it in shownClasses }?.let(classes::getValue)
+        return PictureFile(file.id, file.groupId, only?.kindInWords().orEmpty() + file.name, file.layerLabel, tooltip, file.status, notes, fileCollapsed(file), only = only?.id)
     }
+
+    /** Another class can still be on the map when it is only in another version of the file than the one that was read first. */
+    private fun onlyClass(file: MapFile) = file.onlyClass?.takeIf { only -> classesIn[file.id].orEmpty().all { it.id == only } }
 
     private fun pictureMember(member: MapMember): PictureMember {
         val gone = member.status == Status.DELETED
@@ -404,6 +407,9 @@ private class Projector(
         return if (changed > 0) count(changed, "changed method") else count(methods.size, "method")
     }
 }
+
+/** Before the name of a record, an enum or an object. An interface has a mark, and a class needs nothing. */
+private fun MapClass.kindInWords() = if (kind in setOf(ClassKind.CLASS, ClassKind.INTERFACE, ClassKind.FILE)) "" else "${kind.name.lowercase()} "
 
 /** Something that can have an explanation. [hash] changes when the code it is about does. */
 data class Explainable(val id: String, val hash: String)

@@ -43,6 +43,19 @@ class MapViewTest : BasePlatformTestCase() {
         assertEquals(listOf(row.id, row.id), toggled)
     }
 
+    fun `test the tree says the name of a file and its only class once`() {
+        val picture = picture()
+        val cls = picture.classes.first { it.mark == "interface" }
+        val entries = buildTree(picture.copy(files = picture.files.map { if (it.id == cls.fileId) it.copy(only = cls.id, label = "repository") else it }))
+            .depthFirstEnumeration().toList().mapNotNull { (it as DefaultMutableTreeNode).userObject as? TreeMapView.Entry }
+        val one = entries.single { "OrderRepository.java" in it.text || it.id == cls.id && !it.text.startsWith("calls") }
+        assertEquals("interface OrderRepository.java", one.text)
+        assertEquals("repository", one.detail)
+        assertEquals("It opens the class and has its menu", cls.id to true, one.id to one.hasMenu)
+        assertEquals("What selects the file finds it too", cls.fileId, one.fileId)
+        assertTrue("Its methods are right below", entries.any { it.text == "save()" })
+    }
+
     fun `test tree lists file, class, method and calls`() {
         val lines = mutableListOf<String>()
         fun walk(node: DefaultMutableTreeNode, depth: Int) {

@@ -33,6 +33,8 @@ data class MapGroup(val id: String, val name: String, val kind: GroupKind)
 /**
  * [layerLabel] is the layer inside a feature package, such as `service`.
  * [layer] comes from a Spring annotation, and is null when there is none.
+ * [onlyClass] is the class that is all there is in the file and has its name. That is decided from the whole file, not from
+ * what is on the map, and is null when the language cannot tell.
  */
 @Serializable
 data class MapFile(
@@ -46,6 +48,7 @@ data class MapFile(
     val packageName: String = "",
     val module: String = "",
     val layer: String? = null,
+    val onlyClass: String? = null,
 ) {
     val name: String get() = path.substringAfterLast('/')
 }

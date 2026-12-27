@@ -34,6 +34,7 @@ import dev.codemap.view.deletedRow
 import dev.codemap.view.initiallyCollapsed
 import dev.codemap.view.project
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -370,6 +371,24 @@ class ProjectionTest {
         assertEquals("Folders too", listOf("mail", "order/part0", "order/part1"), names(30) { i -> if (i < 3) "/shop/mail" else "/shop/order/part${i % 2}" }.sorted())
         val labels = draw(model = many(30, 1) { i -> if (i < 3) "shop.mail" else "shop.order.part${i % 2}.data" }).picture.files.mapNotNull { it.label }.distinct()
         assertEquals("The label is what the group does not say", listOf("data"), labels)
+    }
+
+    @Test fun `a file with only its own class is one box, whatever is switched off or opened`() {
+        val whole = model.copy(files = model.files.map { if (it.path == "b/Pay.java") it.copy(onlyClass = "Pay", alsoUnstaged = true) else it },
+            classes = model.classes.map { if (it.id == "Pay") it.copy(kind = ClassKind.RECORD) else it })
+        fun one(options: ViewOptions = ViewOptions(), of: MapModel = whole) = draw(options, model = of).picture.files.single { it.id == "b/Pay.java" }
+        assertEquals("Pay", one().only)
+        assertEquals("What only the class said is in the one name", "record Pay.java", one().name)
+        assertEquals("What the file said stays", listOf("Also has unstaged edits"), one().notes)
+        assertNull("The others are as they were", draw(model = whole).picture.files.first { it.id != "b/Pay.java" }.only)
+        val drawn = draw(model = whole).picture
+        assertEquals("Only the drawing differs", draw(model = model).picture.let { it.members to it.edges }, drawn.members to drawn.edges)
+        for (all in listOf(true, false)) assertEquals("Pay", one(ViewOptions(toggles = Toggles(constructors = all, fields = all, accessors = all))).only)
+        assertNull("Collapsed, it is only the file", one(ViewOptions(collapsed = setOf("b/Pay.java"))).only)
+        assertEquals("Pay.java", one(ViewOptions(collapsed = setOf("b/Pay.java"))).name)
+        // It came from another version of the file.
+        val second = whole.copy(classes = whole.classes + MapClass("Other", "b/Pay.java", null, "Other", ClassKind.CLASS, Status.CHANGED))
+        assertNull(one(of = second).only)
     }
 
     @Test fun `recursion stays and an arrow remembers its calls`() {

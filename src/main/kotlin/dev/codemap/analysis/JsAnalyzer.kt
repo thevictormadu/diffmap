@@ -1,7 +1,9 @@
 package dev.codemap.analysis
 
 import com.intellij.lang.javascript.JavaScriptSupportLoader
+import com.intellij.lang.ecmascript6.psi.ES6ExportDeclaration
 import com.intellij.lang.javascript.psi.JSFile
+import com.intellij.lang.javascript.psi.ecma6.TypeScriptModule
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
@@ -41,6 +43,10 @@ internal class JsAnalyzer : LanguageAnalyzer {
     }
 
     override fun classesIn(file: PsiFile) = (file as? JSFile)?.let { layoutOf(it).boxes }.orEmpty()
+
+    /** Most of what is outside a class has a row, and with that a box for the file. What is only passed on or described has none. */
+    override fun hasOnlyClasses(file: PsiFile) =
+        file.children.none { it is TypeScriptModule || it is ES6ExportDeclaration && it.fromClause != null }
 
     /** The folder, because there are no packages. */
     override fun packageOf(file: PsiFile) = "/" + pathInProject(file).substringBeforeLast('/', "")

@@ -91,3 +91,32 @@ test('a name that does not fit is shortened, and says so', () => {
   assert.equal(shortened('OrderService.java', 110, measure), 'OrderService…', 'half an ending is left out');
   assert.equal(shortened('OrderService.java', 20, measure), undefined, 'too little to say anything');
 });
+
+test('one box for a file and its class has one name, beside its marks and its menu', async () => {
+  const picture = pictureOf(randomMap(3));
+  for (const f of picture.files) {
+    const own = picture.classes.filter((c) => c.fileId === f.id);
+    if (own.length === 1) Object.assign(f, { only: own[0]!.id, label: 'service', name: `${own[0]!.title}.java` });
+  }
+  picture.classes.forEach((c) => { c.flags = ['A reason that is long enough to leave room for the layer beside any name']; });
+  const layout = await layoutMap(picture, measure);
+  const merged = layout.classes.filter((c) => c.as);
+  assert.ok(merged.length > 0);
+  let labels = 0;
+  for (const scale of SCALES) {
+    const names = placeNames(layout, scale, measure);
+    names.forEach((a, i) => names.slice(i + 1).forEach((b) => assert.ok(!overlap(a, b), `${a.full} and ${b.full} at ${scale}`)));
+    for (const { cls, as, ...box } of merged) {
+      assert.equal(names.filter((n) => n.id === as!.id).length, 0, 'everything on it belongs to the class');
+      const own = names.filter((n) => n.id === cls.id);
+      const said = own.filter((n) => n.kind !== 'layer');
+      assert.ok(said.length <= 1 && said.every((n) => n.full === as!.name));
+      if (own.some((n) => n.kind === 'layer')) {
+        labels++;
+        if (scale >= READABLE) assert.equal(said[0]?.text, as!.name, 'the layer gives way before the name does');
+      }
+      if (scale >= READABLE) for (const n of own) assert.ok(n.x + n.width <= (box.x + box.width - 24) * scale + 0.01, 'the menu stays free');
+    }
+  }
+  assert.ok(labels > 0);
+});

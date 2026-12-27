@@ -394,3 +394,35 @@ test('a row of deleted methods has room for its arrow, and takes the place of th
   const placed = (await layoutMap(folded, measure)).members.find((m) => m.member.id === row.id)!;
   assert.ok(placed.width >= measure(row.label) + 16 + 24, 'its name and arrow fit');
 });
+
+test('a file and its only class are one box, with everything both had', async () => {
+  const two = pictureOf(large as unknown as MapModel);
+  const byFile = new Map(two.files.map((f) => [f.id, two.classes.filter((c) => c.fileId === f.id)]));
+  const one: Picture = { ...two,
+    files: two.files.map((f, i) => ({ ...f, label: 'service', notes: i % 2 ? ['Also has unstaged edits'] : [], only: byFile.get(f.id)!.length === 1 ? byFile.get(f.id)![0]!.id : null })),
+    classes: two.classes.map((c, i) => ({ ...c, mark: i % 3 ? null : 'interface', reviewed: i % 2 ? null : false, notes: ['1 changed field hidden'], flags: i % 4 ? ['Constructor changed'] : ['A reason that is long enough to leave room for the layer beside any name'] })) };
+  const [before, after] = [await layoutMap({ ...one, files: one.files.map((f) => ({ ...f, only: null })) }, measure), await layoutMap(one, measure)];
+  let [merged, beside, below] = [0, 0, 0];
+  for (const c of after.classes) {
+    const file = after.files.find((f) => f.file.id === c.cls.fileId)!;
+    const own = after.members.filter((m) => m.member.classId === c.cls.id);
+    const old = before.files.find((f) => f.file.id === file.file.id)!;
+    if (!file.file.only) {
+      assert.ok(!c.as && inside(c, file));
+      continue;
+    }
+    merged++;
+    assert.equal(c.as, file.file);
+    assert.deepEqual([c.x, c.y, c.width, c.height], [file.x, file.y, file.width, file.height], 'they are the same box');
+    const notes = file.file.notes.length + 2;
+    for (const m of own) assert.ok(inside(m, c) && m.y >= c.y + 26 + notes * 16, 'methods come after every note');
+    assert.ok(file.height < old.height, 'and it is lower than two');
+    assert.ok(c.width >= 12 + 16 + (c.cls.reviewed === null ? 0 : 20) + (c.cls.mark ? 18 : 0) + measure(file.file.name) + (file.file.label ? measure('service') : 0) + 16, 'the header has room for all of it');
+    assert.ok(file.file.label === 'service' || file.file.notes[0] === 'service', 'the layer is in the header or on a line of its own');
+    file.file.label ? beside++ : below++;
+  }
+  assert.ok(merged > 0 && beside > 0 && below > 0, `${beside} beside, ${below} below`);
+  assert.equal(after.members.length, before.members.length);
+  assert.equal(after.edges.length, before.edges.length);
+  assert.deepEqual(arrowsOverMethods(after), []);
+});

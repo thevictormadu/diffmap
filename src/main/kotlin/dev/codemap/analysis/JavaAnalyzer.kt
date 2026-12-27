@@ -23,6 +23,7 @@ internal class JavaAnalyzer : LanguageAnalyzer {
         PsiFileFactory.getInstance(project).createFileFromText("Version.java", JavaLanguage.INSTANCE, text, false, false)
 
     override fun classesIn(file: PsiFile) = (file as? PsiJavaFile)?.let(::classesIn).orEmpty().map(::JavaClass)
+    override fun hasOnlyClasses(file: PsiFile) = (file as? PsiJavaFile)?.classes.orEmpty().all { it.qualifiedName != null }
     override fun packageOf(file: PsiFile) = (file as? PsiJavaFile)?.packageName.orEmpty()
     override fun layerOf(file: PsiFile) = (file as? PsiJavaFile)?.springLayer()
 

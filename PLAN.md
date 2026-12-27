@@ -74,7 +74,7 @@ FILE EmailSender.java
 
 Rules for the boundaries:
 
-- Draw both the file frame and the class box, even when a file holds one class. The label on the frame is the file name.
+- Draw the file frame and the class box. The label on the frame is the file name. Only when the class is all there is in the file, and has its name, are they one box: see “One box for a file and its only class”.
 - Draw a nested class inside its outer class. Draw an anonymous class or lambda inside the method that declares it, not as a separate class.
 - Arrows run from the calling method to the method it calls. They may cross boundaries but never pass over a method box.
 - Mark interfaces with a circled “I” and abstract classes with a circled “A”, in grey with a solid ring. Label records and enums in words. Show package and module names only as a quiet line on the file frame.
@@ -762,6 +762,28 @@ before the next one starts.
   - The tree has the same row, and the same menu and line.
 
   Pictures are in [docs/large-maps](docs/large-maps): `deleted-folded`, `deleted-open` and `where-to-start`. No expected test result changed, and the map of the sample project is the same as after step 3, pixel for pixel.
+
+**One box for a file and its only class**
+
+Asked for in a side chat, after step 4. It replaces the earlier rule to always draw both boxes.
+
+- [x] Draw one box when a file holds just one class with the same name
+
+  How it works now.
+
+  - One box when the file has exactly one class, with the name of the file, and nothing else at the top. A nested class counts as a second one, because it has a box of its own.
+  - That is decided from the whole file and kept with the file (`onlyClass`), so opening a method or switching fields on never changes it. A deleted class or function that is still on the map also keeps both boxes.
+  - Each language says whether there is code outside the class. One that cannot tell keeps both boxes. C# does not say yet, so step 3 of C# has to.
+  - The header has the fold arrow, the review tick, the I or A mark, the file name, the layer and the menu of the class. A record, enum or object keeps its word, as in `record Order.java`. Notes of the file come before those of the class.
+  - The layer gets its own line when it would make the box wider. In the header it made the sample open at 52% in place of 56%.
+  - Folded, it is the same file box as before. Ids, arrows, search, reviews and explanations did not change. The tree does the same, and says `interface OrderRepository.java`.
+
+  | Map | Before | After |
+  |---|---|---|
+  | Sample project, 700 pixels wide | 1252 × 1418, opens at 56% | 1166 × 1162, opens at 60% |
+  | 100 methods, all files open, 19 of 28 files as one box (estimated text widths) | 1746 × 2401, mean box 216 × 218, 40% | 1781 × 2261, mean box 220 × 192, 39% |
+
+  The larger one gets slightly wider, because the arrow, the ending of the file name and the menu now share a row. Pictures are in [docs/large-maps](docs/large-maps): `one-box-light` and `one-box-dark`. No expected result changed.
 
 The tree view gets an equivalent wherever that makes sense.
 

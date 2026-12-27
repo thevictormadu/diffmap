@@ -30,6 +30,9 @@ internal class PyAnalyzer : LanguageAnalyzer {
         PsiFileFactory.getInstance(project).createFileFromText("Version.py", PythonLanguage.getInstance(), text, false, false)
 
     override fun classesIn(file: PsiFile) = (file as? PyFile)?.let { pyLayoutOf(it).boxes }.orEmpty()
+
+    /** Everything else at the top has a row, and with that a box for the file. */
+    override fun hasOnlyClasses(file: PsiFile) = true
     override fun packageOf(file: PsiFile) = "/" + pathInProject(file).substringBeforeLast('/', "")
 
     override fun memberOf(declaration: PsiElement) = pyMemberOf(declaration)

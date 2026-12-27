@@ -441,6 +441,41 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertEquals(post.steps.toSet(), window.methods)
     }
 
+    fun `test a file is one box with its only class, and stays so while more is opened`() {
+        // Two classes, of which nothing on the map uses the second.
+        val text = File(root.path, "src/main/java/shop/common/Text.java")
+        text.appendText("\nclass Unseen {\n}\n")
+        val commit = ProcessBuilder("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "Second class", "--", "src/main/java/shop/common/Text.java")
+            .directory(File(root.path)).start()
+        assertEquals(0, commit.waitFor())
+        VfsUtil.markDirtyAndRefresh(false, true, true, root)
+        val service = CodeMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        service.attach(window)
+        settle("No map") { service.model?.flowsSearched == true }
+        fun drawn() = window.picture!!.files.associate { it.id to it.only }
+
+        val first = drawn()
+        assertEquals("shop.order.controller.OrderController", first["src/main/java/shop/order/controller/OrderController.java"])
+        assertNull("It has three classes", first.getValue("src/main/java/shop/order/service/OrderService.java"))
+        val shared = "src/main/java/shop/common/Text.java"
+        assertTrue("$first", shared in first)
+        assertEquals(1, window.picture!!.classes.count { it.fileId == shared })
+        assertNull("It has a class that is not shown", first[shared])
+
+        for (id in window.methods.toList()) {
+            service.showCallers(id)
+            settle("No callers of $id") { true }
+            service.showCallees(id)
+            settle("Nothing called by $id") { true }
+        }
+        assertTrue(drawn().size > first.size)
+        first.forEach { (file, only) -> assertEquals(file, only, drawn()[file]) }
+    }
+
     fun `test deleted methods share a row that opens, also when one of them is looked for`() {
         val service = CodeMapService.of(project)
         val window = Window()

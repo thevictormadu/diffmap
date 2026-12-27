@@ -15,6 +15,8 @@ export interface PictureFile {
   collapsed: boolean;
   /** Set on the box that stands for many callers of one method. */
   callersOf: string | null;
+  /** The class that is drawn as one box with this file, because it is all there is in it. */
+  only?: string | null;
 }
 
 export interface PictureClass {

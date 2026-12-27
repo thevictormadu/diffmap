@@ -9,6 +9,7 @@ import dev.codemap.attention.kotlinReasonsInChange
 import dev.codemap.attention.kotlinReasonsInCode
 import dev.codemap.flow.kotlinEntryLabel
 import org.jetbrains.kotlin.idea.KotlinLanguage
+import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtFile
 
 /**
@@ -25,6 +26,7 @@ internal class KotlinAnalyzer : LanguageAnalyzer {
         PsiFileFactory.getInstance(project).createFileFromText("Version.kt", KotlinLanguage.INSTANCE, text, false, false)
 
     override fun classesIn(file: PsiFile) = (file as? KtFile)?.let(::kotlinClassesIn).orEmpty()
+    override fun hasOnlyClasses(file: PsiFile) = (file as? KtFile)?.declarations.orEmpty().all { it is KtClassOrObject }
     override fun packageOf(file: PsiFile) = (file as? KtFile)?.packageFqName?.asString().orEmpty()
     override fun layerOf(file: PsiFile) = (file as? KtFile)?.kotlinLayer()
 

@@ -56,24 +56,30 @@ export function placeNames(layout: Layout, scale: number, measure: Measure): Pla
     const keep = group.collapsed && scale >= READABLE ? (measure(group.summary, 'tag') + 12) * scale : 0;
     put({ id: group.id, kind: 'group', full: group.name, box, middle: group.collapsed ? box.height / 2 : 15, left: 12 + BUTTON, right: 6, keep }, own);
   }
+  const oneWith = new Map(layout.classes.flatMap(({ cls, as }) => (as ? [[as.id, cls] as const] : [])));
   for (const { file, ...box } of layout.files) {
     const own: PlacedName[] = [];
     inFile.set(file.id, own);
-    const left = 12 + (file.callersOf ? 0 : BUTTON);
+    const cls = oneWith.get(file.id);
+    const left = 12 + (file.callersOf ? 0 : BUTTON) + (cls ? tickRoom(cls.reviewed) + markRoom(cls) : 0);
+    const right = cls ? BUTTON + 8 : 4;
     const layer = file.label && !file.collapsed ? measure(file.label, 'tag') + 12 : 0;
-    const keep = (box.width - left - 4) * scale - layer >= BESIDE ? layer : 0;
-    put({ id: file.id, kind: 'file', full: file.name, box, middle: HEADER / 2, left, right: 4, keep }, inGroup.get(file.groupId ?? '') ?? [], own);
+    // One box says its name only once, so there the layer gives way first.
+    const keep = (box.width - left - right) * scale - layer >= (cls ? measure(file.name, 'title') : BESIDE) ? layer : 0;
+    put({ id: cls?.id ?? file.id, kind: cls ? 'class' : 'file', full: file.name, box, middle: HEADER / 2, left, right, keep }, inGroup.get(file.groupId ?? '') ?? [], own);
   }
   const groupOf = new Map(layout.files.map(({ file }) => [file.id, inGroup.get(file.groupId ?? '') ?? []]));
   const fileNames = new Map(layout.files.map(({ file }) => [file.id, file.name]));
-  for (const { cls, ...box } of layout.classes) {
+  for (const { cls, as, ...box } of layout.classes) {
+    if (as) continue;
     // Far out, a class with the name of its file would only cover the colours of its methods to say it again.
     if (scale < READABLE && fileNames.get(cls.fileId)?.replace(/\.\w+$/, '') === cls.title && inFile.get(cls.fileId)!.length > 0) continue;
     put({ id: cls.id, kind: 'class', full: cls.title, box, middle: HEADER / 2, left: 12 + tickRoom(cls.reviewed) + markRoom(cls), right: BUTTON + 8 },
       groupOf.get(cls.fileId) ?? [], inFile.get(cls.fileId) ?? []);
   }
   for (const { file, ...box } of layout.files) {
-    if (file.label) put({ id: file.id, kind: 'layer', full: file.label, box, middle: HEADER / 2, left: 12, right: 6, inHeader: !file.collapsed }, groupOf.get(file.id)!, inFile.get(file.id)!);
+    const cls = oneWith.get(file.id);
+    if (file.label) put({ id: cls?.id ?? file.id, kind: 'layer', full: file.label, box, middle: HEADER / 2, left: 12, right: cls ? BUTTON + 8 : 6, inHeader: !file.collapsed }, groupOf.get(file.id)!, inFile.get(file.id)!);
   }
   return placed;
 }

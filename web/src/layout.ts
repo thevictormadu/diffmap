@@ -30,7 +30,8 @@ export type Measure = (text: string, style: TextStyle) => number;
 
 export interface PlacedGroup extends Rect { group: PictureGroup }
 export interface PlacedFile extends Rect { file: PictureFile }
-export interface PlacedClass extends Rect { cls: PictureClass }
+/** `as` is the file that it is one box with. */
+export interface PlacedClass extends Rect { cls: PictureClass; as?: PictureFile }
 export interface PlacedTag extends Rect, Tag {}
 export interface PlacedLine extends Point { text: string; kind: 'in-out' | 'ai-title' | 'ai' }
 /** How many calls a box makes and gets that are not drawn. Clicking it draws them. */
@@ -344,7 +345,8 @@ function indexAnchors(picture: Picture): Map<string, string> {
   ]);
 }
 
-function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge[], ports: Ports, measure: Measure, near: boolean, callsAt: Map<string, Calls>): Block {
+function buildBlock(whole: PictureFile, picture: Picture, localEdges: PictureEdge[], ports: Ports, measure: Measure, near: boolean, callsAt: Map<string, Calls>): Block {
+  let file = whole;
   const classesIn = (parent: string | null) =>
     picture.classes.filter((c) => c.fileId === file.id && c.parentClassId === parent);
   const fileOf = (m: PictureMember) => picture.classes.find((c) => c.id === m.classId)!.fileId;
@@ -375,12 +377,12 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
   const members: PlacedMember[] = [];
   const anchors = new Map<string, Rect>();
 
-  /** Places a class at the given corner and returns the y just below it. */
-  const place = (c: PictureClass, x: number, top: number, width: number): number => {
-    const box: PlacedClass = { cls: c, x, y: top, width, height: 0 };
+  /** Places a class at the given corner and returns the y just below it. With `as`, it is one box with that file. */
+  const place = (c: PictureClass, x: number, top: number, width: number, as?: PictureFile): number => {
+    const box: PlacedClass = { cls: c, x, y: top, width, height: 0, ...(as ? { as } : {}) };
     classes.push(box);
     anchors.set(c.id, { x, y: top, width, height: HEADER });
-    const lines = c.notes.length + c.flags.length + (callsAt.has(c.id) ? 1 : 0);
+    const lines = (as?.notes.length ?? 0) + c.notes.length + c.flags.length + (callsAt.has(c.id) ? 1 : 0);
     if (callsAt.has(c.id)) calls.push({ ...callsAt.get(c.id)!, id: c.id, x: x + PAD, y: top + HEADER - 4 + (lines - 1) * NOTE, width: callsRoom(c.id) });
     let y = top + HEADER + lines * NOTE + (lines > 0 ? GAP : 0);
     for (const m of membersOf(c)) {
@@ -407,14 +409,24 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
     return top + box.height;
   };
 
-  const inner = contentWidth + 2 * PAD;
+  const only = picture.classes.find((c) => c.id === file.only);
+  let inner = contentWidth + 2 * PAD;
+  if (only) {
+    const marks = tickRoom(only.reviewed) + markRoom(only) + PAD + BUTTON;
+    inner = Math.max(classWidth(only), 2 * PAD + Math.max(BUTTON + measure(file.name, 'title') + marks, ...[...file.notes, file.label ?? ''].map((n) => measure(n, 'tag'))));
+    // The layer never makes one box wider than its name and its methods do. It gets a line of its own instead.
+    if (file.label && 2 * PAD + headerWidth + marks > inner) file = { ...file, label: null, notes: [file.label, ...file.notes] };
+  }
   anchors.set(file.id, { x: 0, y: 0, width: inner, height: HEADER });
   const notes = file.notes.length + (callsAt.has(file.id) ? 1 : 0);
   if (callsAt.has(file.id)) calls.push({ ...callsAt.get(file.id)!, id: file.id, x: PAD, y: HEADER + (notes - 1) * NOTE, width: callsRoom(file.id) });
   let y = HEADER + notes * NOTE + (notes > 0 ? GAP : 0);
-  for (const c of classesIn(null)) y = place(c, PAD, y, contentWidth) + PAD;
+  if (only) y = place(only, 0, 0, inner, file);
+  else for (const c of classesIn(null)) y = place(c, PAD, y, contentWidth) + PAD;
 
   const { routed, gutter } = routeLocalEdges(localEdges, anchors, ports, inner);
+  // One box also has the room for arrows between its own methods, so its menu is in the corner.
+  if (only) classes[0]!.width = inner + gutter;
   return { file, width: inner + gutter, height: y, classes, members, anchors, calls, localEdges: routed };
 }
 

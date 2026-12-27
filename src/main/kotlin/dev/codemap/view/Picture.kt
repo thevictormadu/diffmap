@@ -32,7 +32,10 @@ data class PictureFlow(
 @Serializable
 data class PictureGroup(val id: String, val name: String, val collapsed: Boolean, val summary: String)
 
-/** [callersOf] is set on the box that stands for many callers of one method. */
+/**
+ * [callersOf] is set on the box that stands for many callers of one method.
+ * [only] is the class that is drawn as one box with this file, because it is all there is in it.
+ */
 @Serializable
 data class PictureFile(
     val id: String,
@@ -44,6 +47,7 @@ data class PictureFile(
     val notes: List<String>,
     val collapsed: Boolean,
     val callersOf: String? = null,
+    val only: String? = null,
 )
 
 /** [mark] is `interface` or `abstract class`, and is drawn as a letter in a circle before the [title]. */

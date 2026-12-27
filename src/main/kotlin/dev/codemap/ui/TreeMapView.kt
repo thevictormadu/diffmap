@@ -87,7 +87,7 @@ class TreeMapView(private val events: MapEvents) : MapView {
 
     override fun select(id: String) {
         val node = TreeUtil.treeNodeTraverser(treeModel.root as DefaultMutableTreeNode).filterIsInstance<DefaultMutableTreeNode>()
-            .firstOrNull { (it.userObject as? Entry)?.id == id } ?: return
+            .firstOrNull { node -> (node.userObject as? Entry)?.let { it.id == id || it.fileId == id } == true } ?: return
         TreeUtil.selectPath(tree, TreeUtil.getPathFromRoot(node))
     }
 
@@ -97,6 +97,8 @@ class TreeMapView(private val events: MapEvents) : MapView {
         val text: String, val detail: String, val id: String,
         /** With [collapsed], a click opens or closes it. */
         val tooltip: String? = null, val hasMenu: Boolean = false, val collapsed: Boolean = false, val callersOf: String? = null,
+        /** The file that this class is drawn as one with. */
+        val fileId: String? = null,
     )
 
     private class EntryRenderer : ColoredTreeCellRenderer() {
@@ -129,18 +131,23 @@ internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
     fun methodNode(member: PictureMember) =
         node(TreeMapView.Entry(member.label, (member.tags.map { it.text } + reviewText(member.reviewed)).joinToString(", "), member.id, member.hover(), hasMenu = member.folded == null, collapsed = member.folded != null), calls(member.id))
 
-    fun classNode(cls: PictureClass): DefaultMutableTreeNode = node(
-        TreeMapView.Entry(cls.named(), (cls.notes + cls.flags + reviewText(cls.reviewed)).joinToString(", "), cls.id, hasMenu = true),
+    fun about(file: PictureFile) = listOfNotNull(file.status.name.lowercase().takeIf { it != "existing" }, file.label) + file.notes
+
+    /** With [file], the class is drawn as one with it, under the name of the file. */
+    fun classNode(cls: PictureClass, file: PictureFile? = null): DefaultMutableTreeNode = node(
+        TreeMapView.Entry(
+            if (file == null) cls.named() else listOfNotNull(cls.mark, file.name).joinToString(" "),
+            (file?.let(::about).orEmpty() + cls.notes + cls.flags + reviewText(cls.reviewed)).joinToString(", "), cls.id, file?.tooltip, hasMenu = true, fileId = file?.id,
+        ),
         calls(cls.id) + picture.members.filter { it.classId == cls.id }.map(::methodNode) +
-            picture.classes.filter { it.parentClassId == cls.id }.map(::classNode),
+            picture.classes.filter { it.parentClassId == cls.id }.map { classNode(it) },
     )
 
-    fun fileNode(file: PictureFile) = node(
+    fun fileNode(file: PictureFile) = classes[file.only]?.let { classNode(it, file) } ?: node(
         TreeMapView.Entry(
-            file.name, (listOf(file.status.name.lowercase().takeIf { it != "existing" }, file.label) + file.notes).filterNotNull().joinToString(", "),
-            file.id, collapsed = file.collapsed, callersOf = file.callersOf,
+            file.name, about(file).joinToString(", "), file.id, collapsed = file.collapsed, callersOf = file.callersOf,
         ),
-        calls(file.id) + picture.classes.filter { it.fileId == file.id && it.parentClassId == null }.map(::classNode),
+        calls(file.id) + picture.classes.filter { it.fileId == file.id && it.parentClassId == null }.map { classNode(it) },
     )
 
     val groups = picture.groups.map { it.id }.toSet()

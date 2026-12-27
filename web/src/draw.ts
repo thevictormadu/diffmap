@@ -83,6 +83,11 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
       ...(group.collapsed ? [svg('text', { x: x + width - 12, y: middle + 4, class: 'note', 'text-anchor': 'end' }, group.summary)] : [])));
   }
   for (const { file, x, y, width, height } of layout.files) {
+    // One box with its class, which lies over it and has the rest.
+    if (file.only) {
+      root.append(svg('g', { class: `file only ${statusClass(file.status)}`, 'data-id': file.id }, svg('rect', { x, y, width, height, rx: 8, class: 'box' })));
+      continue;
+    }
     root.append(svg('g', {
       class: `file ${statusClass(file.status)}${file.collapsed ? ' collapsed nav' : ''}${file.callersOf ? ' callers' : ''}`, 'data-id': file.id,
       ...(file.callersOf ? { 'data-callers': file.callersOf } : {}),
@@ -92,17 +97,21 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
       ...(file.callersOf ? [] : [chevron(file.id, file.collapsed, x + 12, y + 13)]),
       ...noteLines(file.notes, x + 12, y + HEADER)));
   }
-  for (const { cls, x, y, width, height } of layout.classes) {
-    root.append(svg('g', { class: 'class', 'data-id': cls.id },
-      svg('rect', { x, y, width, height, rx: 5, class: 'box' }),
-      ...tick(cls.id, cls.reviewed, x + 12, y + HEADER / 2),
-      ...classMark(cls.mark, x + 12 + tickRoom(cls.reviewed), y + HEADER / 2),
+  for (const { cls, as, x, y, width, height } of layout.classes) {
+    const left = x + 12 + (as ? BUTTON : 0);
+    const above = as?.notes ?? [];
+    root.append(svg('g', { class: `class${as ? ' only' : ''}`, 'data-id': cls.id },
+      ...(as ? [svg('title', {}, as.tooltip)] : []),
+      svg('rect', { x, y, width, height, rx: as ? 8 : 5, class: 'box' }),
+      ...(as ? [chevron(as.id, false, x + 12, y + HEADER / 2)] : []),
+      ...tick(cls.id, cls.reviewed, left, y + HEADER / 2),
+      ...classMark(cls.mark, left + tickRoom(cls.reviewed), y + HEADER / 2),
       svg('g', { class: 'button', 'data-menu': cls.id },
         svg('title', {}, 'Choose what this class shows'),
         svg('rect', { x: x + width - BUTTON - 6, y: y + 4, width: BUTTON + 2, height: 18, class: 'hit' }),
         ...[0, 5, 10].map((dx) => svg('circle', { cx: x + width - BUTTON - 2 + dx, cy: y + 13, r: 1.4 }))),
-      ...noteLines(cls.notes, x + 12, y + HEADER - 4),
-      ...noteLines(cls.flags, x + 12, y + HEADER - 4 + cls.notes.length * NOTE, 'flag')));
+      ...noteLines([...above, ...cls.notes], x + 12, y + HEADER - 4),
+      ...noteLines(cls.flags, x + 12, y + HEADER - 4 + (above.length + cls.notes.length) * NOTE, 'flag')));
   }
   const numbers = numbersOf(layout.edges);
   for (const placed of layout.edges) root.append(drawEdge(placed, numbers.get(placed)));
@@ -129,7 +138,7 @@ export function drawNames(root: SVGSVGElement, names: PlacedName[], scale: numbe
   layer.replaceChildren(...names.map(({ id, kind, text, full, x, y, height, plate }) => {
     const box = root.querySelector(`[data-id="${CSS.escape(id)}"]`);
     return svg('g', { class: `name-of ${styles[kind]}${box?.classList.contains('off-flow') ? ' off-flow' : ''}`, 'data-for': id },
-      svg('title', {}, kind === 'file' ? box?.querySelector('title')?.textContent ?? full : full),
+      svg('title', {}, kind === 'layer' ? full : box?.querySelector(':scope > title')?.textContent ?? full),
       ...(plate ? [svg('rect', { ...plate, class: 'plate' })] : []),
       svg('text', { x, y: y + height / 2 + 4 }, text));
   }));

@@ -5,6 +5,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.search.GlobalSearchScope
+import dev.codemap.model.ClassKind
 
 /**
  * What the map needs to know about one language. Nothing outside an implementation knows the language.
@@ -31,6 +32,10 @@ internal interface LanguageAnalyzer : ChangeRules<CodeClass, CodeMember> {
 
     /** The classes of a file with their nested classes, outer ones first. Empty for a file of another kind. */
     fun classesIn(file: PsiFile): List<CodeClass>
+
+    /** Whether nothing at the top of a file with one class is outside that class, apart from the package and imports. False when that cannot be told. */
+    fun hasOnlyClasses(file: PsiFile): Boolean = false
+
     /** With dots between its parts. A folder, for a language without packages, starts with a slash and has slashes. */
     fun packageOf(file: PsiFile): String = ""
 
@@ -83,6 +88,11 @@ fun canMap(path: String): Boolean = languageFor(path) != null || remoteLanguageF
 internal fun languageFor(path: String): LanguageAnalyzer? = LANGUAGES.extensionList.firstOrNull { it.handles(path) }
 
 internal fun languageOf(element: PsiElement): LanguageAnalyzer? = element.containingFile?.let { languageFor(it.name) }
+
+/** For [dev.codemap.model.MapFile.onlyClass]. Nested classes count, because they have boxes of their own. */
+internal fun onlyClassIn(file: PsiFile, path: String, language: LanguageAnalyzer): String? =
+    language.classesIn(file).singleOrNull()
+        ?.takeIf { it.kind != ClassKind.FILE && it.name == path.substringAfterLast('/').substringBeforeLast('.') && language.hasOnlyClasses(file) }?.id
 
 /** The member that [declaration] belongs to, in whatever language it is written. */
 internal fun codeMemberOf(declaration: PsiElement): CodeMember? = languageOf(declaration)?.memberOf(declaration)

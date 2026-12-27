@@ -169,13 +169,16 @@ class MapBuilder(private val project: Project) {
         fun classes(file: PsiFile?, of: LanguageAnalyzer?) = file?.let { of?.classesIn(it) }.orEmpty()
         val place = code.placeOf(root, path)
         val (file, itsLanguage) = if (new != null) new to language else old to oldLanguage
+        val comparison = compare(classes(old, oldLanguage), classes(new, language), language.takeIf { it === oldLanguage })
+        // What was deleted is on the map too, so then the file holds more than its one class.
+        val onlyClass = file?.let { itsLanguage?.let { of -> onlyClassIn(it, path, of) } }?.takeIf { id -> comparison.classes.singleOrNull()?.id == id }
         return compared(
             MapFile(
                 path, path = path, status = statusOf(change), alsoUnstaged = change.alsoUnstaged, test = place.test,
                 packageName = file?.let { itsLanguage?.packageOf(it) }.orEmpty(), module = place.module,
-                layer = file?.let { itsLanguage?.layerOf(it) },
+                layer = file?.let { itsLanguage?.layerOf(it) }, onlyClass = onlyClass,
             ),
-            compare(classes(old, oldLanguage), classes(new, language), language.takeIf { it === oldLanguage }), blame,
+            comparison, blame,
         ) { it.language.reasonsInCode(it) }
     }
 

@@ -35,6 +35,7 @@ internal class GroovyAnalyzer : LanguageAnalyzer, SharesJavaModel {
         PsiFileFactory.getInstance(project).createFileFromText("Version.groovy", GroovyLanguage, text, false, false)
 
     override fun classesIn(file: PsiFile) = (file as? GroovyFile)?.let(::groovyClassesIn).orEmpty()
+    override fun hasOnlyClasses(file: PsiFile) = (file as? GroovyFile)?.isScript == false
     override fun packageOf(file: PsiFile) = (file as? GroovyFile)?.packageName.orEmpty()
     override fun layerOf(file: PsiFile) = (file as? GroovyFile)?.springLayer()
 
