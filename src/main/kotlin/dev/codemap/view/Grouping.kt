@@ -67,13 +67,16 @@ class Grouping private constructor(private val by: GroupBy, private val shared: 
 /** Repeatedly takes the group that the fewest remaining groups call. Ties keep the given order. */
 private fun callersFirst(groups: Collection<MapGroup>, model: MapModel): List<MapGroup> {
     val groupOf = model.fileOfAnchor().mapValues { (_, file) -> file.groupId }
-    val calls = model.edges.map { groupOf[it.from] to groupOf[it.to] }.filter { it.first != it.second }
+    val waiting = groups.map { it.id }.toSet()
+    val calls = model.edges.map { groupOf[it.from] to groupOf[it.to] }.filter { it.first != it.second && it.first in waiting }
+    val from = calls.groupBy({ it.first }, { it.second })
+    val callers = calls.groupingBy { it.second }.eachCount().toMutableMap()
     val left = groups.toMutableList()
     return buildList {
         while (left.isNotEmpty()) {
-            val waiting = left.map { it.id }.toSet()
-            val next = left.minBy { group -> calls.count { it.second == group.id && it.first in waiting } }
+            val next = left.minBy { callers[it.id] ?: 0 }
             left -= next
+            from[next.id].orEmpty().forEach { callers.merge(it, -1, Int::plus) }
             add(next)
         }
     }
