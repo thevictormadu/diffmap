@@ -96,9 +96,9 @@ val testWeb = tasks.register<Exec>("testWeb") {
 /** The tests build a Git repository from the sample project. */
 fun Test.useSamples() {
     inputs.dir("samples").withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.dir("src/test/resources/expected").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir("src/test/resources").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("codemap.samples", file("samples").path)
-    systemProperty("codemap.expected", file("src/test/resources/expected").path)
+    systemProperty("codemap.testData", file("src/test/resources").path)
 }
 tasks.test { useSamples() }
 
@@ -145,4 +145,10 @@ providers.gradleProperty("localIde").orNull?.let { path ->
 }
 
 // Without this the verifier downloads unrelated Marketplace plugins.
-tasks.verifyPlugin { offline = true }
+tasks.verifyPlugin {
+    offline = true
+    // Verifier 1.411 does not see all of the Version Control plugin that 2026.2 split off, so it cannot find the parent of
+    // the Git plugin's own GitRepository class. Only that package is ignored, and Code Map must not use it directly.
+    // `testLocalIde` runs the same code inside the real IDE.
+    ignoredProblemsFile = file("gradle/verifier-ignored.txt")
+}
