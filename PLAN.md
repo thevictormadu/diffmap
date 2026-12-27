@@ -465,6 +465,7 @@ How it works:
 - After a refresh, files that are new to the map follow the 40-method rule. What was open stays open.
 - The tip appears once, on the first map. The IDE remembers that it was read.
 - The measurements are in [docs/phase-6](docs/phase-6/measurements.md).
+- **Accepted limit:** the first 2,000-line map after the IDE starts takes 3.3 to 3.6 seconds, not 3. Refreshes take 1.2 to 1.4 seconds. Accepted on 27 December 2026.
 
 **Done when:** the ZIP installs in a clean IDE, the verifier reports no compatibility errors, and the speed target is met.
 
