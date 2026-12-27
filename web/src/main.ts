@@ -157,6 +157,16 @@ function applyTheme({ dark, colors, fontFamily }: Theme): void {
   root.style.setProperty('--font', `"${fontFamily}", system-ui, sans-serif`);
 }
 
+/** Draws an arrow above the others, so that it can be followed along a line that it shares. */
+function raise(edge: SVGGElement): void {
+  edge.parentElement!.insertBefore(edge, edge.parentElement!.querySelector('.member'));
+}
+
+/** Puts the arrows that stand out, of the flow and of the selected box, back above the pale ones. */
+function raiseLit(): void {
+  for (const lit of ['on-flow', 'on']) map.querySelectorAll<SVGGElement>(`.edge.${lit}`).forEach(raise);
+}
+
 /** Marks the selected box with everything it calls and everything that calls it, and dims the other arrows. */
 function markSelected(): void {
   const related = new Set<string>();
@@ -168,9 +178,9 @@ function markSelected(): void {
     if (on) {
       hasArrows = true;
       related.add(from!).add(to!);
-      edge.parentElement!.insertBefore(edge, edge.parentElement!.querySelector('.member'));
     }
   }
+  raiseLit();
   map.classList.toggle('focused', hasArrows);
   for (const box of map.querySelectorAll<SVGGElement>('[data-id]')) {
     const id = box.dataset['id']!;
@@ -193,6 +203,15 @@ function select(id: string, center: boolean): void {
 
 const popup = new Popup((id) => (shown ? noteFor(shown, id) : undefined));
 
+/** Pointing at an arrow raises it once. */
+let pointedAt: SVGGElement | null = null;
+function pointAt(edge: SVGGElement | null): void {
+  if (edge === pointedAt) return;
+  raiseLit();
+  if (edge) raise(edge);
+  pointedAt = edge;
+}
+
 /** Pointing at a class marks every method in it that has an explanation. */
 let marked: string | undefined;
 function markIn(cls: string | undefined): void {
@@ -204,6 +223,7 @@ function markIn(cls: string | undefined): void {
 map.addEventListener('pointermove', (event) => {
   const target = event.target as Element;
   markIn(target.closest<SVGGElement>('.class')?.dataset['id']);
+  if (event.buttons === 0) pointAt(target.closest<SVGGElement>('.edge'));
   // Its own buttons say what they do.
   const part = event.buttons !== 0 || target.closest('.button') ? null : target.closest<SVGGElement>('.member, .edge, .class');
   popup.over(part?.dataset['id'] ?? part?.dataset['edge'], event.clientX, event.clientY);
@@ -211,6 +231,7 @@ map.addEventListener('pointermove', (event) => {
 map.addEventListener('pointerleave', () => {
   popup.leave();
   markIn(undefined);
+  pointAt(null);
 });
 map.addEventListener('pointerdown', () => popup.close());
 map.addEventListener('scroll', () => popup.close());

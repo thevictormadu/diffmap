@@ -3,12 +3,13 @@ import { test } from 'node:test';
 import small from '../../src/test/resources/maps/order-service.json';
 import grouped from '../../src/test/resources/maps/two-groups.json';
 import large from '../../src/test/resources/maps/hundred-methods.json';
-import { arrowsOverMethods } from '../src/geometry';
+import { arrowsAlongEachOther, arrowsOverMethods, joinsOf } from '../src/geometry';
 import { layoutMap, wrap, type Layout, type Rect } from '../src/layout';
 import { middleOf } from '../src/draw';
 import { noteFor } from '../src/popup';
 import { nextBox } from '../src/keys';
 import type { Picture } from '../src/picture';
+import { fanMap, randomMap } from './fan-map';
 import { pictureOf, type MapModel } from './map-model';
 
 const measure = (text: string) => text.length * 7;
@@ -62,6 +63,52 @@ for (const [name, model, methods] of [['order service', small, 6], ['two groups'
   });
 }
 
+for (const [name, model] of [['order service', small], ['two groups', grouped], ['100 methods', large], ['few and many arrows', fanMap()]] as const) {
+  test(`${name}: no two arrows run along each other, except on the line that a crowded method shares`, async () => {
+    const layout = await lay(model);
+    assert.equal(layout.edges.length, model.edges.length);
+    assert.deepEqual(arrowsAlongEachOther(layout), []);
+    assert.deepEqual(arrowsOverMethods(layout), []);
+    assertNested(layout);
+  });
+}
+
+test('80 made-up maps: no two arrows run along each other and none passes over a method', async () => {
+  for (let seed = 0; seed < 80; seed++) {
+    const layout = await lay(randomMap(seed));
+    assert.deepEqual([...arrowsAlongEachOther(layout), ...arrowsOverMethods(layout)], [], `map ${seed}`);
+  }
+});
+
+test('the check itself notices two arrows on one line, and lets a crowded method share one', async () => {
+  const line = (from: string, to: string, y: number, height: number) => ({
+    edge: { id: `${from}${to}`, from, to, certainty: 'exact' as const, count: 1, tooltip: '', explanation: null }, crossesGroups: false, joins: [],
+    points: [{ x: 0, y }, { x: 20, y }, { x: 20, y: height }, { x: 40, y: height }],
+  });
+  const layout = { ...(await lay(small)), edges: [line('a', 'b', 0, 50), line('c', 'd', 1, 90)] };
+  assert.equal(arrowsAlongEachOther(layout).length, 1);
+  layout.edges = ['b', 'c', 'd', 'e'].map((to, i) => line('a', to, 0, 50 + i * 10));
+  assert.equal(arrowsAlongEachOther(layout).length, 6, 'four arrows have to be apart');
+  layout.edges.push(line('a', 'f', 0, 90));
+  assert.deepEqual(arrowsAlongEachOther(layout), [], 'five may share a line');
+});
+
+test('a dot marks each place where a shared line splits, and other arrows have none', async () => {
+  assert.deepEqual(joinsOf([
+    [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 20 }, { x: 30, y: 20 }],
+    [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 40 }, { x: 30, y: 40 }],
+    [{ x: 0, y: 0 }, { x: 50, y: 0 }],
+  ]), [[{ x: 10, y: 20 }, { x: 10, y: 0 }], [{ x: 10, y: 20 }, { x: 10, y: 0 }], [{ x: 10, y: 0 }]]);
+  const layout = await lay(fanMap());
+  const joins = (from: string, to: string) => layout.edges.find((e) => e.edge.from === from && e.edge.to === to)!.joins.length;
+  assert.equal(joins('Hub#few', 'Leaf#leaf1'), 0);
+  assert.ok(joins('Hub#many', 'Leaf#leaf1') > 0);
+  assert.ok(joins('Hub#caller1', 'Far#far7') > 0);
+  for (const { points, joins: at } of layout.edges) {
+    for (const p of at) assert.ok(points.slice(1).some((q, i) => (q.x === points[i]!.x && q.x === p.x) || (q.y === points[i]!.y && q.y === p.y)), 'a dot is on its line');
+  }
+});
+
 test('two groups: each box holds exactly its own files', async () => {
   const layout = await lay(grouped);
   assert.deepEqual(layout.groups.map((g) => g.group.name), ['order', 'payment']);
@@ -101,7 +148,7 @@ test('the check itself notices an arrow drawn over a method', async () => {
   const layout = await lay(small);
   const box = layout.members[0]!;
   layout.edges.push({
-    edge: { id: 'x', from: 'a', to: 'b', certainty: 'exact', count: 1, tooltip: '', explanation: null }, crossesGroups: false,
+    edge: { id: 'x', from: 'a', to: 'b', certainty: 'exact', count: 1, tooltip: '', explanation: null }, crossesGroups: false, joins: [],
     points: [{ x: box.x - 5, y: box.y + 9 }, { x: box.x + box.width + 5, y: box.y + 9 }],
   });
   assert.equal(arrowsOverMethods(layout).length, 1);

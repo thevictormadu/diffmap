@@ -1,6 +1,8 @@
 import ELK from 'elkjs/lib/elk.bundled.js';
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
+import { joinsOf, separate, simplify } from './geometry';
 import { placeFiles, type Placement } from './placement';
+import { NEAR_LANE, Ports } from './ports';
 import type { Picture, PictureClass, PictureEdge, PictureFile, PictureGroup, PictureMember, Tag } from './picture';
 
 /*
@@ -17,6 +19,8 @@ import type { Picture, PictureClass, PictureEdge, PictureFile, PictureGroup, Pic
  * on the right, runs around the outside, and enters its target's group from the left.
  *
  * Calls that stay inside one file are routed here, in a gutter on the right of that file.
+ *
+ * No two arrows run along each other, unless they share a line at a crowded box. See `ports.ts`.
  */
 
 export interface Point { x: number; y: number }
@@ -30,7 +34,8 @@ export interface PlacedClass extends Rect { cls: PictureClass }
 export interface PlacedTag extends Rect, Tag {}
 export interface PlacedLine extends Point { text: string; kind: 'in-out' | 'ai-title' | 'ai' }
 export interface PlacedMember extends Rect { member: PictureMember; tags: PlacedTag[]; lines: PlacedLine[] }
-export interface PlacedEdge { edge: PictureEdge; points: Point[]; crossesGroups: boolean }
+/** `joins` are the places where the arrow leaves or enters a line that it shares. */
+export interface PlacedEdge { edge: PictureEdge; points: Point[]; crossesGroups: boolean; joins: Point[] }
 
 export interface Layout {
   width: number;
@@ -64,9 +69,6 @@ const TAG_GAP = 6;
 const TAG_PAD = 6;
 const LANE = 10;
 const MARGIN = 20;
-/** Offsets from the middle of a row, so arrows leaving and arriving on the right never overlap. */
-const OUT_DY = -5;
-const LOOP_IN_DY = 6;
 
 const elk = new ELK();
 
@@ -90,8 +92,6 @@ export async function layoutMap(picture: Picture, measure: Measure, previous?: P
   }
   const isLocal = (e: PictureEdge) => homeOf(e.from) === homeOf(e.to);
 
-  const blocks = picture.files.map((file) =>
-    buildBlock(file, picture, picture.edges.filter((e) => isLocal(e) && homeOf(e.from) === file.id), measure, near));
   const crossEdges = picture.edges.filter((e) => !isLocal(e));
 
   const groupIds = new Set(picture.groups.map((g) => g.id));
@@ -101,23 +101,30 @@ export async function layoutMap(picture: Picture, measure: Measure, previous?: P
   const crossesGroups = (e: PictureEdge) => groupOf(e.from) !== groupOf(e.to);
   const outer = crossEdges.filter(crossesGroups);
 
+  const down = new Map([...picture.classes, ...picture.members].map((box, i) => [box.id, i]));
+  const groupAt = new Map(picture.groups.map((g, i) => [g.id, i]));
+  const rank = (id: string) => (groupAt.get(groupOf(id) ?? '') ?? -1) * 1e8 + (placement.order.get(homeOf(id)) ?? 0) * 1e4 + (down.get(id) ?? 0);
+  const ports = new Ports(picture.edges, (e) => (isLocal(e) ? 'local' : crossesGroups(e) ? 'outer' : 'inner'), rank);
+  const blocks = picture.files.map((file) =>
+    buildBlock(file, picture, picture.edges.filter((e) => isLocal(e) && homeOf(e.from) === file.id), ports, measure, near));
+
   const sections = await Promise.all([null, ...picture.groups].flatMap((group) => {
     const id = group?.id ?? null;
-    if (group?.collapsed) return [Promise.resolve(collapsedSection(group, outer, measure))];
+    if (group?.collapsed) return [Promise.resolve(collapsedSection(group, outer, ports, measure))];
     const own = blocks.filter((b) => groupOfFile.get(b.file.id) === id);
     if (own.length === 0) return [];
     return [layoutSection({
-      group, blocks: own, placement, titleWidth: group ? measure(group.name, 'title') + BUTTON + 2 * PAD : 0,
+      group, blocks: own, placement, ports, titleWidth: group ? measure(group.name, 'title') + BUTTON + 2 * PAD : 0,
       inner: crossEdges.filter((e) => !crossesGroups(e) && groupOf(e.from) === id),
-      exits: unique(outer.filter((e) => groupOf(e.from) === id).map((e) => e.from)),
-      entries: unique(outer.filter((e) => groupOf(e.to) === id).map((e) => e.to)),
+      exits: unique(outer.filter((e) => groupOf(e.from) === id).map((e) => ports.of(e).out)),
+      entries: unique(outer.filter((e) => groupOf(e.to) === id).map((e) => ports.of(e).in)),
     })];
   }));
 
   const result: Layout = { width: 0, height: 0, groups: [], files: [], classes: [], members: [], edges: [], placement };
   if (sections.length === 0) return result;
   const anchors = new Map<string, Rect>();
-  const stack = stackSections(sections, outer);
+  const stack = stackSections(sections, outer, ports);
   result.width = stack.width;
   result.height = stack.height;
   for (const { section, x, y } of stack.placed) {
@@ -143,7 +150,7 @@ export async function layoutMap(picture: Picture, measure: Measure, previous?: P
     const from = anchors.get(edge.from)!;
     const to = anchors.get(edge.to)!;
     result.edges.push({
-      edge, crossesGroups: crosses,
+      edge, crossesGroups: crosses, joins: [],
       points: simplify([
         { x: from.x + from.width, y: route[0]!.y }, ...route, { x: to.x, y: route.at(-1)!.y },
       ]),
@@ -153,6 +160,17 @@ export async function layoutMap(picture: Picture, measure: Measure, previous?: P
     for (const { edge, points } of section.routes) join(edge, points.map((p) => ({ x: p.x + x, y: p.y + y })), false);
   }
   for (const edge of outer) join(edge, stack.routeOuter(edge), true);
+  separate(result.edges, (a, b) => {
+    const [p, q] = [ports.of(a.edge), ports.of(b.edge)];
+    return p.out === q.out || p.in === q.in;
+  }, ({ edge }, end) => anchors.get(edge[end])!);
+  for (const end of ['out', 'in'] as const) {
+    const sharing = new Map<string, PlacedEdge[]>();
+    for (const e of result.edges) sharing.set(ports.of(e.edge)[end], [...(sharing.get(ports.of(e.edge)[end]) ?? []), e]);
+    for (const edges of sharing.values()) {
+      joinsOf(edges.map((e) => (end === 'out' ? e.points : [...e.points].reverse()))).forEach((joins, i) => edges[i]!.joins.push(...joins));
+    }
+  }
   return result;
 }
 
@@ -163,7 +181,7 @@ interface Section {
   height: number;
   position: Map<string, Point>;
   routes: { edge: PictureEdge; points: Point[] }[];
-  /** From a method's file to the right side of the section, and from the left side to a method's file. */
+  /** By port: from a file to the right side of the section, and from the left side to a file. */
   exits: Map<string, Point[]>;
   entries: Map<string, Point[]>;
 }
@@ -171,7 +189,7 @@ interface Section {
 const unique = <T>(items: T[]): T[] => [...new Set(items)];
 
 async function layoutSection(input: {
-  group: PictureGroup | null; blocks: Block[]; placement: Placement; titleWidth: number;
+  group: PictureGroup | null; blocks: Block[]; placement: Placement; ports: Ports; titleWidth: number;
   inner: PictureEdge[]; exits: string[]; entries: string[];
 }): Promise<Section> {
   const { group, blocks, inner, exits, entries } = input;
@@ -193,60 +211,84 @@ async function layoutSection(input: {
 }
 
 /** Every arrow to or from a collapsed group meets its one small box. */
-function collapsedSection(group: PictureGroup, outer: PictureEdge[], measure: Measure): Section {
+function collapsedSection(group: PictureGroup, outer: PictureEdge[], ports: Ports, measure: Measure): Section {
   const width = 3 * PAD + BUTTON + measure(group.name, 'title') + measure(group.summary, 'tag');
   const height = HEADER + 6;
-  const at = (x: number): Point[] => [{ x, y: height / 2 }];
+  const at = (used: string[], x: number) => new Map(used.map((port) => [port, [{ x, y: height / 2 + ports.offset(port, height) }]]));
   return {
     group, blocks: [], width, height, position: new Map(), routes: [],
-    exits: new Map(outer.some((e) => e.from === group.id) ? [[group.id, at(width)]] : []),
-    entries: new Map(outer.some((e) => e.to === group.id) ? [[group.id, at(0)]] : []),
+    exits: at(outer.filter((e) => e.from === group.id).map((e) => ports.of(e).out), width),
+    entries: at(outer.filter((e) => e.to === group.id).map((e) => ports.of(e).in), 0),
   };
 }
 
 /** Stacks the sections and keeps free lanes beside and between them for arrows from group to group. */
-function stackSections(sections: Section[], outer: PictureEdge[]) {
+function stackSections(sections: Section[], outer: PictureEdge[], ports: Ports) {
   const inset = 3 * LANE;
-  const leftGutter = MARGIN + LANE * Math.max(0, ...sections.map((s) => s.entries.size));
+  // Lines to one box run close together, and other lines keep their distance.
+  const familiesOf = (section: Section) => {
+    const families = new Map<string, string[]>();
+    for (const port of section.entries.keys()) families.set(ports.anchorOf(port), [...(families.get(ports.anchorOf(port)) ?? []), port]);
+    return [...families.values()].map((family) => family.sort((a, b) => ports.indexOf(a) - ports.indexOf(b)));
+  };
+  const thick = (family: string[]) => LANE + (family.length - 1) * NEAR_LANE;
+  const roomFor = (section: Section) => familiesOf(section).reduce((sum, family) => sum + thick(family), 0);
+  const leftGutter = MARGIN + Math.max(0, ...sections.map(roomFor));
   const right = leftGutter + Math.max(...sections.map((s) => s.width));
 
   let y = MARGIN;
   const placed = sections.map((section, i) => {
     // Arrows to this section pass through the space above it.
-    if (section.entries.size > 0) y += (section.entries.size + 1) * LANE;
+    if (section.entries.size > 0) y += roomFor(section) + LANE;
     const at = { section, x: leftGutter, y };
     y += section.height + (i < sections.length - 1 ? inset : 0);
     return at;
   });
 
-  // All arrows to one method share a lane, so they arrive as one line.
-  const lanes: { top: number; bottom: number }[][] = [];
-  const laneOf = new Map<string, { rightX: number; gapY: number; leftX: number }>();
-  const exitPoints = (id: string): Point[] => {
-    const at = placed.find((p) => p.section.exits.has(id))!;
-    return at.section.exits.get(id)!.map((p) => ({ x: p.x + at.x, y: p.y + at.y }));
+  const lanes: { spans: { top: number; bottom: number }[]; width: number }[] = [];
+  const laneOf = new Map<string, { lane: number; inLane: number; gapY: number; leftX: number }>();
+  const exitPoints = (port: string): Point[] => {
+    const at = placed.find((p) => p.section.exits.has(port))!;
+    return at.section.exits.get(port)!.map((p) => ({ x: p.x + at.x, y: p.y + at.y }));
   };
+  const exitsTo = (port: string) => outer.filter((e) => ports.of(e).in === port).map((e) => exitPoints(ports.of(e).out).at(-1)!.y);
   for (const { section, x, y: top } of placed) {
-    [...section.entries.keys()].forEach((target, i) => {
-      const gapY = top - (i + 1) * LANE;
-      const ys = [gapY, ...outer.filter((e) => e.to === target).map((e) => exitPoints(e.from).at(-1)!.y)];
-      const span = { top: Math.min(...ys), bottom: Math.max(...ys) };
-      let lane = lanes.findIndex((used) => used.every((u) => span.bottom < u.top || span.top > u.bottom));
-      if (lane < 0) lane = lanes.push([]) - 1;
-      lanes[lane]!.push(span);
-      laneOf.set(target, { rightX: right + (lane + 1) * LANE, gapY, leftX: x - (i + 1) * LANE });
-    });
+    let used = LANE;
+    for (const family of familiesOf(section)) {
+      const exits = family.flatMap(exitsTo);
+      const nearest = top - used;
+      const width = (family.length - 1) * NEAR_LANE;
+      const span = { top: Math.min(nearest - width, ...exits), bottom: Math.max(nearest, ...exits) };
+      let lane = lanes.findIndex((l) => l.spans.every((u) => span.bottom + NEAR_LANE < u.top || span.top - NEAR_LANE > u.bottom));
+      if (lane < 0) lane = lanes.push({ spans: [], width: 0 }) - 1;
+      lanes[lane]!.spans.push(span);
+      lanes[lane]!.width = Math.max(lanes[lane]!.width, width);
+      // The turns are nested, so that lines side by side do not cross at every corner.
+      const fromAbove = exits[0]! < nearest;
+      family.forEach((port, i) => laneOf.set(port, {
+        lane, inLane: (fromAbove ? family.length - 1 - i : i) * NEAR_LANE, gapY: nearest - i * NEAR_LANE, leftX: x - used - i * NEAR_LANE,
+      }));
+      used += thick(family);
+    }
+  }
+  const laneX: number[] = [];
+  let end = right;
+  for (const lane of lanes) {
+    laneX.push(end + LANE);
+    end += LANE + lane.width;
   }
 
   return {
     placed,
-    width: right + lanes.length * LANE + MARGIN,
+    width: end + MARGIN,
     height: y + MARGIN,
     routeOuter(edge: PictureEdge): Point[] {
-      const { rightX, gapY, leftX } = laneOf.get(edge.to)!;
-      const at = placed.find((p) => p.section.entries.has(edge.to))!;
-      const out = exitPoints(edge.from);
-      const into = at.section.entries.get(edge.to)!.map((p) => ({ x: p.x + at.x, y: p.y + at.y }));
+      const port = ports.of(edge).in;
+      const { lane, inLane, gapY, leftX } = laneOf.get(port)!;
+      const rightX = laneX[lane]! + inLane;
+      const at = placed.find((p) => p.section.entries.has(port))!;
+      const out = exitPoints(ports.of(edge).out);
+      const into = at.section.entries.get(port)!.map((p) => ({ x: p.x + at.x, y: p.y + at.y }));
       return [
         ...out, { x: rightX, y: out.at(-1)!.y }, { x: rightX, y: gapY },
         { x: leftX, y: gapY }, { x: leftX, y: into[0]!.y }, ...into,
@@ -266,7 +308,7 @@ function indexAnchors(picture: Picture): Map<string, string> {
   ]);
 }
 
-function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge[], measure: Measure, near: boolean): Block {
+function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge[], ports: Ports, measure: Measure, near: boolean): Block {
   const classesIn = (parent: string | null) =>
     picture.classes.filter((c) => c.fileId === file.id && c.parentClassId === parent);
   const fileOf = (m: PictureMember) => picture.classes.find((c) => c.id === m.classId)!.fileId;
@@ -330,7 +372,7 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
   let y = HEADER + file.notes.length * NOTE + (file.notes.length > 0 ? GAP : 0);
   for (const c of classesIn(null)) y = place(c, PAD, y, contentWidth) + PAD;
 
-  const { routed, gutter } = routeLocalEdges(localEdges, anchors, inner);
+  const { routed, gutter } = routeLocalEdges(localEdges, anchors, ports, inner);
   return { file, width: inner + gutter, height: y, classes, members, anchors, localEdges: routed };
 }
 
@@ -361,34 +403,51 @@ export function wrap(text: string, measure: Measure): string[] {
   return line ? [...lines, line] : lines;
 }
 
-/** Gives every call inside a file its own vertical lane wherever two would overlap. */
-function routeLocalEdges(edges: PictureEdge[], row: Map<string, Rect>, gutterStart: number) {
-  const laneEnds: { top: number; bottom: number }[][] = [];
-  const spans = edges.map((edge) => {
-    const from = row.get(edge.from)!;
-    const to = row.get(edge.to)!;
-    const start = { x: from.x + from.width, y: from.y + from.height / 2 + OUT_DY };
-    const end = { x: to.x + to.width, y: to.y + to.height / 2 + LOOP_IN_DY };
-    return { edge, start, end, top: Math.min(start.y, end.y), bottom: Math.max(start.y, end.y) };
+/** Gives every call inside a file a vertical lane of its own wherever two would overlap. Calls that share a line share its lane. */
+function routeLocalEdges(edges: PictureEdge[], row: Map<string, Rect>, ports: Ports, gutterStart: number) {
+  const at = (id: string, port: string): Point => {
+    const box = row.get(id)!;
+    return { x: box.x + box.width, y: box.y + box.height / 2 + ports.offset(port, box.height) };
+  };
+  const { out: uses, in: takes } = countPorts(edges, ports);
+  const lines = new Map<string, { edge: PictureEdge; start: Point; end: Point }[]>();
+  for (const edge of edges) {
+    const { out, in: into } = ports.of(edge);
+    const line = takes.get(into)! > 1 || uses.get(out) === 1 ? into : out;
+    lines.set(line, [...(lines.get(line) ?? []), { edge, start: at(edge.from, out), end: at(edge.to, into) }]);
+  }
+  const spans = [...lines.values()].map((calls) => {
+    const ys = calls.flatMap(({ start, end }) => [start.y, end.y]);
+    return { calls, top: Math.min(...ys), bottom: Math.max(...ys) };
   });
   // Short calls take the inner lanes, which keeps the long ones from being crossed.
   spans.sort((a, b) => (a.bottom - a.top) - (b.bottom - b.top));
-  const routed = spans.map(({ edge, start, end, top, bottom }): PlacedEdge => {
-    let lane = laneEnds.findIndex((used) => used.every((u) => bottom < u.top || top > u.bottom));
+  const laneEnds: { top: number; bottom: number }[][] = [];
+  const routed = spans.flatMap(({ calls, top, bottom }) => {
+    let lane = laneEnds.findIndex((used) => used.every((u) => bottom + 1 < u.top || top - 1 > u.bottom));
     if (lane < 0) lane = laneEnds.push([]) - 1;
     laneEnds[lane]!.push({ top, bottom });
     const x = gutterStart + lane * LANE;
-    return { edge, crossesGroups: false, points: [start, { x, y: start.y }, { x, y: end.y }, end] };
+    return calls.map(({ edge, start, end }): PlacedEdge => (
+      { edge, crossesGroups: false, joins: [], points: [start, { x, y: start.y }, { x, y: end.y }, end] }));
   });
   return { routed, gutter: laneEnds.length * LANE };
 }
 
-function toElkGraph({ group, blocks, placement, titleWidth, inner, exits, entries }: {
-  group: PictureGroup | null; blocks: Block[]; placement: Placement; titleWidth: number;
+function countPorts(edges: PictureEdge[], ports: Ports) {
+  const counts = { out: new Map<string, number>(), in: new Map<string, number>() };
+  for (const edge of edges) {
+    for (const end of ['out', 'in'] as const) counts[end].set(ports.of(edge)[end], (counts[end].get(ports.of(edge)[end]) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function toElkGraph({ group, blocks, placement, ports, titleWidth, inner, exits, entries }: {
+  group: PictureGroup | null; blocks: Block[]; placement: Placement; ports: Ports; titleWidth: number;
   inner: PictureEdge[]; exits: string[]; entries: string[];
 }): ElkNode {
-  const sources = new Set([...inner.map((e) => e.from), ...exits]);
-  const targets = new Set([...inner.map((e) => e.to), ...entries]);
+  const sources = unique([...inner.map((e) => ports.of(e).out), ...exits]);
+  const targets = unique([...inner.map((e) => ports.of(e).in), ...entries]);
   const port = (id: string, side: 'WEST' | 'EAST', at?: Point) =>
     ({ id, ...at, width: 0, height: 0, layoutOptions: { 'elk.port.side': side } });
   const spacing = {
@@ -427,27 +486,18 @@ function toElkGraph({ group, blocks, placement, titleWidth, inner, exits, entrie
       y: placement.order.get(b.file.id)! * 100_000,
       layoutOptions: { 'elk.portConstraints': 'FIXED_POS', 'elk.alignment': 'LEFT' },
       ports: [...b.anchors].flatMap(([id, box]) => {
-        const mid = box.y + box.height / 2;
+        const y = (p: string) => box.y + box.height / 2 + ports.offset(p, box.height);
         return [
-          ...(targets.has(id) ? [port(`${id}:in`, 'WEST', { x: 0, y: mid })] : []),
-          ...(sources.has(id) ? [port(`${id}:out`, 'EAST', { x: b.width, y: mid + OUT_DY })] : []),
+          ...targets.filter((p) => ports.anchorOf(p) === id).map((p) => port(p, 'WEST', { x: 0, y: y(p) })),
+          ...sources.filter((p) => ports.anchorOf(p) === id).map((p) => port(p, 'EAST', { x: b.width, y: y(p) })),
         ];
       }),
     })),
     edges: [
-      ...inner.map((e, i) => ({ id: `e${i}`, sources: [`${e.from}:out`], targets: [`${e.to}:in`] })),
-      ...exits.map((id) => ({ id: `exit:${id}`, sources: [`${id}:out`], targets: [`exit:${id}`] })),
-      ...entries.map((id) => ({ id: `entry:${id}`, sources: [`entry:${id}`], targets: [`${id}:in`] })),
+      ...inner.map((e, i) => ({ id: `e${i}`, sources: [ports.of(e).out], targets: [ports.of(e).in] })),
+      ...exits.map((id) => ({ id: `exit:${id}`, sources: [id], targets: [`exit:${id}`] })),
+      ...entries.map((id) => ({ id: `entry:${id}`, sources: [`entry:${id}`], targets: [id] })),
     ],
   };
   return { id: 'map', layoutOptions: spacing, children: [section] };
-}
-
-/** Drops points that lie on a straight line between their neighbours. */
-function simplify(points: Point[]): Point[] {
-  return points.filter((p, i) => {
-    const a = points[i - 1];
-    const b = points[i + 1];
-    return !a || !b || !((a.x === p.x && p.x === b.x) || (a.y === p.y && p.y === b.y));
-  });
 }

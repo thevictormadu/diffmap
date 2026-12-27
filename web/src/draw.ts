@@ -102,12 +102,14 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
       ...noteLines(cls.notes, x + 12, y + HEADER - 4),
       ...noteLines(cls.flags, x + 12, y + HEADER - 4 + cls.notes.length * NOTE, 'flag')));
   }
-  for (const { edge, points, crossesGroups } of layout.edges) {
+  for (const { edge, points, crossesGroups, joins } of layout.edges) {
     const d = roundedPath(points);
     const middle = middleOf(points);
     root.append(svg('g', { class: `edge ${edge.certainty}${crossesGroups ? ' crosses-groups' : ''}`, 'data-edge': edge.id, 'data-from': edge.from, 'data-to': edge.to },
       svg('path', { d, class: 'hit' }),
       svg('path', { d, class: 'line', 'marker-end': 'url(#arrow)' }),
+      // A dot says that a line splits here, so a branch does not look like a crossing.
+      ...joins.map(({ x, y }) => svg('circle', { cx: x, cy: y, r: 2.75, class: 'join' })),
       ...(edge.count > 1 ? [svg('text', { x: points[0]!.x + 3, y: points[0]!.y - 3, class: 'count' }, `×${edge.count}`)] : []),
       ...(edge.explanation ? [aiMark(middle.x, middle.y)] : [])));
   }

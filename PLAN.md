@@ -608,6 +608,15 @@ Asked for after Phase 11. It changes how the map is drawn, not what is on it.
 
 - [x] Mark interfaces and abstract classes before the class name. The kind comes from the code: `abstract` or `sealed` where the language has it, and `ABC`, `ABCMeta` or an abstract method in Python.
 - [x] Make group boxes the quietest outline, with a light tint inside, and files a step darker
+- [x] Keep arrows from running along each other. Up to four on a side of a method get a line each, about 4 px apart. More share one line, with a dot wherever it splits
+
+**Done when:** a test proves that no two arrows share a stretch of line, except at a crowded method, and the map opens at about the same size as before.
+
+- Calls on the right side of a method count its outgoing arrows and the calls that arrive from its own file separately. All other calls arrive on the left.
+- Where both ends of an arrow within a group are crowded, it shares a line at the busier end only. ELK would otherwise join arrows that have nothing in common.
+- Known limit: of 3,000 made-up maps with 77,836 arrows, one still has two lines closer than 2.5 px. A method there is crowded with calls to and from its own file.
+- In a half-screen panel, before and after: 100 methods 1699 and 1728 px wide, both opening at 44%. Two groups 872 and 880 px, opening at 87% and 86%. A map where one method calls eleven others 746 and 736 px, both at 100%. Laying out takes at most 4 ms longer.
+- Pictures: [before](docs/arrows/before-light.jpg) and [after](docs/arrows/after-light.jpg), [before in dark](docs/arrows/before-dark.jpg) and [after in dark](docs/arrows/after-dark.jpg), [IntelliJ IDEA](docs/arrows/java-2026.3.2.png).
 
 ### Phase 12: C# in Rider
 

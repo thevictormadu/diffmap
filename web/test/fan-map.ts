@@ -2,6 +2,21 @@ import type { MapModel } from './map-model';
 
 const names = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}${i + 1}`);
 
+/** A map of up to eight files whose calls crowd a few methods. The same seed always gives the same map. */
+export function randomMap(seed: number): MapModel {
+  let state = seed * 7919 + 13;
+  const upTo = (n: number) => { state = (state * 48271) % 2147483647; return state % n; };
+  const groups = Array.from({ length: 1 + upTo(3) }, (_, i) => ({ id: `g${i}`, name: `g${i}` }));
+  const files = Array.from({ length: 2 + upTo(7) }, (_, i) => ({ id: `f${i}`, groupId: `g${upTo(groups.length)}`, path: `f${i}.py`, status: 'changed' as const }));
+  const members = files.flatMap((f) => names('m', 1 + upTo(7)).map((n) => ({ id: `${f.id}#${n}`, classId: `${f.id}:c`, signature: `${n}()`, status: 'changed' as const })));
+  const some = (all: boolean) => members[upTo(all ? members.length : 2)]!.id;
+  const calls = new Map(Array.from({ length: upTo(members.length * 3) }, () => [some(upTo(3) > 0), some(upTo(4) > 0)] as const).map((c) => [c.join(), c]));
+  return {
+    groups, files, members, classes: files.map((f) => ({ id: `${f.id}:c`, fileId: f.id, parentClassId: null, name: f.id, kind: 'class' })),
+    edges: [...calls.values()].map(([from, to]) => ({ from, to, certainty: 'exact' as const })),
+  };
+}
+
 /**
  * Methods with few and with many arrows on each side, within a file, between files and between groups.
  * `Hub` makes them and `Leaf`, `Far` and `Other` take them.

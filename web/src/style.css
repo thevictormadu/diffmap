@@ -42,13 +42,15 @@ svg .class-mark text { fill: var(--muted); font: 700 9.5px ui-monospace, Menlo, 
 .edge { cursor: pointer; --stroke: var(--edge); }
 .edge .line { fill: none; stroke: var(--stroke); stroke-width: 1.25; }
 .edge .hit { fill: none; stroke: transparent; stroke-width: 9; }
+.edge .join { fill: var(--stroke); }
 .edge.possible .line { stroke-dasharray: 5 4; }
 .edge.crosses-groups { --stroke: color-mix(in srgb, var(--foreground) 25%, var(--edge)); }
 .edge.crosses-groups .line { stroke-width: 1.75; }
 .edge .count { font-size: 10px; fill: var(--muted); }
 .edge.on, .edge:hover { --stroke: var(--selection); }
 .edge.on .line, .edge:hover .line { stroke-width: 2; }
-.focused .edge:not(.on):not(:hover):not(.on-flow) { opacity: 0.35; }
+/* A pale colour and not a see-through one, which would add up where arrows share a line. */
+.focused .edge:not(.on):not(:hover):not(.on-flow), .edge.off-flow:not(.on):not(:hover) { --stroke: color-mix(in srgb, var(--edge) 35%, var(--background)); }
 .arrow-head { fill: context-stroke; }
 
 .member { cursor: pointer; --accent: var(--line); }
@@ -84,8 +86,8 @@ svg .tag.step text { fill: var(--surface); font-weight: 600; }
 .member.reviewed > .name { fill: var(--muted); }
 
 /* A chosen flow. Hovering or selecting brings a dimmed part back. */
-.off-flow { opacity: 0.35; }
-.off-flow:hover, .off-flow.selected, .off-flow.related, .edge.off-flow.on { opacity: 1; }
+.off-flow:not(.edge) { opacity: 0.35; }
+.off-flow:not(.edge):is(:hover, .selected, .related) { opacity: 1; }
 .edge.on-flow { --stroke: var(--foreground); }
 
 /* Shown on the box under the pointer and on the selected one. Its menu offers the same. */
