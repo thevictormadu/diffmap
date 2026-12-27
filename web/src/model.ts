@@ -10,6 +10,8 @@ export interface MapFile {
   layerLabel?: string | null;
   path: string;
   status: Status;
+  alsoUnstaged?: boolean;
+  test?: boolean;
 }
 
 export interface MapClass {
@@ -18,6 +20,7 @@ export interface MapClass {
   parentClassId: string | null;
   name: string;
   kind: 'class' | 'interface' | 'record' | 'enum';
+  status?: Status;
 }
 
 export interface MapMember {
@@ -27,13 +30,25 @@ export interface MapMember {
   signature: string;
   status: Status;
   attention?: { level: 'look_hard' | 'normal' | 'skim'; reasons: string[] } | null;
+  /** The old signature, when the method was renamed or its parameters changed. */
+  renamedFrom?: string | null;
+  /** Null when its callers were not searched. Can be more than the arrows shown. */
+  callerCount?: number | null;
+  /** False when the search stopped at its limit, so there may be more. */
+  callersComplete?: boolean;
+  implementationCount?: number;
+  libraryCalls?: string[];
 }
 
 export interface MapEdge {
   from: string;
+  /** A class when an object is created through a constructor nobody wrote. */
   to: string;
   kind: 'calls' | 'creates' | 'reads' | 'writes' | 'publishes';
   certainty: 'exact' | 'possible';
+  order?: number;
+  context?: string | null;
+  callSites?: { line: number }[];
 }
 
 export interface MapModel {
@@ -42,6 +57,11 @@ export interface MapModel {
   classes: MapClass[];
   members: MapMember[];
   edges: MapEdge[];
+  unresolved?: { from: string; text: string; line: number }[];
+  /** The member the map was started from in caret mode. */
+  start?: string | null;
+  /** Changed files the map cannot show, such as XML. */
+  otherChangedFiles?: number;
 }
 
 /** The groups worth drawing: none when every visible file is in the same one. */

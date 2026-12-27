@@ -4,7 +4,12 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** The plain data the map draws. It holds no IDE objects. Mirrors `web/src/model.ts`. */
+/**
+ * The plain data the map draws. It holds no IDE objects. Mirrors `web/src/model.ts`.
+ *
+ * [start] is the member the map was started from in caret mode.
+ * [otherChangedFiles] counts changed files the map cannot show, such as XML.
+ */
 @Serializable
 data class MapModel(
     val groups: List<MapGroup> = emptyList(),
@@ -14,6 +19,8 @@ data class MapModel(
     val edges: List<MapEdge>,
     val flows: List<MapFlow> = emptyList(),
     val unresolved: List<UnresolvedCall> = emptyList(),
+    val start: String? = null,
+    val otherChangedFiles: Int = 0,
 )
 
 @Serializable
@@ -27,6 +34,8 @@ data class MapFile(
     val layerLabel: String? = null,
     val path: String,
     val status: Status,
+    val alsoUnstaged: Boolean = false,
+    val test: Boolean = false,
 ) {
     val name: String get() = path.substringAfterLast('/')
 }
@@ -38,8 +47,15 @@ data class MapClass(
     val parentClassId: String? = null,
     val name: String,
     val kind: ClassKind,
+    val status: Status = Status.EXISTING,
 )
 
+/**
+ * [renamedFrom] is the old signature when the method was renamed or its parameters changed.
+ * [callerCount] is only known for members whose callers were searched. When [callersComplete] is false the
+ * search stopped at its limit, so there may be more. Callers above the display limit are counted but not in the map.
+ * [implementationCount] counts the methods that implement or override this one.
+ */
 @Serializable
 data class MapMember(
     val id: String,
@@ -49,11 +65,17 @@ data class MapMember(
     val status: Status,
     val attention: Attention? = null,
     val contentHash: String = "",
+    val renamedFrom: String? = null,
+    val callerCount: Int? = null,
+    val callersComplete: Boolean = true,
+    val implementationCount: Int = 0,
+    val libraryCalls: List<String> = emptyList(),
 )
 
 @Serializable
 data class Attention(val level: AttentionLevel, val reasons: List<String> = emptyList())
 
+/** [to] is a class when the arrow creates an object through a constructor nobody wrote. */
 @Serializable
 data class MapEdge(
     val from: String,
