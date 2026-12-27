@@ -40,7 +40,7 @@ Not in version 1: editing code in the map, pull request comments, branches that 
 
 ## How the map looks
 
-The map has three nested boundaries: a file frame holds one box per class, and a class box holds its methods. `OrderService.java` below holds two classes, so its frame surrounds both.
+The map has three nested boundaries: a file frame holds one box per class, and a class box holds its methods. An optional fourth, the group box, goes around files (see “Group boxes”). `OrderService.java` below holds two classes, so its frame surrounds both.
 
 *Diagram: Files frame classes, classes frame methods, and arrows join the methods (The map: file, class and method boundaries)*
 
@@ -79,6 +79,26 @@ Rules for the boundaries:
 - Arrows run from the calling method to the method it calls. They may cross boundaries but never pass over a method box.
 - Label interfaces, records and enums as such. Show package and module names only as a quiet line on the file frame.
 - Colour is never the only signal. New, changed and deleted methods also carry a word: `new`, `changed`, `deleted`.
+
+### Group boxes
+
+One optional boundary goes around files, so the full nesting is group > file > class > method. Never draw a box for every folder. A **Group by** menu sits next to the constructor, field and getter/setter toggles.
+
+| Group by | Groups are |
+| --- | --- |
+| **Package**, the default | Skip the package path that all visible files share, then group by the next part. Example: `order` and `payment`, or `controller` and `service` |
+| **Layer** | Taken from Spring annotations such as `@RestController`, `@Service` and `@Repository`. Everything else goes in `Other` |
+| **Module** | The Maven or Gradle module |
+| **None** | No group boxes |
+
+Rules for groups:
+
+- Do not guess or label the project’s architecture.
+- For packages like `order/service`, the box is the feature, and the layer is a small label on the file.
+- Hide the group box when all visible files are in one group.
+- A group can collapse into one box, such as `payment, 6 changed methods`.
+- Arrows that cross groups look slightly stronger, but are never called wrong.
+- Expanding a method must not regroup files already shown. Regroup on Refresh.
 
 ### Show or hide class members
 
@@ -124,7 +144,7 @@ One action opens the map, and one click reaches any code.
 ### Reviewing changes
 
 1. The developer clicks **Map changes** in the Commit view, or uses a shortcut. All uncommitted changes appear, with no setup.
-2. The map opens in a tool window beside the editor. A menu switches to staged only or this branch.
+2. The map opens in a tool window on the right, beside the editor (see “The tool window”). A menu switches to staged only or this branch.
 3. A strip at the top lists the flows, for example `POST /orders: create, validate, price, save, email`. Choosing one numbers its steps and dims everything else.
 4. Hovering over a method shows what it does in plain words, when explanations are on.
 5. Clicking a method opens its code in the editor and highlights what it calls and what calls it. Its menu also opens the before-and-after diff. The map stays in place.
@@ -151,10 +171,18 @@ Details that must work:
 
 - **Start from:** all uncommitted, staged only, this branch, or caret.
 - **Show:** constructors, fields, getters and setters, tests, unchanged callers.
+- **Group by:** package, layer, module or none.
 - **Find:** type a name to centre it.
-- **Fit**, zoom, and **Refresh**.
+- **Fit**, zoom, **Expand** and **Refresh**.
 
 Everything else goes in a menu.
+
+### The tool window
+
+- It docks on the right, at about half the IDE width when first opened.
+- An **Expand** button fills the IDE window with the map. Clicking a method shrinks it back, so the code is visible.
+- It can also be docked at the bottom or opened as a separate window. The position is remembered.
+- In a narrow panel, the map fits the width and starts zoomed out.
 
 ### Keeping it readable
 
@@ -211,7 +239,8 @@ Bundle all web files in the plugin. The page must never load anything from the i
 
 ```json
 {
-  "files": [{ "id": "f1", "path": "src/main/java/shop/OrderService.java", "status": "changed" }],
+  "groups": [{ "id": "g1", "name": "order", "kind": "package" }],
+  "files": [{ "id": "f1", "groupId": "g1", "layerLabel": "service", "path": "src/main/java/shop/order/service/OrderService.java", "status": "changed" }],
   "classes": [{ "id": "c1", "fileId": "f1", "parentClassId": null, "name": "OrderService", "kind": "class" }],
   "members": [{
     "id": "m1", "classId": "c1", "kind": "method",
@@ -228,6 +257,7 @@ Bundle all web files in the plugin. The page must never load anything from the i
 }
 ```
 
+- `kind` for groups: `package`, `layer`, `module`. `groupId` is `null` when a file has no group, and `layerLabel` is `null` when there is no layer to show.
 - `kind` for members: `method`, `constructor`, `field`, `property`.
 - `kind` for edges: `calls`, `creates`, `reads`, `writes`, `publishes`.
 - `certainty`: `exact` or `possible`. IDs derive from the qualified signature, so they survive a refresh.
@@ -325,8 +355,12 @@ Build in seven phases, and stop at the end of each one for the developer to try 
 - [x] Lay out a fixed sample model with nested files, classes and methods
 - [x] Match the IDE’s light and dark themes
 - [x] Show the Swing fallback when JCEF is unavailable
+- [ ] Add groups to the data model, and a `groupId` to each file
+- [ ] Add a second sample with two group boxes
+- [ ] Dock the tool window on the right at about half the IDE width, and fit the map to a narrow panel
+- [ ] Test the window on the right at half the width of a MacBook screen
 
-**Done when:** the sample in “How the map looks” renders with both boundaries, no arrow crosses a method box, and clicking a method sends its ID to Kotlin. Also try 100 methods. If the layout is unreadable, fix that before going on.
+**Done when:** the sample in “How the map looks” renders with both boundaries, no arrow crosses a method box, and clicking a method sends its ID to Kotlin. Also try 100 methods. If the layout is unreadable, fix that before going on. The sample with two groups must also be readable at half the width of a MacBook screen. If only the group boxes make the map hard to read, stop and suggest a simpler way to show groups.
 
 ### Phase 1: read the code correctly
 
@@ -350,6 +384,9 @@ Build in seven phases, and stop at the end of each one for the developer to try 
 - [ ] Add **Start from here** and Back
 - [ ] Open code on click, highlight callers and callees, and offer the before-and-after diff
 - [ ] Add the three member toggles and the per-class override
+- [ ] Add **Group by** package, module and none, with groups that collapse
+- [ ] Add the **Expand** button, and shrink back when a method is clicked
+- [ ] Check docking at the bottom and as a separate window, with the position remembered
 - [ ] Add zoom, fit, find, collapse and expand by one step
 - [ ] Show counts for everything hidden or unresolved
 - [ ] Make it work by keyboard: arrow keys move, Enter opens the code
@@ -363,6 +400,7 @@ Build in seven phases, and stop at the end of each one for the developer to try 
 - [ ] Number the steps and dim the rest
 - [ ] Add the look-hard rules, each with a reason and a test
 - [ ] Order flows with look-hard methods first
+- [ ] Add **Group by** layer
 
 **Done when:** the sample shows `POST /orders` with its steps in the right order, and every rule has one case that triggers it and one that does not.
 
@@ -410,7 +448,7 @@ The plugin succeeds if it helps you review real changes faster without missing m
 
 ### Sample project
 
-Create a small order service containing each hard case once:
+Create a small order service containing each hard case once. Arrange its packages by feature, with layer packages inside one feature.
 
 - One file with two top-level classes, plus a nested class and an anonymous class
 - An interface with one implementation, and another with three
@@ -421,6 +459,8 @@ Create a small order service containing each hard case once:
 - One example of every look-hard rule
 
 Its Git history needs a branch with two commits, newer commits on the base, and staged, unstaged and untracked edits, including one file that is both staged and unstaged. Add a method with more than 10 callers and a recursive method for caret mode.
+
+Add a small second sample project arranged by layer, to test grouping by package on that shape.
 
 Use JetBrains’ test framework for analysis, unit tests for layout and toggles, and screenshots of the map in both themes.
 
