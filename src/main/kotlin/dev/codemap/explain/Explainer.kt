@@ -19,7 +19,7 @@ class Outcome(val explained: Int, val rejected: Int, val missing: Int, val skipp
  * [during] runs around the asking itself, so after the consent.
  */
 class Explainer(
-    private val consent: Consent, private val always: Boolean = false, private val during: suspend (suspend () -> Outcome) -> Outcome = { it() },
+    private val consent: Consent, private val always: Boolean = false, private val during: suspend (suspend () -> Unit) -> Unit = { it() },
     private val confirm: suspend (Preview) -> Boolean,
 ) {
 
@@ -29,11 +29,25 @@ class Explainer(
             val reasons = prepared.skipped.map { it.reason }.distinct()
             throw ExplanationException("There is nothing to explain" + if (reasons.isEmpty()) "." else ": the code ${reasons.joinToString(" or ")}.")
         }
-        if (always || !consent.givenTo(connection)) {
-            if (!confirm(Preview(connection, prepared.batches.map { it.prompt }, prepared.skipped, prepared.masked))) return null
-            consent.give(connection)
+        return agreed(Preview(connection, prepared.batches.map { it.prompt }, prepared.skipped, prepared.masked)) { askAll(connection, prepared, found) }
+    }
+
+    /** Asks what differs between a task and the change made for it. Returns null when the developer said no. */
+    suspend fun compare(connection: Connection, prepared: PreparedComparison): Compared? {
+        if (prepared.ids.isEmpty()) throw ExplanationException("There is nothing to compare: ${prepared.skipped.map { it.reason }.distinct().joinToString(" or ").ifEmpty { "no changes" }}.")
+        return agreed(Preview(connection, listOf(prepared.prompt), prepared.skipped, prepared.masked)) {
+            twice(connection, prepared.prompt, COMPARISON_SCHEMA) { readComparison(it, prepared, connection.provider.name) }
         }
-        return during { askAll(connection, prepared, found) }
+    }
+
+    private suspend fun <T : Any> agreed(preview: Preview, send: suspend () -> T): T? {
+        if (always || !consent.givenTo(preview.connection)) {
+            if (!confirm(preview)) return null
+            consent.give(preview.connection)
+        }
+        lateinit var result: T
+        during { result = send() }
+        return result
     }
 
     private suspend fun askAll(connection: Connection, prepared: Prepared, found: suspend (Map<String, Explanation>) -> Unit): Outcome {
@@ -54,11 +68,11 @@ class Explainer(
         return Outcome(explained, rejected, prepared.batches.sumOf { it.hashes.size } - explained, prepared.skipped)
     }
 
+    private suspend fun ask(connection: Connection, batch: Batch) = twice(connection, batch.prompt, ANSWER_SCHEMA) { readReply(it, batch.hashes.keys) }
+
     /** A reply that cannot be read is asked for once more, with the same words the developer saw. */
-    private suspend fun ask(connection: Connection, batch: Batch): Reply {
-        repeat(2) {
-            readReply(connection.provider.ask(connection.tool, batch.prompt), batch.hashes.keys)?.let { return it }
-        }
+    private suspend fun <T : Any> twice(connection: Connection, prompt: String, schema: String, read: (String) -> T?): T {
+        repeat(2) { read(connection.provider.ask(connection.tool, prompt, schema))?.let { return it } }
         throw ExplanationException("The reply from ${connection.provider.name} could not be read. It was asked twice.")
     }
 }
@@ -68,6 +82,6 @@ suspend fun tryOut(connection: Connection): String {
     connection.provider.check(connection.tool)
     val sample = MethodSource("Sample#add(int, int)", "Sample.java", "", "int add(int a, int b) {\n    return a + b;\n}", emptyList())
     val batch = prepare(listOf(sample), null, Excludes("")).batches.single()
-    val reply = readReply(connection.provider.ask(connection.tool, batch.prompt), batch.hashes.keys)
+    val reply = readReply(connection.provider.ask(connection.tool, batch.prompt, ANSWER_SCHEMA), batch.hashes.keys)
     return reply?.accepted?.single()?.summary ?: throw ExplanationException("${connection.provider.name} answered, but not in the shape that was asked for.")
 }

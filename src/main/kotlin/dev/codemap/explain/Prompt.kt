@@ -114,11 +114,8 @@ private val LENIENT = Json { ignoreUnknownKeys = true }
 
 /** Reads a reply, keeping only ids that were asked about. Null when it holds nothing of use. */
 fun readReply(text: String, asked: Set<String>): Reply? {
-    val start = text.indexOf('{')
-    val end = text.lastIndexOf('}')
-    if (start < 0 || end < start) return null
     val answers = try {
-        LENIENT.decodeFromString(Answers.serializer(), text.substring(start, end + 1)).explanations
+        LENIENT.decodeFromString(Answers.serializer(), jsonIn(text) ?: return null).explanations
     } catch (_: SerializationException) {
         return null
     }
@@ -127,6 +124,13 @@ fun readReply(text: String, asked: Set<String>): Reply? {
     return if (accepted.isEmpty()) null else Reply(accepted.distinctBy { it.id }, unknown.size)
 }
 
-private fun tidy(text: String) = text.replace(Regex("[\\s\\p{Cntrl}]+"), " ").trim().let {
-    if (it.length <= MAX_ANSWER) it else it.take(MAX_ANSWER - 1).trimEnd() + "…"
+/** The outermost object in a reply that may have words around it. */
+internal fun jsonIn(text: String): String? {
+    val start = text.indexOf('{')
+    val end = text.lastIndexOf('}')
+    return if (start < 0 || end < start) null else text.substring(start, end + 1)
+}
+
+internal fun tidy(text: String, max: Int = MAX_ANSWER) = text.replace(Regex("[\\s\\p{Cntrl}]+"), " ").trim().let {
+    if (it.length <= max) it else it.take(max - 1).trimEnd() + "…"
 }

@@ -17,7 +17,7 @@ class CodexProvider(private val environment: Map<String, String> = emptyMap()) :
         }
     }
 
-    override suspend fun ask(tool: Tool, prompt: String): String {
+    override suspend fun ask(tool: Tool, prompt: String, schema: String): String {
         val output = CommandLine.run(tool, ARGUMENTS, prompt, environment)
         if (output.exitCode != 0) throw ExplanationException("Codex could not answer. ${reason(output)}")
         return output.text

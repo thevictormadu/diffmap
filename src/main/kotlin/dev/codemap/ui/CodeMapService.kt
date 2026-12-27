@@ -8,6 +8,7 @@ import com.intellij.diff.util.DiffUserDataKeys
 import com.intellij.diff.util.Side
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.readAction
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
@@ -24,7 +25,9 @@ import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.project.guessProjectDir
+import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
+import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.Pair
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
@@ -42,11 +45,14 @@ import dev.codemap.analysis.LanguageAnalyzer
 import dev.codemap.analysis.Source
 import dev.codemap.changes.ChangeSet
 import dev.codemap.changes.ChangesException
+import dev.codemap.changes.FileChange
 import dev.codemap.changes.GitChangeReader
 import dev.codemap.changes.Scope
 import dev.codemap.changes.Version
+import dev.codemap.changes.changedLines
 import dev.codemap.explain.Called
 import com.intellij.platform.ide.progress.withBackgroundProgress
+import dev.codemap.explain.ChangedFile
 import dev.codemap.explain.Connection
 import dev.codemap.explain.ConnectionSource
 import dev.codemap.explain.Explainer
@@ -58,7 +64,10 @@ import dev.codemap.explain.MethodSource
 import dev.codemap.explain.Outcome
 import dev.codemap.explain.Preview
 import dev.codemap.explain.Skipped
+import dev.codemap.explain.countMasks
+import dev.codemap.explain.mask
 import dev.codemap.explain.prepare
+import dev.codemap.explain.prepareComparison
 import dev.codemap.model.MapEdge
 import dev.codemap.model.MapFlow
 import dev.codemap.model.MapGroup
@@ -656,10 +665,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         val members = model.members.associateBy { it.id }
         val fileOf = model.fileOfAnchor()
         val excludes = settings.excludes
-        val consent = settings.consentOf(project)
-        note(null)
-        explaining = scope.launch {
-            val end = try {
+        askTool("The code was not explained") {
                 // A connection is explained from the code of its caller, and a flow from that of its steps.
                 val needed = (wanted.flow?.steps.orEmpty().filter { members[it]?.status != Status.DELETED } + wanted.methods.map { it.id } + wanted.connections.map { it.from }).distinct()
                 // One read for each, so none holds up typing.
@@ -675,11 +681,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
                 }
                 val prepared = prepare(methods, wanted.flow?.let { source(it, model, sources) }, excludes)
                 withContext(Dispatchers.EDT) { leaveOut(wanted, members, prepared.skipped) }
-                val first = !consent.givenTo(connection)
-                val explainer = Explainer(
-                    consent, settings.state.alwaysShow,
-                    during = { ask -> withBackgroundProgress(project, "Explaining with ${connection.provider.name}", true) { ask() } },
-                ) { preview -> withContext(Dispatchers.EDT) { confirm(preview, first) } }
+                val explainer = explainer(connection, "Explaining with ${connection.provider.name}", settings.state.alwaysShow)
                 val done = mutableSetOf<String>()
                 val outcome = explainer.explain(connection, prepared) { found ->
                     explanations.add(found)
@@ -687,21 +689,115 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
                     withContext(Dispatchers.EDT) { redraw() }
                 }
                 if (outcome != null) withContext(Dispatchers.EDT) { say(outcome, wanted.only(done)) }
+        }
+    }
+
+    /** One request at a time, whatever it is for. [title] says what did not happen when it fails. */
+    private fun askTool(title: String, action: suspend () -> Unit) {
+        note(null)
+        explaining = scope.launch {
+            val end = try {
+                action()
                 null
             } catch (e: ExplanationException) {
                 e.message!!
             }
-            withContext(Dispatchers.EDT) { if (end == null) note(null) else fail(end) }
+            withContext(Dispatchers.EDT) { if (end == null) note(null) else fail(title, end) }
         }.also { job ->
             job.invokeOnCompletion { error ->
                 if (error == null || error is CancellationException) onEdt { listener?.stateChanged() }
                 else {
-                    LOG.error("The code could not be explained", error)
-                    onEdt { fail("The code could not be explained. ${error.message.orEmpty()}") }
+                    LOG.error("The AI tool could not be asked", error)
+                    onEdt { fail(title, "$title. ${error.message.orEmpty()}") }
                 }
             }
         }
         listener?.stateChanged()
+    }
+
+    private fun explainer(connection: Connection, title: String, always: Boolean): Explainer {
+        val consent = settings.consentOf(project)
+        val first = !consent.givenTo(connection)
+        return Explainer(consent, always, during = { ask -> withBackgroundProgress(project, title, true) { ask() } }) { preview ->
+            withContext(Dispatchers.EDT) { confirm(preview, first) }
+        }
+    }
+
+    // Comparing with the task
+
+    /** Replaced in tests. Null when the developer changed their mind. */
+    internal var askTask: (before: String, tool: String) -> String? = { before, tool -> TaskDialog(project, before, tool).run { if (showAndGet()) task else null } }
+    internal var showTaskResult: (TaskResult) -> Unit = ::showPopup
+
+    /** Kept until the IDE closes, and never saved. */
+    private var task = ""
+    internal var taskResult: TaskResult? = null
+        private set
+    private var taskPopup: JBPopup? = null
+    val canCompare get() = open != null && progress.total > 0 && !busy && !stale && !explainingNow
+
+    /** Asks for the task, then what differs between it and the whole change, whatever part of that is in view. */
+    fun compareWithTask() {
+        val target = open ?: return
+        if (!canCompare) return
+        val connection = connect() ?: return openSettings()
+        task = askTask(task, connection.provider.name) ?: return
+        val task = task
+        val model = target.model
+        val fileOf = model.fileOfAnchor()
+        val changed = toReview.values.toSet()
+        val statuses = model.members.associate { it.id to it.status } + model.classes.associate { it.id to it.status }
+        val changes = changed.groupBy({ fileOf.getValue(it.id).path }) { it.id }
+        val excludes = settings.excludes
+        askTool("The task was not compared") {
+            val files = target.changes.files.map { change ->
+                val now = when (val version = change.new) {
+                    null -> ""
+                    is Version.Text -> version.text
+                    Version.Working -> textOf(target.changes.root, change.newPath)
+                }
+                // Hidden before the lines are cut out, because a secret can run over several.
+                val (before, after) = mask(change.old?.text.orEmpty()) to mask(now)
+                val lines = changedLines(before.text, after.text)
+                val status = fileStatus(change)
+                val ids = changes[change.newPath].orEmpty().associateWith { statuses.getValue(it).name.lowercase() }
+                ChangedFile(change.newPath, status, lines, if (before.count + after.count > 0) countMasks(lines) else 0, ids)
+            }.filter { it.lines.isNotEmpty() }.sortedBy { file -> fileOf.values.any { it.path == file.path && it.test } }
+            val prepared = prepareComparison(task, files, excludes)
+            // What was allowed before was about explaining methods, so this is always shown first.
+            val compared = explainer(connection, "Comparing the task with ${connection.provider.name}", always = true).compare(connection, prepared) ?: return@askTool
+            withContext(Dispatchers.EDT) {
+                val names = compared.foundNotAsked.associate { it.id to nameOf(it.id, model) }
+                val result = TaskResult(compared, names, target.changes.otherFiles, changed)
+                taskResult = result
+                notify("The task was compared", summaryOf(compared) + " These are questions to check.")
+                if (isWindowOpen(project)) showTaskResult(result)
+            }
+        }
+    }
+
+    private fun fileStatus(change: FileChange) = if (change.old == null) "new" else if (change.new == null) "deleted" else "changed"
+
+    private suspend fun textOf(root: VirtualFile, path: String): String = readAction {
+        root.findFileByRelativePath(path)?.let { FileDocumentManager.getInstance().getDocument(it) }?.text
+    } ?: throw ExplanationException("The code has changed since this map was drawn. Refresh it, then compare again.")
+
+    fun showLastComparison() {
+        taskResult?.let(showTaskResult)
+    }
+
+    internal fun isOutOfDate(result: TaskResult) = stale || toReview.values.toSet() != result.change
+
+    private fun showPopup(result: TaskResult) {
+        taskPopup?.cancel()
+        val popup = createTaskPopup(result, isOutOfDate(result)) { id ->
+            if (grouped?.fileOfAnchor()?.containsKey(id) != true) return@createTaskPopup
+            reveal(id)
+            open(id, focus = false)
+        }
+        taskPopup = popup
+        Disposer.register(this, popup)
+        toolWindow()?.component?.let(popup::showInCenterOf)
     }
 
     private fun leaveOut(wanted: Unexplained, members: Map<String, MapMember>, skipped: List<Skipped>) {
@@ -736,9 +832,9 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     }
 
     /** The window says it. When that is closed, a notification does. */
-    private fun fail(text: String) {
+    private fun fail(title: String, text: String) {
         note(ExplainNote(text))
-        if (!isWindowOpen(project)) notify("The code was not explained", text)
+        if (!isWindowOpen(project)) notify(title, text)
     }
 
     fun stopExplaining() {

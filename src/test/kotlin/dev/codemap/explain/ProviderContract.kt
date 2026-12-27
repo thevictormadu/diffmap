@@ -80,6 +80,18 @@ abstract class ProviderContract {
         assertTrue(error.message, error.message!!.contains("not available"))
     }
 
+    @Test fun `a task is compared, and an invented id is not shown`() {
+        val asked = prepareComparison("Add a limit", listOf(ChangedFile("src/shop/A.java", "changed", "+int g() { }", 0, mapOf(method.id to "changed"))), Excludes(""))
+        fun compare(mode: String, yes: Boolean) = runBlocking { Explainer(consent, always = true) { yes }.compare(connect(mode), asked) }
+        assertEquals("No without a yes", null, compare("good", false))
+        assertEquals(emptyList<String>(), received())
+        val compared = compare("invented", true)!!
+        assertEquals(listOf(Missing("Add a limit", "Is this done?")), compared.askedNotFound)
+        assertEquals(listOf(Unasked(method.id, "Why ${method.id}?")), compared.foundNotAsked)
+        assertEquals(1, compared.rejected)
+        assertEquals(listOf(asked.prompt), received())
+    }
+
     @Test fun `a request can be cancelled`() = runBlocking {
         val job = CoroutineScope(Dispatchers.Default).launch {
             Explainer(consent) { true }.explain(connect("slow"), prepare(listOf(method), null, Excludes(""))) { }

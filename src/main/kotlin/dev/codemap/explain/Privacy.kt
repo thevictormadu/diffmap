@@ -69,3 +69,6 @@ fun mask(code: String): Masked {
     }
     return Masked(text, count)
 }
+
+/** How many hidden secrets are in a part of a masked text. */
+fun countMasks(text: String) = text.split(MASK).size - 1

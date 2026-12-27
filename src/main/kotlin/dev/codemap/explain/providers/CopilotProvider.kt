@@ -17,7 +17,7 @@ class CopilotProvider(private val environment: Map<String, String> = emptyMap())
         if (output.exitCode != 0) throw ExplanationException("Copilot CLI does not work. ${output.reason()}")
     }
 
-    override suspend fun ask(tool: Tool, prompt: String): String {
+    override suspend fun ask(tool: Tool, prompt: String, schema: String): String {
         // A developer may have allowed everything for their own use. That must not count here.
         val output = CommandLine.run(tool, ARGUMENTS, prompt, mapOf("COPILOT_ALLOW_ALL" to "false") + environment)
         if (output.exitCode != 0) {

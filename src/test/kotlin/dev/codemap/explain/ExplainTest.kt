@@ -160,4 +160,30 @@ class ExplainTest {
         }
         assertTrue(error.message!!.contains("exclude"))
     }
+
+    // Comparing with a task
+
+    private fun changed(path: String, lines: String, vararg ids: String) = ChangedFile(path, "changed", lines, countMasks(lines), ids.associateWith { "changed" })
+
+    @Test fun `a comparison leaves out excluded files, secrets and what does not fit`() {
+        val asked = prepareComparison(
+            "Use token = \"abc123\" for the call", listOf(changed("src/A.java", "+int a;", "A#a"), changed("vault/V.java", "+int v;", "V#v"), changed("src/Big.java", "x".repeat(200_000), "Big#b")), Excludes("vault/"),
+        )
+        assertFalse(asked.prompt, "abc123" in asked.prompt || "V#v" in asked.prompt || "Big" in asked.prompt)
+        assertEquals(setOf("A#a"), asked.ids)
+        assertEquals(1, asked.masked)
+        assertEquals(listOf("vault/V.java" to "matches the exclude list", "src/Big.java" to "too much to send at once"), asked.skipped.map { it.id to it.reason })
+    }
+
+    @Test fun `a comparison only asks questions, and only quotes what the task says`() {
+        val asked = prepareComparison("Add a limit of\n5 orders per day.", listOf(changed("src/A.java", "+int a;", "A#a")), Excludes(""))
+        fun read(missing: String, extra: String) = readComparison("Sure: {\"askedNotFound\":[$missing],\"foundNotAsked\":[$extra]}", asked, "Fake")!!
+        val compared = read("""{"quote":"Limit of 5 orders","question":"Is there a limit?"},{"quote":"Send an email","question":"The email is missing."}""", """{"id":"A#a","question":"What is a for?"},{"id":"B#b","question":"And b?"}""")
+        assertEquals(listOf(Missing("Limit of 5 orders", "Is there a limit?"), Missing(null, "To check: The email is missing.")), compared.askedNotFound)
+        assertEquals(listOf(Unasked("A#a", "What is a for?")), compared.foundNotAsked)
+        assertEquals(1, compared.rejected)
+        assertTrue(read("", "").run { askedNotFound.isEmpty() && foundNotAsked.isEmpty() })
+        assertNull("Both lists are needed", readComparison("{\"askedNotFound\":[]}", asked, "Fake"))
+        assertNull(readComparison("No idea", asked, "Fake"))
+    }
 }

@@ -181,7 +181,7 @@ internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): Actio
         override fun update(event: AnActionEvent) {
             val left = service.unexplained
             event.presentation.icon = if (service.explainingNow) AllIcons.Actions.Suspend else AllIcons.Actions.IntentionBulb
-            event.presentation.text = if (service.explainingNow) "Stop Explaining" else "Explain with AI"
+            event.presentation.text = if (service.explainingNow) "Stop the AI Tool" else "Explain with AI"
             event.presentation.isEnabled = service.explainingNow || !left.isEmpty
             event.presentation.description = when {
                 service.explainingNow -> "Waiting for the AI tool"
@@ -200,6 +200,9 @@ internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): Actio
             Pick("Since My Last Review", { service.options.since != null }, "only what is new or different", { service.options.since != null || service.hasChangedSince }) {
                 service.showSinceLastReview(service.options.since == null)
             },
+            Separator.create(),
+            Do("Compare with the Task…", enabled = { service.canCompare }) { service.compareWithTask() },
+            Do("Show the Last Comparison", enabled = { service.taskResult != null }) { service.showLastComparison() },
         )
     }
     val refresh = object : DumbAwareAction() {

@@ -16,7 +16,7 @@
   <depends>com.intellij.modules.jcef</depends>
 
   <extensions defaultExtensionNs="com.intellij">
-    <toolWindow id="Code Map" anchor="right" icon="AllIcons.Toolwindows.ToolWindowHierarchy"
+    <toolWindow id="Code Map" anchor="right" icon="/icons/toolWindow.svg"
                 factoryClass="dev.codemap.ui.CodeMapToolWindowFactory"/>
     <notificationGroup id="Code Map" displayType="BALLOON"/>
     <applicationConfigurable id="dev.codemap.settings" parentId="tools" displayName="Code Map"
@@ -25,12 +25,12 @@
 
   <actions>
     <action id="CodeMap.MapChanges" class="dev.codemap.ui.MapChangesAction" text="Map Changes"
-            description="Show all uncommitted Java changes as a map" icon="AllIcons.Toolwindows.ToolWindowHierarchy">
+            description="Show all uncommitted Java changes as a map" icon="/icons/toolWindow.svg">
       <add-to-group group-id="ChangesViewToolbar" anchor="last"/>
       <keyboard-shortcut keymap="$default" first-keystroke="control alt shift G"/>
     </action>
     <action id="CodeMap.MapFromCaret" class="dev.codemap.ui.MapFromCaretAction" text="Map from This Method"
-            description="Show who calls this method and what it calls">
+            description="Show who calls this method and what it calls" icon="/icons/codeMap.svg">
       <add-to-group group-id="EditorPopupMenu" anchor="last"/>
       <keyboard-shortcut keymap="$default" first-keystroke="control alt shift M"/>
     </action>

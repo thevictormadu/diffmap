@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3D7BFF"/>
+      <stop offset="1" stop-color="#6A35D9"/>
+    </linearGradient>
+    <linearGradient id="light" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D5E0FF"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9DB5F5"/>
+      <stop offset="1" stop-color="#C9D7FF"/>
+    </linearGradient>
+    <linearGradient id="change" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFC04D"/>
+      <stop offset="1" stop-color="#FF7A2F"/>
+    </linearGradient>
+  </defs>
+  <g transform="scale(0.25)">
+    <rect width="64" height="64" rx="14" fill="url(#tile)"/>
+    <path d="M9 17L24 12V47L9 52Z" fill="url(#light)"/>
+    <path d="M24 12L40 17V52L24 47Z" fill="url(#shade)"/>
+    <path d="M40 17L55 12V47L40 52Z" fill="url(#light)"/>
+    <path d="M16 41L31 27L47 31" fill="none" stroke="#2B2F8F" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="16" cy="41" r="4" fill="#2B2F8F"/>
+    <circle cx="47" cy="31" r="6.5" fill="url(#change)"/>
+  </g>
+</svg>

@@ -6,13 +6,20 @@ import com.intellij.openapi.ui.ComboBox
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.ui.UIUtil
 import com.intellij.util.xmlb.XmlSerializer
+import dev.codemap.changes.changedLines
+import dev.codemap.explain.Compared
 import dev.codemap.explain.Connection
 import dev.codemap.explain.FakeProvider
+import dev.codemap.explain.Missing
+import dev.codemap.explain.Skipped
 import dev.codemap.explain.Tool
+import dev.codemap.explain.Unasked
 import dev.codemap.explain.tryOut
 import dev.codemap.ui.ExplainConfigurable
 import dev.codemap.ui.ExplainSettings
 import dev.codemap.ui.Pick
+import dev.codemap.ui.TaskResult
+import dev.codemap.ui.resultPanel
 import kotlinx.coroutines.runBlocking
 import java.io.File
 
@@ -86,5 +93,31 @@ class ExplainWindowTest : BasePlatformTestCase() {
         val telling = source.walk().filter { it.isFile && it.parentFile.name != "providers" }
             .filter { file -> file.readText().let { it.contains("claude", ignoreCase = true) || it.contains("copilot", ignoreCase = true) } }
         assertEquals(emptyList<File>(), telling.toList())
+    }
+
+    fun `test only the lines that differ are cut out, with a few around them`() {
+        val old = (1..20).joinToString("\n", postfix = "\n") { "line $it" }
+        val new = old.replace("line 5\n", "line five\n").replace("line 6\n", "").replace("line 19\n", "line 19\nadded\n")
+        assertEquals(
+            listOf("…", " line 2", " line 3", " line 4", "-line 5", "-line 6", "+line five", " line 7", " line 8", " line 9", "…", " line 17", " line 18", " line 19", "+added", " line 20"),
+            changedLines(old, new).lines(),
+        )
+        assertEquals("", changedLines(old, old.replace("\n", "\r\n")))
+        assertEquals("+a\n+b", changedLines("", "a\nb\n"))
+        assertEquals("-a\n-b", changedLines("a\nb\n", ""))
+        assertEquals(" a\n-b", changedLines("a\nb\n", "a\n"))
+        assertEquals(" a\n+b", changedLines("a\n", "a\nb"))
+    }
+
+    fun `test a comparison is shown as questions, with what was not seen`() {
+        val compared = Compared("Fake", listOf(Missing("a limit", "Is there a limit?")), listOf(Unasked("A#a()", "Why a?")), 1, listOf(Skipped("x", "matches the exclude list")))
+        val opened = mutableListOf<String>()
+        val panel = resultPanel(TaskResult(compared, mapOf("A#a()" to "A.a()"), 2, emptySet()), outOfDate = true) { opened += it }
+        val text = UIUtil.findComponentsOfType(panel, javax.swing.JTextArea::class.java).joinToString("\n") { it.text }
+        for (part in listOf("AI comparison · Fake", "The change is different now", "Is there a limit?", "Task: “a limit”", "Why a?", "1 left out: matches the exclude list", "2 changed files not Java", "1 answer about code that is not in the change")) {
+            assertTrue("$part in $text", part in text)
+        }
+        UIUtil.findComponentOfType(panel, com.intellij.ui.components.ActionLink::class.java)!!.doClick()
+        assertEquals(listOf("A#a()"), opened)
     }
 }

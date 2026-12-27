@@ -17,7 +17,7 @@ class CustomCommandProvider(private val environment: Map<String, String> = empty
         if (!File(tool.path).canExecute()) throw ExplanationException("${tool.path.ifEmpty { "No program" }} cannot be run. Check the path.")
     }
 
-    override suspend fun ask(tool: Tool, prompt: String): String {
+    override suspend fun ask(tool: Tool, prompt: String, schema: String): String {
         val output = CommandLine.run(tool, tool.arguments, prompt, environment)
         if (output.exitCode != 0) throw ExplanationException("The command failed. ${output.reason()}")
         return output.text

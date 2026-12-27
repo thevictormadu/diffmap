@@ -17,8 +17,8 @@ interface ExplanationProvider {
     /** Throws when the tool cannot be used, for example because nobody is signed in. Sends no code. */
     suspend fun check(tool: Tool)
 
-    /** Sends one prompt and returns the text of the reply. */
-    suspend fun ask(tool: Tool, prompt: String): String
+    /** Sends one prompt and returns the text of the reply. A tool that can hold its reply to a JSON [schema] uses it. */
+    suspend fun ask(tool: Tool, prompt: String, schema: String): String
 }
 
 data class Tool(val path: String, val arguments: List<String> = emptyList())

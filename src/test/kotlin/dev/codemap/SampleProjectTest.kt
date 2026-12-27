@@ -415,6 +415,26 @@ class SampleProjectTest : HeavyPlatformTestCase() {
             ExplainSettings.get().state.excludes = ""
         }
 
+        // The task goes the same way, but is shown every time, and covers the change and nothing else.
+        val earlier = sent.size
+        val asks = mutableListOf<Preview>()
+        service.askTask = { _, _ -> "Let customers cancel" }
+        service.confirm = { preview, first -> assertFalse(first); asks += preview; false }
+        service.compareWithTask()
+        settle("Not asked about the task") { asks.size == 1 }
+        assertEquals("Nothing is sent without a yes", earlier, sent.size)
+        service.confirm = { preview, _ -> asks += preview; true }
+        service.compareWithTask()
+        settle("Not compared") { service.taskResult != null }
+        assertEquals(asks.last().prompts, sent.drop(earlier))
+        val result = service.taskResult!!
+        assertEquals("Let customers cancel", result.compared.askedNotFound.single().quote)
+        assertEquals(reviewablesOf(service.model!!).map { it.id }.toSet(), result.compared.foundNotAsked.map { it.id }.toSet())
+        assertFalse("Unchanged files are not sent", "CardPayment.java" in sent.last())
+        assertTrue("What was deleted is", "-class LegacyExport" in sent.last())
+        assertTrue(told.last().second, "${service.progress.total} found, not asked for" in told.last().second)
+        assertFalse(service.isOutOfDate(result))
+
         service.turnExplanationsOff()
         assertEmpty(window.explained.values)
         assertFalse(service.explanationsOn)

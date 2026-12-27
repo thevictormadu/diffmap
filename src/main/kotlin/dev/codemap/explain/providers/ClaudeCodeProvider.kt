@@ -1,6 +1,5 @@
 package dev.codemap.explain.providers
 
-import dev.codemap.explain.ANSWER_SCHEMA
 import dev.codemap.explain.ExplanationException
 import dev.codemap.explain.ExplanationProvider
 import dev.codemap.explain.Tool
@@ -24,8 +23,8 @@ class ClaudeCodeProvider(private val environment: Map<String, String> = emptyMap
         }
     }
 
-    override suspend fun ask(tool: Tool, prompt: String): String {
-        val output = CommandLine.run(tool, ARGUMENTS, prompt, environment)
+    override suspend fun ask(tool: Tool, prompt: String, schema: String): String {
+        val output = CommandLine.run(tool, ARGUMENTS + listOf("--json-schema", schema), prompt, environment)
         val reply = try {
             Json.parseToJsonElement(output.text) as? JsonObject
         } catch (_: SerializationException) {
@@ -40,7 +39,7 @@ class ClaudeCodeProvider(private val environment: Map<String, String> = emptyMap
 
     private companion object {
         val ARGUMENTS = listOf(
-            "-p", "--output-format", "json", "--json-schema", ANSWER_SCHEMA,
+            "-p", "--output-format", "json",
             // No tools, no servers, and none of the hooks, skills or instructions set up on this machine.
             "--tools", "", "--strict-mcp-config", "--safe-mode",
             "--no-session-persistence",

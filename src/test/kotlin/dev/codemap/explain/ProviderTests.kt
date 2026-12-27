@@ -28,7 +28,7 @@ class FakeProvider(private val mode: String, private val prompts: MutableList<St
 
     override fun find(): String? = null
     override suspend fun check(tool: Tool) = Unit
-    override suspend fun ask(tool: Tool, prompt: String): String {
+    override suspend fun ask(tool: Tool, prompt: String, schema: String): String {
         prompts += prompt
         if (mode == "slow") {
             running = true
@@ -36,6 +36,11 @@ class FakeProvider(private val mode: String, private val prompts: MutableList<St
         }
         if (mode == "fails") throw ExplanationException("The service is not available")
         if (mode == "broken" || (mode == "broken-once" && prompts.size == 1)) return "Sorry"
+        if ("\n### Task\n" in prompt) {
+            val task = prompt.substringAfter("\n### Task\n").substringBefore("\n")
+            val changed = Regex("^Id: (.+) \\(\\w+\\)$", RegexOption.MULTILINE).findAll(prompt).map { it.groupValues[1] } + if (mode == "invented") sequenceOf("shop.Made#up()") else emptySequence()
+            return changed.joinToString(",", "{\"askedNotFound\":[{\"quote\":\"$task\",\"question\":\"Is this done?\"}],\"foundNotAsked\":[", "]}") { "{\"id\":\"$it\",\"question\":\"Why $it?\"}" }
+        }
         val ids = Regex("^### (?:Method|Connection|Flow): (.+)$", RegexOption.MULTILINE).findAll(prompt).map { it.groupValues[1] } +
             if (mode == "invented") sequenceOf("shop.Made#up()") else emptySequence()
         return ids.joinToString(",", "{\"explanations\":[", "]}") { "{\"id\":\"$it\",\"summary\":\"Explains $it.\",\"warning\":null}" }
@@ -73,7 +78,7 @@ abstract class StandInContract(private val program: String) : ProviderContract()
     override fun stillRunning() = ProcessHandle.of(runs().last().getValue("pid").jsonPrimitive.int.toLong()).map { it.isAlive }.orElse(false)
 
     @Test fun `it runs in an empty folder that is gone afterwards`() {
-        runBlocking { connect("good").let { it.provider.ask(it.tool, "hello") } }
+        runBlocking { connect("good").let { it.provider.ask(it.tool, "hello", ANSWER_SCHEMA) } }
         val run = runs().single()
         assertEquals(0, run.getValue("files").jsonArray.size)
         assertFalse(File(run.getValue("folder").jsonPrimitive.content).exists())
@@ -81,7 +86,7 @@ abstract class StandInContract(private val program: String) : ProviderContract()
 
     @Test fun `a program that is not there is a clear error`() {
         val error = assertThrows(ExplanationException::class.java) {
-            runBlocking { provider(emptyMap()).ask(Tool("/no/such/program"), "hello") }
+            runBlocking { provider(emptyMap()).ask(Tool("/no/such/program"), "hello", ANSWER_SCHEMA) }
         }
         assertTrue(error.message, error.message!!.contains("/no/such/program"))
     }
@@ -91,7 +96,7 @@ class ClaudeCodeProviderTest : StandInContract("claude") {
     override fun provider(environment: Map<String, String>) = ClaudeCodeProvider(environment)
 
     @Test fun `its tools, settings and history are off`() {
-        runBlocking { connect("good").let { it.provider.ask(it.tool, "hello") } }
+        runBlocking { connect("good").let { it.provider.ask(it.tool, "hello", ANSWER_SCHEMA) } }
         val arguments = argumentsOf(0)
         assertEquals("", arguments[arguments.indexOf("--tools") + 1])
         assertTrue(arguments.containsAll(listOf("-p", "--strict-mcp-config", "--safe-mode", "--no-session-persistence")))
@@ -108,7 +113,7 @@ class CopilotProviderTest : StandInContract("copilot") {
     override fun provider(environment: Map<String, String>) = CopilotProvider(environment)
 
     @Test fun `its tools are off and the prompt is only piped in`() {
-        runBlocking { connect("good").let { it.provider.ask(it.tool, "hello") } }
+        runBlocking { connect("good").let { it.provider.ask(it.tool, "hello", ANSWER_SCHEMA) } }
         val arguments = argumentsOf(0)
         assertTrue(arguments.containsAll(listOf("-s", "--no-ask-user", "--available-tools=none", "--disable-builtin-mcps", "--no-custom-instructions")))
         assertFalse(arguments.any { it == "-p" || it.startsWith("--prompt") || "hello" in it })
@@ -119,7 +124,7 @@ class CodexProviderTest : StandInContract("codex") {
     override fun provider(environment: Map<String, String>) = CodexProvider(environment)
 
     @Test fun `its tools, settings and history are off`() {
-        runBlocking { connect("good").let { it.provider.ask(it.tool, "hello") } }
+        runBlocking { connect("good").let { it.provider.ask(it.tool, "hello", ANSWER_SCHEMA) } }
         val arguments = argumentsOf(0)
         val off = arguments.zipWithNext().filter { it.first == "--disable" }.map { it.second }
         assertTrue("Each of these could read files or reach other services", off.containsAll(listOf("shell_tool", "unified_exec", "code_mode_host", "apps", "plugins")))
@@ -134,7 +139,7 @@ class CodexProviderTest : StandInContract("codex") {
     }
 
     @Test fun `an error does not repeat the code`() {
-        val error = assertThrows(ExplanationException::class.java) { runBlocking { connect("fails").let { it.provider.ask(it.tool, "int f() { }") } } }
+        val error = assertThrows(ExplanationException::class.java) { runBlocking { connect("fails").let { it.provider.ask(it.tool, "int f() { }", ANSWER_SCHEMA) } } }
         assertEquals("Codex could not answer. The service is not available", error.message)
     }
 }
@@ -144,7 +149,7 @@ class CustomCommandProviderTest : StandInContract("my-tool") {
     override fun provider(environment: Map<String, String>) = CustomCommandProvider(environment)
 
     @Test fun `arguments reach the program untouched by any shell`() {
-        runBlocking { connect("good").let { it.provider.ask(it.tool, "hello") } }
+        runBlocking { connect("good").let { it.provider.ask(it.tool, "hello", ANSWER_SCHEMA) } }
         assertEquals(arguments, argumentsOf(0))
     }
 }
