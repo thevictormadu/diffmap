@@ -453,11 +453,18 @@ How it works:
 
 ### Phase 6: make it dependable
 
-- [ ] Test on small, medium and very large changes
-- [ ] Check memory use after opening and closing the map repeatedly
-- [ ] Run the JetBrains plugin verifier against supported IDE versions
-- [ ] Write a one-page README and a short in-product tip
+- [x] Test on small, medium and very large changes
+- [x] Check memory use after opening and closing the map repeatedly
+- [x] Run the JetBrains plugin verifier against supported IDE versions
+- [x] Write a one-page README and a short in-product tip
 - [ ] Build a ZIP that installs from disk
+
+How it works:
+
+- Methods with the same name are searched together, and several searches run at once. All changed files come from one Git process.
+- After a refresh, files that are new to the map follow the 40-method rule. What was open stays open.
+- The tip appears once, on the first map. The IDE remembers that it was read.
+- The measurements are in [docs/phase-6](docs/phase-6/measurements.md).
 
 **Done when:** the ZIP installs in a clean IDE, the verifier reports no compatibility errors, and the speed target is met.
 
