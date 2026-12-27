@@ -85,6 +85,7 @@ class SampleProjectTest : HeavyPlatformTestCase() {
             when {
                 "arranged by layer" in name -> "by-layer"
                 "TypeScript" in name -> "web"
+                "Python" in name -> "python"
                 "Groovy" in name -> "groovy"
                 "in Kotlin" in name -> "kotlin"
                 "Java and Kotlin" in name -> "mixed"
@@ -114,6 +115,36 @@ class SampleProjectTest : HeavyPlatformTestCase() {
     fun `test staged changes in TypeScript give the same map`() {
         assertEquals(0, ProcessBuilder("git", "add", "-A").directory(File(root.path)).start().waitFor())
         check("web", changes(Scope.Staged))
+    }
+
+    fun `test changes in Python`() {
+        val changes = background { git.read(Scope.Uncommitted, analyzer::handles) }
+        assertEquals(0, changes.otherFiles)
+        check("python", background { analyzer.mapChanges(changes) }.model)
+    }
+
+    fun `test staged changes in Python give the same map`() {
+        assertEquals(0, ProcessBuilder("git", "add", "-A").directory(File(root.path)).start().waitFor())
+        check("python", changes(Scope.Staged))
+    }
+
+    // Worked out by hand from the sample's source.
+    fun `test flows and tests in Python`() {
+        val map = openChanges(Scope.Uncommitted)
+        background { map.findFlows() }
+        val labels = map.model.flows.map { it.label }
+        for (label in listOf("POST /books", "POST /charge", "Runs start.py")) assertTrue("$label in $labels", label in labels)
+        assertEquals(
+            listOf("charge(account, days)", "close(till)", "fee(days: int)", "keep()", "load(url: str, target: Shelf)", "print_total(name)", "take(amount)", "top-level code"),
+            map.model.members.filter { "No test found calling this" in it.attention?.reasons.orEmpty() }.map { it.signature }.sorted(),
+        )
+        fun reasons(name: String) = map.model.members.single { it.id.endsWith("$name") }.attention?.reasons.orEmpty() - "No test found calling this"
+        assertEquals("add no longer checks the title", listOf("Validation removed"), reasons(":Shelf#add"))
+        assertEquals(listOf("Calls over HTTP"), reasons("shelf.py#load"))
+        assertEquals(listOf("Uses files"), reasons("#keep"))
+        assertEquals("the check for no account is gone too", listOf("Error turned into null", "Validation removed"), reasons("till.py#charge"))
+        assertEquals(listOf("Starts a process"), reasons("#print_total"))
+        assertEquals(emptyList<String>(), reasons("#fee"))
     }
 
     // Worked out by hand from the sample's source.

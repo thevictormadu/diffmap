@@ -585,11 +585,22 @@ What the trial showed, the same in 2025.3.1 and 2026.3.2:
 
 ### Phase 11: Python
 
-- [ ] Map modules, functions, classes, methods and decorators
-- [ ] Find entry points for FastAPI, Flask and Django, and tests for pytest and unittest
-- [ ] Add look-hard rules for network, database, file, process and swallowed errors
+- [x] Map modules, functions, classes, methods and decorators
+- [x] Find entry points for FastAPI, Flask and Django, and tests for pytest and unittest
+- [x] Add look-hard rules for network, database, file, process and swallowed errors
 
 **Done when:** a typed and an untyped sample match in PyCharm and in IntelliJ IDEA with the Python plugin.
+
+- One sample holds both: `library` is typed and `legacy` is not. Its map is the same as the one worked out by hand in PyCharm 2026.3.2 and in IntelliJ IDEA 2025.3.1 and 2026.3.2. A project of harder cases gives the same map in PyCharm and IntelliJ IDEA 2026.3.2.
+- The hand-worked map first missed the dashed arrow to the only override of `Shelf.add`, which every language gets. Its three lines were added because of that rule.
+- The build needs JetBrains’ free Python plugin (`PythonCore`, about 80 MB, under JetBrains’ user agreement) to compile and test. It is not part of the ZIP. There is one version for each tested IDE, in `gradle.properties`.
+- The map does not depend on a Python interpreter, but gets better with one. Without it, the IDE does not know what a list holds, so a call on an item is unresolved. With it, those calls in the harder project became exact arrows, and nothing else changed.
+- When the IDE does not know a type, a call only counts as a library call if the value clearly comes from an import, a built-in function or an annotation. Otherwise it is unresolved.
+- Reading a property is a call. Creating a class without an `__init__` of its own also calls the one it inherits. A function calls the decorators written above it, if they are in the project.
+- Look-hard rules and routes go by the import as it is written, so they also work when packages are not installed.
+- `verifyPlugin` does not see the Python plugin, because no IntelliJ IDEA bundles it. The same check was run by hand on copies of both versions with the plugin added, and on PyCharm. It found no missing or internal API. The Python plugin marks the parents of its public code model as experimental, so a later version could change them.
+- Picture: [IntelliJ IDEA](docs/phase-11/python-2026.3.2.png).
+- Left out: notebooks, `.pyi` files, methods that run through an operator or `with`, attributes of a value without a type, the prefix given in `include_router`, `register_blueprint` or Django’s `include`, and Django REST viewsets.
 
 ### Phase 12: C# in Rider
 

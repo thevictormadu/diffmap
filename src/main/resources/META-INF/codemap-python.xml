@@ -1,0 +1,5 @@
+<idea-plugin>
+  <extensions defaultExtensionNs="dev.codemap">
+    <language id="python" implementation="dev.codemap.analysis.PyAnalyzer" order="last, after javascript"/>
+  </extensions>
+</idea-plugin>

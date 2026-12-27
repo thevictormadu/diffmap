@@ -4,7 +4,7 @@
   <name>Code Map</name>
   <vendor>Code Map</vendor>
   <description><![CDATA[
-    Shows a set of Java, Kotlin, Groovy, JavaScript and TypeScript changes as a clickable map of files, classes and methods,
+    Shows a set of Java, Kotlin, Groovy, JavaScript, TypeScript and Python changes as a clickable map of files, classes and methods,
     so you can see what the code does and where to look hard.
   ]]></description>
 
@@ -14,6 +14,7 @@
   <depends optional="true" config-file="codemap-kotlin.xml">org.jetbrains.kotlin</depends>
   <depends optional="true" config-file="codemap-groovy.xml">org.intellij.groovy</depends>
   <depends optional="true" config-file="codemap-javascript.xml">JavaScript</depends>
+  <depends optional="true" config-file="codemap-python.xml">PythonCore</depends>
   <!-- A separate bundled plugin since 2026.2. Part of the platform before that. -->
   <depends>com.intellij.modules.vcs</depends>
   <depends>Git4Idea</depends>

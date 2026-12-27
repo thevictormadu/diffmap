@@ -27,6 +27,9 @@ dependencies {
         bundledPlugin("org.intellij.groovy")
         bundledPlugin("JavaScript")
         bundledPlugin("Git4Idea")
+        // JetBrains' free Python plugin, 80 MB. IntelliJ IDEA does not bundle it. It is only compiled and tested against, and is
+        // not part of our ZIP. Marketplace lists it under the JetBrains user agreement.
+        plugin("PythonCore", providers.gradleProperty("pythonPluginVersion").get())
         testFramework(TestFrameworkType.Platform)
         testFramework(TestFrameworkType.Plugin.Java)
         pluginVerifier()
@@ -103,7 +106,13 @@ fun Test.useSamples() {
     systemProperty("codemap.samples", file("samples").path)
     systemProperty("codemap.testData", file("src/test/resources").path)
 }
-tasks.test { useSamples() }
+// It adds a folder of its own to Python's, and has the same trouble finding it in tests as described below.
+tasks.prepareTestSandbox { disabledPlugins.add("intellij.jupyter") }
+tasks.test {
+    useSamples()
+    // Tests load every plugin with one class loader, so in 2025.3 the Python plugin cannot tell where its own files are.
+    systemProperty("idea.python.helpers.path", file(".intellijPlatform/sandbox/code-map/IU-${providers.gradleProperty("platformVersion").get()}/plugins-test/python-ce/helpers").path)
+}
 
 sourceSets.main { resources.srcDir(files(webOutput).builtBy(buildWeb)) }
 tasks.check { dependsOn(checkWeb, testWeb) }
@@ -136,6 +145,8 @@ providers.gradleProperty("localIde").orNull?.let { path ->
     intellijPlatformTesting.testIde.register("testLocalIde") {
         localPath = file(path)
         testFrameworks(TestFrameworkType.Platform, TestFrameworkType.Plugin.Java)
+        // The Python plugin has to be made for the same IDE build.
+        plugins { plugin("PythonCore", providers.gradleProperty("localPythonPluginVersion").get()) }
         task {
             useSamples()
             // Without a matching test framework, tests that need the IDE are skipped without a word.

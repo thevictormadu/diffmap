@@ -24,6 +24,9 @@ class WithoutJavaTest {
     /** These may use the JavaScript plugin, and must also load where there is no Java plugin. */
     private val jsOnly = Regex("""Js[A-Z]\w*(\$.*)?\.class""")
 
+    /** The same for Python. */
+    private val pyOnly = Regex("""Py[A-Z]\w*(\$.*)?\.class""")
+
     @Test fun `nothing outside the language files needs the plugin of a language`() {
         val place = CodeMapService::class.java.getResource("CodeMapService.class")!!.toString()
         val inside = "dev/codemap/ui/CodeMapService.class"
@@ -35,6 +38,7 @@ class WithoutJavaTest {
         assertTrue("${classes.size} classes at $place", classes.size > 100)
         fun fromLanguagePlugin(name: String) = javaClass.classLoader.getResource("$name.class")?.toString()?.let { "/plugins/java/" in it || name.startsWith("org/jetbrains/kotlin/") || name.startsWith("org/jetbrains/plugins/groovy/") } == true
         fun fromJavaScriptPlugin(name: String) = javaClass.classLoader.getResource("$name.class")?.toString()?.contains("/plugins/javascript-plugin/") == true
+        fun fromPythonPlugin(name: String) = javaClass.classLoader.getResource("$name.class")?.toString()?.contains("/python-ce/") == true
         assertTrue("The check finds Java classes", fromLanguagePlugin("com/intellij/psi/PsiMethod"))
         assertTrue("The check finds Kotlin classes", fromLanguagePlugin("org/jetbrains/kotlin/psi/KtFile"))
 
@@ -42,15 +46,20 @@ class WithoutJavaTest {
 
         assertTrue("The check finds JavaScript classes", fromJavaScriptPlugin("com/intellij/lang/javascript/psi/JSFile"))
 
-        val names = Regex("""(com/intellij|org/jetbrains/kotlin|org/jetbrains/plugins/groovy)/[\w/$]+""")
+        assertTrue("The check finds Python classes", fromPythonPlugin("com/jetbrains/python/psi/PyFile"))
+
+        val names = Regex("""(com/intellij|com/jetbrains/python|org/jetbrains/kotlin|org/jetbrains/plugins/groovy)/[\w/$]+""")
         fun uses(bytes: ByteArray, from: (String) -> Boolean) = names.findAll(String(bytes, Charsets.ISO_8859_1)).map { it.value }.distinct().filter(from).toList()
         val wrong = classes.filterKeys { !javaOnly.matches(it) }.mapValues { uses(it.value, ::fromLanguagePlugin) }.filterValues { it.isNotEmpty() } +
-            classes.filterKeys { !jsOnly.matches(it) }.mapValues { uses(it.value, ::fromJavaScriptPlugin) }.filterValues { it.isNotEmpty() }
+            classes.filterKeys { !jsOnly.matches(it) }.mapValues { uses(it.value, ::fromJavaScriptPlugin) }.filterValues { it.isNotEmpty() } +
+            classes.filterKeys { !pyOnly.matches(it) }.mapValues { uses(it.value, ::fromPythonPlugin) }.filterValues { it.isNotEmpty() }
         assertEquals(emptyMap<String, List<String>>(), wrong)
-        // Naming one of our own files that needs Java fails there just the same.
+        // Naming one of our own files that needs another language's plugin fails there just the same.
         val ours = Regex("""dev/codemap/\w+/([\w$]+)""")
-        val viaOurs = classes.filterKeys(jsOnly::matches).mapValues { (_, bytes) -> ours.findAll(String(bytes, Charsets.ISO_8859_1)).map { it.groupValues[1] + ".class" }.filter(javaOnly::matches).toSet() }.filterValues { it.isNotEmpty() }
-        assertEquals(emptyMap<String, Set<String>>(), viaOurs)
+        fun naming(own: Regex, vararg others: Regex) = classes.filterKeys(own::matches).mapValues { (_, bytes) ->
+            ours.findAll(String(bytes, Charsets.ISO_8859_1)).map { it.groupValues[1] + ".class" }.filter { name -> others.any { it.matches(name) } }.toSet()
+        }.filterValues { it.isNotEmpty() }
+        assertEquals(emptyMap<String, Set<String>>(), naming(jsOnly, javaOnly, pyOnly) + naming(pyOnly, javaOnly, jsOnly) + naming(javaOnly, jsOnly, pyOnly))
     }
 }
 
@@ -66,6 +75,6 @@ class NoLanguageTest : BasePlatformTestCase() {
             override fun stateChanged() = Unit
         })
         CodeMapService.of(project).mapChanges(Scope.Uncommitted)
-        PlatformTestUtil.waitWithEventsDispatching({ "Shown: $message" }, { message.orEmpty().startsWith("Code Map can map Java, Kotlin, Groovy, JavaScript and TypeScript, which need the IDE's own plugins for them.") }, 20)
+        PlatformTestUtil.waitWithEventsDispatching({ "Shown: $message" }, { message.orEmpty().startsWith("Code Map can map Java, Kotlin, Groovy, JavaScript, TypeScript and Python, which need the IDE's own plugins for them.") }, 20)
     }
 }

@@ -133,7 +133,7 @@ class MixedLanguagesTest : JavaCodeInsightFixtureTestCase() {
 
     fun `test one map holds two languages and the arrow between them`() {
         val map = map(script(), pay())
-        assertEquals(listOf("Groovy", "Java", "JavaScript/TypeScript", "Kotlin", "Script"), map.languages.sorted())
+        assertEquals(listOf("Groovy", "Java", "JavaScript/TypeScript", "Kotlin", "Python", "Script"), map.languages.sorted())
         assertEquals(setOf("jobs/daily.script.xml", "shop/Pay.java"), map.files.map { it.path }.toSet())
         val calls = map.edges.map { Triple(it.from.substringAfterLast('/'), it.to, it.certainty) }.toSet()
         assertEquals(
@@ -195,7 +195,7 @@ class MixedLanguagesTest : JavaCodeInsightFixtureTestCase() {
 
     fun `test languages are named in a sentence`() {
         // The same order in every IDE, whichever plugin it loads first.
-        assertEquals("Java, Kotlin, Groovy or JavaScript/TypeScript", anyOf(languageNames() - "Script"))
+        assertEquals("Java, Kotlin, Groovy, JavaScript/TypeScript or Python", anyOf(languageNames() - "Script"))
         assertEquals("A, B or C", anyOf(listOf("A", "B", "C")))
     }
 
