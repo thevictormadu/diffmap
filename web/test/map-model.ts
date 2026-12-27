@@ -20,7 +20,7 @@ export function pictureOf(model: MapModel): Picture {
       id: f.id, groupId: f.groupId ?? null, name: f.path.slice(f.path.lastIndexOf('/') + 1), label: f.layerLabel ?? null,
       tooltip: f.path, status: f.status, notes: [], collapsed: false, callersOf: null,
     })),
-    classes: model.classes.map((c) => ({ ...c, title: c.kind === 'class' ? c.name : `${c.kind} ${c.name}`, notes: [] })),
+    classes: model.classes.map((c) => ({ ...c, title: c.kind === 'class' ? c.name : `${c.kind} ${c.name}`, notes: [], flags: [] })),
     members: model.members.map((m) => ({
       id: m.id, classId: m.classId, status: m.status, tooltip: m.signature, label: m.signature.replace(/\(.*/, '()'),
       tags: [
@@ -31,5 +31,6 @@ export function pictureOf(model: MapModel): Picture {
     })),
     edges: model.edges.map((e, i) => ({ id: `e${i}`, from: e.from, to: e.to, certainty: e.certainty, count: 1, tooltip: '' })),
     links: model.edges.map((e) => ({ from: fileOf.get(e.from)!, to: fileOf.get(e.to)! })).filter((l) => l.from && l.to && l.from !== l.to),
+    flow: null,
   };
 }

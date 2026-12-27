@@ -215,3 +215,16 @@ test('arrow keys pick the nearest box ahead', () => {
   assert.equal(nextBox(from, all, 'ArrowDown')?.name, 'below');
   assert.equal(nextBox(from, all, 'ArrowLeft'), undefined);
 });
+
+test('reasons to look hard get a line each below the name, so they do not widen the map', async () => {
+  const picture = pictureOf(small as unknown as MapModel);
+  const plain = await layoutMap(picture, measure);
+  const target = picture.members[0]!;
+  const flag = (text: string) => ({ text, kind: 'flag' as const, action: null });
+  target.tags.push(flag('Access'), flag('Untested'));
+  const layout = await layoutMap(picture, measure);
+  assertNested(layout);
+  const [a, b] = layout.members.find((m) => m.member.id === target.id)!.tags.filter((t) => t.kind === 'flag');
+  assert.ok(a!.y + a!.height <= b!.y);
+  assert.equal(layout.width, plain.width);
+});

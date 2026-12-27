@@ -31,6 +31,7 @@ import dev.codemap.changes.Scope
 import dev.codemap.model.Certainty
 import dev.codemap.model.EdgeKind
 import dev.codemap.model.Status
+import dev.codemap.model.MapFlow
 import dev.codemap.model.MapModel
 import dev.codemap.model.MemberKind
 import com.intellij.util.concurrency.AppExecutorUtil
@@ -151,6 +152,22 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         settle("No map of the changes") { window.start == null && window.methods.size == 16 }
         assertFalse(service.canGoBack)
 
+        // The flows arrive after the map, and choosing one adds the steps it was missing.
+        settle("No flows") { service.model!!.flowsSearched }
+        val post = service.model!!.flows.single { it.label == "POST /orders" }
+        val first = post.steps.first()
+        assertFalse(first in window.methods)
+        service.chooseFlow(post.id)
+        settle("The flow is not shown") { first in window.methods }
+        assertEquals(first, window.selected)
+        assertTrue(window.methods.containsAll(post.steps))
+        service.refresh()
+        settle("The flow is not kept") { !service.stale && first in window.methods && service.options.flow == post.id }
+        service.chooseFlow(null)
+        assertNull(service.options.flow)
+        service.mapChanges(Scope.Uncommitted)
+        settle("No new map") { service.model!!.flowsSearched && window.methods.size == 16 }
+
         // A method with no changes at all.
         val pay = "shop.payment.CardPayment#pay(long)"
         service.startFrom(pay)
@@ -251,6 +268,98 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         }
         assertNull(background { map.locate("shop.order.LegacyExport#export(Order)") })
     }
+
+    // Worked out by hand from the sample's source, before the flow code was written.
+
+    fun `test the branch shows POST orders with its steps in source order`() {
+        val map = openChanges(Scope.Branch())
+        background { map.findFlows() }
+        val flow = map.model.flows.single { it.label == "POST /orders" }
+        assertEquals(
+            listOf(
+                "OrderController#create(OrderRequest)", "OrderService#placeOrder(OrderRequest)", "OrderService#validate(OrderRequest)",
+                "PriceCalculator#total(List<OrderLine>, int)", "OrderRepository#save(Order)", "JdbcOrderRepository#save(Order)",
+                "PaymentMethods#forType(String, long)", "PaymentMethod#pay(long)", "CardPayment#pay(long)", "PaymentClient#send(String, long)",
+                "OrderService#reserve(OrderLine)", "Reservation#hold(int)",
+            ),
+            steps(flow),
+        )
+        assertEquals("lambda", flow.conditions["shop.order.service.OrderService#reserve(OrderLine)"])
+        assertNull(flow.conditions["shop.order.service.OrderService#validate(OrderRequest)"])
+    }
+
+    fun `test flows of the uncommitted changes`() {
+        val map = openChanges(Scope.Uncommitted)
+        assertFalse(map.model.flowsSearched)
+        val before = map.model
+        background { map.findFlows() }
+        assertTrue(map.model.flowsSearched)
+        assertTrue(map.model.flowsComplete)
+        assertEquals("Finding flows adds nothing to the map", before.members.map { it.id }, map.model.members.map { it.id })
+        assertEquals(
+            setOf("POST /orders", "DELETE /orders/{id}", "Scheduled: StaleOrderJob.cancelOldest()", "ReceiptSender.receipt()", "ReceiptSender.plugin()"),
+            map.model.flows.map { it.label }.toSet(),
+        )
+        val counts = map.model.flows.map { it.lookHard }
+        assertEquals("Look-hard flows come first", counts.sortedDescending(), counts)
+
+        // create() is two calls away from the change, so it joins the map only when its flow is chosen.
+        val create = "shop.order.controller.OrderController#create(OrderRequest)"
+        assertFalse(map.model.members.any { it.id == create })
+        val flow = map.model.flows.single { it.label == "POST /orders" }
+        background { map.showFlow(flow.id) }
+        val shown = map.model.members.map { it.id }.toSet()
+        assertTrue(shown.containsAll(map.model.flows.single { it.id == flow.id }.steps))
+        assertTrue(map.model.edges.any { it.from == create && it.to.endsWith("placeOrder(OrderRequest)") })
+    }
+
+    fun `test flows from the caret are searched when asked`() {
+        val map = openAt("src/main/java/shop/order/repository/JdbcOrderRepository.java", "jdbc.update")
+        assertEmpty(map.model.flows)
+        background { map.findFlows() }
+        assertEquals(
+            setOf("POST /orders", "DELETE /orders/{id}", "Scheduled: StaleOrderJob.cancelOldest()"), map.model.flows.map { it.label }.toSet(),
+        )
+    }
+
+    fun `test a method nothing reaches is its own flow`() {
+        val map = openAt("src/main/java/shop/catalog/Catalog.java", "return category")
+        background { map.findFlows() }
+        assertEquals(listOf("Catalog.isDeep()"), map.model.flows.map { it.label })
+        assertEquals(listOf("Catalog#isDeep(Category)", "Category#depth()"), steps(map.model.flows.single()))
+    }
+
+    fun `test where to look hard in the uncommitted changes`() {
+        val map = openChanges(Scope.Uncommitted)
+        background { map.findFlows() }
+        fun reasons(id: String) = map.model.members.single { it.id == "shop.$id" }.attention?.reasons.orEmpty()
+        val untested = "No test found calling this"
+        assertEquals(listOf("Writes to database"), reasons("order.repository.JdbcOrderRepository#save(Order)"))
+        assertEmpty(reasons("order.repository.JdbcOrderRepository#find(long)"))
+        assertEquals(listOf("Access rule changed", untested), reasons("order.controller.OrderController#cancel(long)"))
+        assertEquals(listOf("Method deleted"), reasons("order.LegacyExport#export(Order)"))
+        assertEquals("placesAnOrder() reaches both", listOf("Validation removed"), reasons("order.service.OrderService#validate(OrderRequest)"))
+        assertEquals(listOf("Empty catch block", "Calls over HTTP"), reasons("payment.PaymentClient#send(String, long)"))
+        assertEquals(listOf(untested), reasons("notification.ReceiptSender#receipt(Order)"))
+        assertEmpty("Existing code is not blamed for missing tests", reasons("notification.StaleOrderJob#cancelOldest()"))
+    }
+
+    fun `test a changed public signature`() {
+        val map = openChanges(Scope.Branch(includeUncommitted = false))
+        val reasons = map.model.members.single { it.id == "shop.payment.PaymentMethods#forType(String, long)" }.attention!!.reasons
+        assertEquals(listOf("Public signature changed"), reasons)
+    }
+
+    fun `test layers come from Spring annotations`() {
+        val layers = changes(Scope.Branch()).files.associate { it.name to it.layer }
+        assertEquals("Controller", layers["OrderController.java"])
+        assertEquals("Service", layers["OrderService.java"])
+        assertEquals("Repository", layers["JdbcOrderRepository.java"])
+        assertNull("A plain interface has no annotation, so nothing is guessed", layers["OrderRepository.java"])
+        assertNull(layers["PaymentMethods.java"])
+    }
+
+    private fun steps(flow: MapFlow) = flow.steps.map { it.substringBefore('#').substringAfterLast('.') + "#" + it.substringAfter('#') }
 
     fun `test method references carry their context`() {
         val model = mapAt("src/main/java/shop/order/service/OrderService.java", "this::lineTotal")

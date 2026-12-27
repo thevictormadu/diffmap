@@ -99,7 +99,7 @@ async function show(picture: Picture, fresh: boolean): Promise<void> {
     placement = next.placement;
     size = { width: Math.ceil(layout.width), height: Math.ceil(layout.height) };
     if (fresh) zoomed = false;
-    map.replaceChildren(drawMap(layout));
+    map.replaceChildren(drawMap(layout, picture.flow));
     fitWidth();
     setScale(scale);
     if (fresh) map.scrollTo(0, 0);

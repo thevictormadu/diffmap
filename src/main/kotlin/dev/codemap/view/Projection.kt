@@ -6,6 +6,7 @@ import dev.codemap.model.ClassKind
 import dev.codemap.model.MapClass
 import dev.codemap.model.MapEdge
 import dev.codemap.model.MapFile
+import dev.codemap.model.MapFlow
 import dev.codemap.model.MapMember
 import dev.codemap.model.MapModel
 import dev.codemap.model.MemberKind
@@ -23,13 +24,14 @@ data class Toggles(val constructors: Boolean = false, val fields: Boolean = fals
     }
 }
 
-/** What the developer chose to see. [collapsed] holds file and group ids. */
+/** What the developer chose to see. [collapsed] holds file and group ids, and [flow] the id of the flow to follow. */
 data class ViewOptions(
     val toggles: Toggles = Toggles(),
     val classToggles: Map<String, Toggles> = emptyMap(),
     val tests: Boolean = true,
     val unchangedCallers: Boolean = true,
     val collapsed: Set<String> = emptySet(),
+    val flow: String? = null,
 ) {
     fun togglesOf(classId: String) = classToggles[classId] ?: toggles
 }
@@ -68,6 +70,8 @@ private class Projector(private val model: MapModel, private val options: ViewOp
     private val members = model.members.associateBy { it.id }
     private val classes = model.classes.associateBy { it.id }
     private val unresolved = model.unresolved.groupingBy { it.from }.eachCount()
+    private val flow = model.flows.firstOrNull { it.id == options.flow }
+    private val stepOf = flow?.steps.orEmpty().withIndex().associate { (i, id) -> id to i + 1 }
     private val idleCallers = if (options.unchangedCallers) emptySet() else unchangedCallers()
 
     private fun groupCollapsed(file: MapFile) = file.groupId != null && file.groupId in options.collapsed
@@ -109,18 +113,36 @@ private class Projector(private val model: MapModel, private val options: ViewOp
         val ids = edges.map { it.id }.zip(arrows.values).toMap()
         val picture = Picture(
             groups = groups.map { group ->
-                PictureGroup(group.id, group.name, group.id in options.collapsed, methodCount(model.files.filter { it.groupId == group.id }.flatMap(::methodsIn)))
+                val methods = model.files.filter { it.groupId == group.id }.flatMap(::methodsIn)
+                PictureGroup(group.id, group.name, group.id in options.collapsed, methodCount(methods) + stepsIn(methods)?.let { ", $it" }.orEmpty())
             },
             files = shownFiles.map(::pictureFile) + busy.map(::callersBox),
             classes = model.classes.filter { it.id in shownClasses }.map { cls ->
-                PictureClass(cls.id, cls.fileId, cls.parentClassId, if (cls.kind == ClassKind.CLASS) cls.name else "${cls.kind.name.lowercase()} ${cls.name}", hiddenChanges(cls))
+                PictureClass(cls.id, cls.fileId, cls.parentClassId, if (cls.kind == ClassKind.CLASS) cls.name else "${cls.kind.name.lowercase()} ${cls.name}", hiddenChanges(cls), cls.attention?.reasons.orEmpty())
             },
             members = open.map(::pictureMember),
             edges = edges + busy.map { PictureEdge("callers ${it.id}", callersId(it), it.id, Certainty.EXACT, 1, callersText(it)) },
             links = (model.edges.map { Link(fileOf.getValue(it.from).id, fileOf.getValue(it.to).id) }.filter { it.from != it.to } +
                 busy.map { Link(callersId(it), fileOf.getValue(it.id).id) }).distinct(),
+            flow = flow?.let { pictureFlow(it, arrows) },
         )
         return Projection(picture, ids, summary())
+    }
+
+    private fun pictureFlow(flow: MapFlow, arrows: Map<Pair<String, String>, List<MapEdge>>): PictureFlow {
+        val boxes = flow.steps.flatMap { id ->
+            val file = fileOf[id] ?: return@flatMap emptyList()
+            val around = generateSequence(classes[members.getValue(id).classId]) { classes[it.parentClassId] }.map { it.id }
+            listOfNotNull(id, file.id, file.groupId) + around
+        }
+        // An arrow counts when the flow goes along it, also where one end is inside a collapsed box.
+        val edges = arrows.filterValues { calls -> calls.any { it.from in stepOf && it.to in stepOf } }.keys.map { "${it.first} -> ${it.second}" }
+        return PictureFlow(boxes.distinct(), edges)
+    }
+
+    private fun stepsIn(methods: List<MapMember>): String? {
+        val steps = methods.mapNotNull { stepOf[it.id] }.sorted()
+        return if (steps.isEmpty()) null else (if (steps.size == 1) "step " else "steps ") + steps.joinToString(", ")
     }
 
     /** The box an arrow to or from [id] is drawn at. Null when the plan says not to draw it. */
@@ -143,7 +165,7 @@ private class Projector(private val model: MapModel, private val options: ViewOp
     private fun unchangedCallers(): Set<String> {
         val called = model.edges.filter { it.from != it.to }.map { it.to }.toSet()
         val calling = model.edges.map { it.from }.toSet()
-        return model.members.filter { it.status == Status.EXISTING && it.id != model.start && !fileOff(fileOf.getValue(it.id)) && it.id in calling && it.id !in called }.map { it.id }.toSet()
+        return model.members.filter { it.status == Status.EXISTING && it.id != model.start && !fileOff(fileOf.getValue(it.id)) && it.id in calling && it.id !in called && it.id !in stepOf }.map { it.id }.toSet()
     }
 
     private fun methodsIn(file: MapFile) =
@@ -160,7 +182,7 @@ private class Projector(private val model: MapModel, private val options: ViewOp
         val notes = listOfNotNull(
             methodsIn(file).takeIf { fileCollapsed(file) }?.let { methods ->
                 val changed = methods.count { it.status != Status.EXISTING }
-                count(methods.size, "method") + if (changed > 0) ", $changed changed" else ""
+                count(methods.size, "method") + (if (changed > 0) ", $changed changed" else "") + stepsIn(methods)?.let { ", $it" }.orEmpty()
             },
             "Also has unstaged edits".takeIf { file.alsoUnstaged },
             "No class or member changed".takeIf { file.status == Status.CHANGED && !hasChanges },
@@ -171,7 +193,9 @@ private class Projector(private val model: MapModel, private val options: ViewOp
 
     private fun pictureMember(member: MapMember): PictureMember {
         val gone = member.status == Status.DELETED
+        val condition = flow?.conditions?.get(member.id)
         val tags = listOfNotNull(
+            stepOf[member.id]?.let { step -> Tag(listOfNotNull("$step", condition).joinToString(" · "), "step") },
             Tag("Start", "start").takeIf { member.id == model.start },
             Tag(member.status.name.lowercase(), "status").takeIf { member.status != Status.EXISTING },
             Tag("renamed", "info").takeIf { member.renamedFrom != null },
@@ -181,6 +205,7 @@ private class Projector(private val model: MapModel, private val options: ViewOp
         ) + member.attention?.reasons.orEmpty().map { Tag(it, "flag") }
         val tooltip = listOfNotNull(
             member.signature,
+            stepOf[member.id]?.let { "Step $it of ${flow!!.steps.size} in ${flow.label}, flow from code" + condition?.let { c -> ". Runs inside: $c" }.orEmpty() },
             member.renamedFrom?.let { "Was $it" },
             member.callerCount?.let { callersText(member) },
             member.libraryCalls.takeIf { it.isNotEmpty() }?.let { "Library calls: ${it.joinToString(", ")}" },

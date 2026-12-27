@@ -1,5 +1,5 @@
-import { BUTTON, HEADER, NOTE, type Layout, type PlacedMember, type Point, type Rect } from './layout';
-import type { Status } from './picture';
+import { BUTTON, HEADER, NOTE, ROW, type Layout, type PlacedMember, type Point, type Rect } from './layout';
+import type { Picture, Status } from './picture';
 
 type Attributes = Record<string, string | number>;
 
@@ -21,14 +21,14 @@ const chevron = (id: string, collapsed: boolean, x: number, y: number) =>
     svg('rect', { x: x - 4, y: y - 9, width: BUTTON + 2, height: 18, class: 'hit' }),
     svg('path', { d: collapsed ? `M${x} ${y - 4} l6 4 l-6 4 z` : `M${x - 1} ${y - 3} l8 0 l-4 6 z` }));
 
-const noteLines = (notes: string[], x: number, y: number) =>
-  notes.map((note, i) => svg('text', { x, y: y + i * NOTE + 10, class: 'note' }, note));
+const noteLines = (notes: string[], x: number, y: number, kind = '') =>
+  notes.map((note, i) => svg('text', { x, y: y + i * NOTE + 10, class: `note ${kind}` }, note));
 
 /**
  * Everything that can be selected carries `data-id`, and everything the arrow keys can reach carries `nav`.
  * Other `data-` attributes say what a click on that part does.
  */
-export function drawMap(layout: Layout): SVGSVGElement {
+export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
   const root = svg('svg', {
     width: Math.ceil(layout.width), height: Math.ceil(layout.height),
     viewBox: `0 0 ${Math.ceil(layout.width)} ${Math.ceil(layout.height)}`,
@@ -66,7 +66,8 @@ export function drawMap(layout: Layout): SVGSVGElement {
         svg('title', {}, 'Choose what this class shows'),
         svg('rect', { x: x + width - BUTTON - 6, y: y + 4, width: BUTTON + 2, height: 18, class: 'hit' }),
         ...[0, 5, 10].map((dx) => svg('circle', { cx: x + width - BUTTON - 2 + dx, cy: y + 13, r: 1.4 }))),
-      ...noteLines(cls.notes, x + 12, y + HEADER - 4)));
+      ...noteLines(cls.notes, x + 12, y + HEADER - 4),
+      ...noteLines(cls.flags, x + 12, y + HEADER - 4 + cls.notes.length * NOTE, 'flag')));
   }
   for (const { edge, points, crossesGroups } of layout.edges) {
     const d = roundedPath(points);
@@ -77,6 +78,13 @@ export function drawMap(layout: Layout): SVGSVGElement {
       ...(edge.count > 1 ? [svg('text', { x: points[0]!.x + 3, y: points[0]!.y - 3, class: 'count' }, `×${edge.count}`)] : [])));
   }
   for (const placed of layout.members) root.append(drawMember(placed));
+  if (flow) {
+    const lit = new Set([...flow.boxes, ...flow.edges]);
+    for (const part of root.querySelectorAll<SVGGElement>('[data-id], [data-edge]')) {
+      part.classList.toggle('off-flow', !lit.has(part.dataset['id'] ?? part.dataset['edge']!));
+      part.classList.toggle('on-flow', lit.has(part.dataset['edge'] ?? ''));
+    }
+  }
   return root;
 }
 
@@ -93,7 +101,7 @@ function drawMember({ member, tags, x, y, width, height }: PlacedMember): SVGGEl
   },
     svg('title', {}, member.tooltip),
     svg('rect', { ...box, rx: 4, class: 'box' }),
-    svg('text', { x: x + 12, y: y + height / 2 + 4, class: 'name' }, member.label),
+    svg('text', { x: x + 12, y: y + ROW / 2 + 4, class: 'name' }, member.label),
     ...tags.map((tag) => svg('g', { class: `tag ${tag.kind}${tag.action ? ' button' : ''}`, ...(tag.action ? { 'data-action': tag.action } : {}) },
       svg('rect', { x: tag.x, y: tag.y, width: tag.width, height: tag.height, rx: 3 }),
       svg('text', { x: tag.x + 6, y: tag.y + tag.height / 2 + 4 }, tag.text))),

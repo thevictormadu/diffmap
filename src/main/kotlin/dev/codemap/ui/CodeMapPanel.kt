@@ -36,6 +36,7 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
         // Long counts wrap in a narrow panel rather than being cut off.
         setAllowAutoWrapping(true)
     }
+    private val flows = FlowStrip(service)
     private var found = 0
 
     init {
@@ -63,7 +64,8 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
         }
         add(JPanel(BorderLayout()).apply {
             add(controls, BorderLayout.NORTH)
-            add(staleBar, BorderLayout.SOUTH)
+            add(staleBar, BorderLayout.CENTER)
+            add(flows, BorderLayout.SOUTH)
         }, BorderLayout.NORTH)
         add(center, BorderLayout.CENTER)
         add(summary, BorderLayout.SOUTH)
@@ -88,6 +90,7 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
         val others = service.otherRepositories()
         summary.text = projection.summary + if (others > 0) " · $others other Git ${if (others == 1) "repository" else "repositories"} not shown" else ""
         cards.show(center, "map")
+        flows.update()
         if (fresh) countFound()
     }
 
@@ -101,6 +104,7 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
 
     override fun stateChanged() {
         staleBar.isVisible = service.stale
+        flows.update()
         toolbar.updateActionsAsync()
     }
 }

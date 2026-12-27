@@ -47,7 +47,8 @@ export const HEADER = 26;
 export const NOTE = 16;
 /** Room for the arrow that opens and closes a box, and for a class's menu button. */
 export const BUTTON = 16;
-const ROW = 26;
+export const ROW = 26;
+const FLAG = 19;
 const GAP = 6;
 const PAD = 12;
 const TAG_GAP = 6;
@@ -262,12 +263,15 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
   const tagWidth = (text: string) => measure(text, 'tag') + 2 * TAG_PAD;
   const notesWidth = (notes: string[]) => Math.max(0, ...notes.map((n) => measure(n, 'tag')));
 
-  const rowWidth = (m: PictureMember) =>
-    2 * PAD + measure(m.label, 'member') + m.tags.reduce((sum, t) => sum + TAG_GAP + tagWidth(t.text), 0);
+  // Reasons to look hard get a line each below the name, which keeps the map narrow.
+  const flagsOf = (m: PictureMember) => m.tags.filter((t) => t.kind === 'flag');
+  const rowWidth = (m: PictureMember) => 2 * PAD + Math.max(
+    measure(m.label, 'member') + m.tags.filter((t) => t.kind !== 'flag').reduce((sum, t) => sum + TAG_GAP + tagWidth(t.text), 0),
+    ...flagsOf(m).map((t) => tagWidth(t.text)));
   const classWidth = (c: PictureClass): number =>
     2 * PAD + Math.max(
       measure(c.title, 'title') + PAD + BUTTON,
-      notesWidth(c.notes),
+      notesWidth([...c.notes, ...c.flags]),
       ...membersOf(c).map(rowWidth),
       ...classesIn(c.id).map(classWidth));
 
@@ -283,18 +287,23 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
     const box: PlacedClass = { cls: c, x, y: top, width, height: 0 };
     classes.push(box);
     anchors.set(c.id, { x, y: top, width, height: HEADER });
-    let y = top + HEADER + c.notes.length * NOTE + (c.notes.length > 0 ? GAP : 0);
+    const lines = c.notes.length + c.flags.length;
+    let y = top + HEADER + lines * NOTE + (lines > 0 ? GAP : 0);
     for (const m of membersOf(c)) {
-      const row = { x: x + PAD, y, width: width - 2 * PAD, height: ROW };
+      const flags = flagsOf(m);
+      const row = { x: x + PAD, y, width: width - 2 * PAD, height: ROW + flags.length * FLAG + (flags.length > 0 ? 3 : 0) };
       let tagX = row.x + PAD + measure(m.label, 'member');
       const tags = m.tags.map((t): PlacedTag => {
+        if (t.kind === 'flag') {
+          return { ...t, x: row.x + PAD, y: y + ROW - 1 + flags.indexOf(t) * FLAG, width: tagWidth(t.text), height: ROW - 10 };
+        }
         const tag = { ...t, x: tagX + TAG_GAP, y: y + 5, width: tagWidth(t.text), height: ROW - 10 };
         tagX = tag.x + tag.width;
         return tag;
       });
       members.push({ member: m, tags, ...row });
       anchors.set(m.id, row);
-      y += ROW + GAP;
+      y += row.height + GAP;
     }
     for (const nested of classesIn(c.id)) y = place(nested, x + PAD, y, width - 2 * PAD) + GAP;
     box.height = Math.max(HEADER, y - GAP + PAD - top);

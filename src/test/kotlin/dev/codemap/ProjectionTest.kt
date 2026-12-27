@@ -7,6 +7,7 @@ import dev.codemap.model.EdgeKind
 import dev.codemap.model.MapClass
 import dev.codemap.model.MapEdge
 import dev.codemap.model.MapFile
+import dev.codemap.model.MapFlow
 import dev.codemap.model.MapMember
 import dev.codemap.model.MapModel
 import dev.codemap.model.MemberKind
@@ -52,6 +53,33 @@ class ProjectionTest {
         unresolved = listOf(UnresolvedCall("Api#run()", "f.apply(x)", 9)),
         otherChangedFiles = 2,
     )
+
+    private val flow = MapFlow("w", "GET /run", listOf("Api#run()", "Pay#pay()", "Order#close()"), mapOf("Order#close()" to "loop"))
+
+    @Test fun `a chosen flow numbers its steps and says what is not part of it`() {
+        val drawn = draw(ViewOptions(flow = "w"), model = model.copy(flows = listOf(flow)))
+        val steps = drawn.picture.members.associate { m -> m.id to m.tags.firstOrNull { it.kind == "step" }?.text }.filterValues { it != null }
+        assertEquals(mapOf("Api#run()" to "1", "Pay#pay()" to "2", "Order#close()" to "3 · loop"), steps)
+        val lit = drawn.picture.flow!!
+        assertFalse("Api#list()" in lit.boxes)
+        assertTrue(lit.boxes.containsAll(listOf("Api#run()", "Api", "a/Api.java", "Pay")))
+        assertEquals(setOf("Api#run() -> Order#close()", "Api#run() -> Pay#pay()"), lit.edges.toSet())
+    }
+
+    @Test fun `a collapsed box says which steps it holds`() {
+        val drawn = draw(ViewOptions(flow = "w", collapsed = setOf("a/Order.java")), model = model.copy(flows = listOf(flow)))
+        assertTrue(drawn.picture.files.single { it.id == "a/Order.java" }.notes.first().endsWith("step 3"))
+        assertTrue("Api#run() -> a/Order.java" in drawn.picture.flow!!.edges)
+    }
+
+    @Test fun `no flow is drawn until one is chosen`() {
+        assertEquals(null, draw(model = model.copy(flows = listOf(flow))).picture.flow)
+    }
+
+    @Test fun `grouping by layer uses the annotation and puts the rest in Other`() {
+        val layered = model.copy(files = model.files.map { it.copy(layer = "Controller".takeIf { _ -> it.path == "a/Api.java" }) })
+        assertEquals(listOf("Controller", "Other", "Tests"), draw(by = GroupBy.LAYER, model = layered).picture.groups.map { it.name })
+    }
 
     private fun draw(options: ViewOptions = ViewOptions(), by: GroupBy = GroupBy.PACKAGE, model: MapModel = this.model): Projection =
         project(Grouping.of(model, by).apply(model), options)

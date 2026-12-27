@@ -124,7 +124,7 @@ internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
         node(TreeMapView.Entry(member.label, member.tags.joinToString(", ") { it.text }, member.id, hasMenu = true), calls(member.id))
 
     fun classNode(cls: PictureClass): DefaultMutableTreeNode = node(
-        TreeMapView.Entry(cls.title, cls.notes.joinToString(", "), cls.id, hasMenu = true),
+        TreeMapView.Entry(cls.title, (cls.notes + cls.flags).joinToString(", "), cls.id, hasMenu = true),
         calls(cls.id) + picture.members.filter { it.classId == cls.id }.map(::methodNode) +
             picture.classes.filter { it.parentClassId == cls.id }.map(::classNode),
     )

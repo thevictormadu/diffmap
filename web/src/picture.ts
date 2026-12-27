@@ -17,9 +17,9 @@ export interface PictureFile {
   callersOf: string | null;
 }
 
-export interface PictureClass { id: string; fileId: string; parentClassId: string | null; title: string; notes: string[] }
+export interface PictureClass { id: string; fileId: string; parentClassId: string | null; title: string; notes: string[]; flags: string[] }
 
-export interface Tag { text: string; kind: 'status' | 'info' | 'flag' | 'start'; action: string | null }
+export interface Tag { text: string; kind: 'status' | 'info' | 'flag' | 'start' | 'step'; action: string | null }
 
 export interface PictureMember {
   id: string;
@@ -44,4 +44,6 @@ export interface Picture {
   edges: PictureEdge[];
   /** Which files are joined over the whole map, hidden parts included. */
   links: { from: string; to: string }[];
+  /** The chosen flow: the ids of its steps, what is around them, and its arrows. The rest is dimmed. */
+  flow: { boxes: string[]; edges: string[] } | null;
 }

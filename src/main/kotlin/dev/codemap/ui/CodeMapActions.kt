@@ -123,7 +123,7 @@ internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): Actio
             Check("Unchanged Callers", { service.options.unchangedCallers }) { on -> service.change { it.copy(unchangedCallers = on) } },
         )
     }
-    val groups = listOf("Package" to GroupBy.PACKAGE, "Module" to GroupBy.MODULE, "None" to GroupBy.NONE)
+    val groups = listOf("Package" to GroupBy.PACKAGE, "Layer" to GroupBy.LAYER, "Module" to GroupBy.MODULE, "None" to GroupBy.NONE)
     val group = Dropdown({ "Group by: ${groups.first { it.second == service.groupBy }.first}" }) {
         groups.map { (name, by) -> Pick(name, { service.groupBy == by }) { service.groupBy = by } }
     }

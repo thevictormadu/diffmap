@@ -95,7 +95,10 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     private class Open(
         val start: Start, val map: CodeMap, val changes: ChangeSet, var grouping: Grouping, var groups: List<MapGroup>,
         var options: ViewOptions, val branches: List<String>,
-    )
+    ) {
+        /** What is drawn. A step in the background changes [map], and its result arrives here when it is done. */
+        var model: MapModel = map.model
+    }
 
     private val analyzer: LanguageAnalyzer = JavaAnalyzer(project)
     private val history = ArrayDeque<Open>()
@@ -118,12 +121,13 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     val base get() = open?.changes?.base
     val branches get() = open?.branches.orEmpty()
     val options get() = open?.options ?: lastOptions
+    val model get() = open?.model
     private var lastOptions = ViewOptions()
     var groupBy = GroupBy.PACKAGE
         set(value) {
             field = value
             val open = open ?: return
-            open.grouping = Grouping.of(open.map.model, value)
+            open.grouping = Grouping.of(open.model, value)
             open.groups = emptyList()
             redraw()
         }
@@ -210,7 +214,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         requested = previous.start
         stale = true // It was drawn before, so the code may have moved on.
         redraw(fresh = true)
-        previous.map.model.start?.let { listener?.select(it) }
+        previous.model.start?.let { listener?.select(it) }
     }
 
     /** Reads the code again and works out the groups again. What was collapsed stays collapsed. */
@@ -219,7 +223,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         val start = requested
         if (current == null || start !is Start.Caret) return load(start, keep = current)
         launchWork {
-            val at = current.map.locate(current.map.model.start!!)
+            val at = current.map.locate(current.model.start!!)
             withContext(Dispatchers.EDT) { load(if (at == null) start else Start.Caret(at.file, at.offset), keep = current) }
         }
     }
@@ -240,7 +244,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         LOG.info("Map requested: ${if (start is Start.Changes) start.scope else "from caret"}")
         requested = start
         val groupBy = groupBy
-        val before = keep?.options ?: options.copy(collapsed = emptySet(), classToggles = emptyMap())
+        val before = keep?.options ?: options.copy(collapsed = emptySet(), classToggles = emptyMap(), flow = null)
         if (open == null) say("Reading the code…")
         wasStale = stale
         stale = false
@@ -256,17 +260,25 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
                 withContext(Dispatchers.EDT) { say(e.message!!) }
                 return@launchWork
             }
-            LOG.info("Map read in ${(System.nanoTime() - started) / 1_000_000} ms: ${next.map.model.members.size} members, ${next.map.model.edges.size} arrows")
-            withContext(Dispatchers.EDT) {
-                if (next.map.model.files.isEmpty()) return@withContext say(nothingToShow(start, next.changes))
+            LOG.info("Map read in ${(System.nanoTime() - started) / 1_000_000} ms: ${next.model.members.size} members, ${next.model.edges.size} arrows")
+            val findFlows = withContext(Dispatchers.EDT) {
+                if (next.model.files.isEmpty()) {
+                    say(nothingToShow(start, next.changes))
+                    return@withContext false
+                }
                 val replaced = open
                 if (keep == null && replaced != null && replaced.start != start) history.addLast(replaced)
                 if (history.size > 20) history.removeFirst()
                 open = next
                 wasStale = false
                 redraw(fresh = true)
-                next.map.model.start?.let { listener?.select(it) }
+                next.model.start?.let { listener?.select(it) }
+                // Steps the developer adds from here on wait for the flows instead of cancelling them.
+                growing = true
+                // From the caret this can take longer, so it waits until it is asked for.
+                start is Start.Changes || next.options.flow != null
             }
+            if (findFlows) searchFlows(next)
         }
     }
 
@@ -324,7 +336,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
 
     private fun redraw(fresh: Boolean = false) {
         val open = open ?: return
-        val model = open.grouping.apply(open.map.model, open.groups)
+        val model = open.grouping.apply(open.model, open.groups)
         open.groups = model.groups
         grouped = model
         lastOptions = open.options
@@ -339,10 +351,53 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         keepOpenMap()
         launchWork(growing = true) {
             step(target.map)
+            val model = target.map.model
             withContext(Dispatchers.EDT) {
+                target.model = model
                 if (open !== target) return@withContext
                 redraw()
                 select?.let(::reveal)
+            }
+        }
+    }
+
+    // Flows
+
+    fun findEntryPoints() {
+        val target = open ?: return
+        launchWork(growing = true) { searchFlows(target) }
+    }
+
+    /** A flow that was chosen before a refresh stays chosen if it is still there. */
+    private suspend fun searchFlows(target: Open) {
+        val started = System.nanoTime()
+        target.map.findFlows()
+        val chosen = withContext(Dispatchers.EDT) { target.options.flow }
+        if (chosen != null) target.map.showFlow(chosen)
+        val model = target.map.model
+        LOG.info("Flows found in ${(System.nanoTime() - started) / 1_000_000} ms: ${model.flows.size}")
+        withContext(Dispatchers.EDT) {
+            target.model = model
+            if (model.flows.none { it.id == target.options.flow }) target.options = target.options.copy(flow = null)
+            if (open === target) redraw()
+        }
+    }
+
+    /** Numbers the steps of a flow, adding those that are missing, and opens what hides them. Null shows everything alike again. */
+    fun chooseFlow(id: String?) {
+        if (id == null) return change { it.copy(flow = null) }
+        val target = open ?: return
+        val steps = target.model.flows.firstOrNull { it.id == id }?.steps ?: return
+        launchWork(growing = true) {
+            target.map.showFlow(id)
+            val model = target.map.model
+            withContext(Dispatchers.EDT) {
+                target.model = model
+                if (open !== target) return@withContext
+                val groupOf = target.grouping.apply(model, target.groups).fileOfAnchor()
+                val hiding = steps.mapNotNull { groupOf[it] }.flatMap { listOfNotNull(it.id, it.groupId) }.toSet()
+                change { it.copy(flow = id, collapsed = it.collapsed - hiding) }
+                listener?.select(steps.first())
             }
         }
     }
@@ -383,8 +438,9 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
 
     override fun open(id: String, focus: Boolean) {
         val map = open?.map ?: return
-        val gone = map.model.members.firstOrNull { it.id == id }?.status == Status.DELETED ||
-            map.model.classes.firstOrNull { it.id == id }?.status == Status.DELETED || map.model.files.firstOrNull { it.id == id }?.status == Status.DELETED
+        val model = open?.model ?: return
+        val gone = model.members.firstOrNull { it.id == id }?.status == Status.DELETED ||
+            model.classes.firstOrNull { it.id == id }?.status == Status.DELETED || model.files.firstOrNull { it.id == id }?.status == Status.DELETED
         if (gone) return showDifference(id)
         // Opening code must not cancel analysis that is running, so this is not `work`.
         scope.launch {
@@ -417,7 +473,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     }
 
     override fun listUnresolved(id: String, at: RelativePoint) {
-        val calls = open?.map?.model?.unresolved.orEmpty().filter { it.from == id }
+        val calls = open?.model?.unresolved.orEmpty().filter { it.from == id }
         choose("Calls That Could Not Be Followed", calls.map { call ->
             Choice("${call.text}, line ${call.line}") {
                 val map = open?.map ?: return@Choice
@@ -443,14 +499,14 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
 
     override fun openMenu(id: String, at: RelativePoint) = showMapMenu(this, id, at)
 
-    internal fun member(id: String): MapMember? = open?.map?.model?.members?.firstOrNull { it.id == id }
-    internal fun isClass(id: String) = open?.map?.model?.classes.orEmpty().any { it.id == id }
+    internal fun member(id: String): MapMember? = open?.model?.members?.firstOrNull { it.id == id }
+    internal fun isClass(id: String) = open?.model?.classes.orEmpty().any { it.id == id }
     internal fun hasDifference(id: String) = differenceFile(id) != null
     internal fun setClassToggles(classId: String, toggles: Toggles?) =
         change { it.copy(classToggles = if (toggles == null) it.classToggles - classId else it.classToggles + (classId to toggles)) }
 
     private fun nameOf(id: String): String {
-        val model = open?.map?.model ?: return id
+        val model = open?.model ?: return id
         val member = model.members.firstOrNull { it.id == id }
         val cls = model.classes.firstOrNull { it.id == (member?.classId ?: id) }?.name.orEmpty()
         return if (member == null) cls else "$cls.${member.label()}"

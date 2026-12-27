@@ -18,7 +18,12 @@ data class Picture(
     val members: List<PictureMember>,
     val edges: List<PictureEdge>,
     val links: List<Link>,
+    val flow: PictureFlow? = null,
 )
+
+/** The chosen flow. [boxes] holds the ids of its steps and of everything around them. The rest is dimmed. */
+@Serializable
+data class PictureFlow(val boxes: List<String>, val edges: List<String>)
 
 /** [summary] is set on a collapsed group, whose files are left out. */
 @Serializable
@@ -39,7 +44,7 @@ data class PictureFile(
 )
 
 @Serializable
-data class PictureClass(val id: String, val fileId: String, val parentClassId: String?, val title: String, val notes: List<String>)
+data class PictureClass(val id: String, val fileId: String, val parentClassId: String?, val title: String, val notes: List<String>, val flags: List<String> = emptyList())
 
 @Serializable
 data class PictureMember(
@@ -53,7 +58,7 @@ data class PictureMember(
     val moreCallees: Boolean,
 )
 
-/** A short word after the name. One with an [action] can be clicked. */
+/** A short word after the name, or on its own line below it when [kind] is `flag`. One with an [action] can be clicked. */
 @Serializable
 data class Tag(val text: String, val kind: String, val action: String? = null)
 
