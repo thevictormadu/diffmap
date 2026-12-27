@@ -70,6 +70,14 @@ test('a class name gives way to the name of its folder', async () => {
   assert.ok(gaveWay > 0);
 });
 
+test('a collapsed folder has its whole name beside its count', async () => {
+  const picture = pictureOf(fanMap());
+  picture.groups.push({ id: 'g:far', name: 'Tests', collapsed: true, summary: '1 method' });
+  const layout = await layoutMap(picture, measure);
+  for (const scale of [READABLE, 0.6, 0.75, 1, 1.5])
+    assert.equal(placeNames(layout, scale, measure).find((n) => n.id === 'g:far')?.text, 'Tests', `at ${scale}`);
+});
+
 test('the layer of an open file stays in its header, beside the name', async () => {
   const picture = pictureOf(fanMap());
   picture.files.forEach((f) => { f.label = 'service'; });

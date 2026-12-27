@@ -1,4 +1,4 @@
-import { BUTTON, HEADER, markRoom, tickRoom, type Layout, type Measure, type Rect, type TextStyle } from './layout';
+import { BUTTON, HEADER, LINE, READABLE, markRoom, tickRoom, type Layout, type Measure, type Rect, type TextStyle } from './layout';
 
 /*
  * The names of folders, files, layers and classes keep their size on the screen while everything else is scaled. So where
@@ -19,10 +19,7 @@ export interface PlacedName extends Rect {
   plate: Rect | null;
 }
 
-/** The height of a name on the screen. */
-export const LINE = 14;
-/** Below this scale a name no longer fits the header of its box, and the methods are too small to read. It may then use their room. */
-export const READABLE = LINE / HEADER;
+export { LINE, READABLE };
 /** A box lower than this has no room for a name. */
 const LOWEST = 11;
 const FONT: Record<NameKind, TextStyle> = { group: 'folder', file: 'title', class: 'title', layer: 'tag' };

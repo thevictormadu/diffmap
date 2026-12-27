@@ -57,6 +57,10 @@ export interface Layout {
 }
 
 export const HEADER = 26;
+/** The height of a name on the screen. */
+export const LINE = 14;
+/** Below this scale a name no longer fits the header of its box, and the methods are too small to read. It may then use their room. */
+export const READABLE = LINE / HEADER;
 export const NOTE = 16;
 /** Room for the arrow that opens and closes a box, and for a class's menu button. */
 export const BUTTON = 16;
@@ -230,7 +234,8 @@ async function layoutSection(input: {
 
 /** Every arrow to or from a collapsed group meets its one small box. */
 function collapsedSection(group: PictureGroup, outer: PictureEdge[], ports: Ports, measure: Measure, calls?: Calls): Section {
-  const width = 3 * PAD + BUTTON + measure(group.name, 'title') + measure(group.summary, 'tag') + (calls ? callsWidth(calls, measure) + PAD : 0);
+  // Its name keeps its size while the box shrinks, and still has to fit beside the count.
+  const width = 3 * PAD + BUTTON + measure(group.name, 'folder') / READABLE + measure(group.summary, 'tag') + (calls ? callsWidth(calls, measure) + PAD : 0);
   const height = HEADER + 6;
   const at = (used: string[], x: number) => new Map(used.map((port) => [port, [{ x, y: height / 2 + ports.offset(port, height) }]]));
   return {
