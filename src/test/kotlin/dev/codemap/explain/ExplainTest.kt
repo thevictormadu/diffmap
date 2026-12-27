@@ -1,0 +1,150 @@
+package dev.codemap.explain
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ExplainTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private fun source(id: String, path: String = "src/A.java", code: String = "void f() { }", calls: List<Called> = emptyList()) =
+        MethodSource(id, path, "h-$id", code, calls)
+
+    // Excluded files
+
+    @Test fun `exclude patterns`() {
+        fun excluded(pattern: String, path: String) = Excludes(pattern).matches(path)
+        assertTrue(excluded("*Secret*.java", "src/a/MySecretStore.java"))
+        assertTrue(excluded("/src/vault/**", "src/vault/deep/A.java"))
+        assertTrue(excluded("vault/", "src/vault/A.java"))
+        assertTrue(excluded("src/vault", "src/vault/A.java"))
+        assertTrue(excluded("**/vault/*.java", "vault/A.java"))
+        assertFalse(excluded("/vault/**", "src/vault/A.java"))
+        assertFalse(excluded("*.kt", "src/A.java"))
+        assertFalse(excluded("", "src/A.java"))
+        assertTrue("Every line counts and comments do not", Excludes("# mine\n\n*.kt\nvault/").matches("vault/A.java"))
+    }
+
+    @Test fun `nothing about an excluded file is sent`() {
+        val flow = FlowSource("flow:x", "GET /x", "h", listOf(Called("A.f()", "src/A.java"), Called("Vault.open()", "src/vault/Vault.java")))
+        val prepared = prepare(
+            listOf(source("A#f()", calls = listOf(Called("Vault.open()", "src/vault/Vault.java"), Called("B.g()", "src/B.java"))), source("Vault#open()", "src/vault/Vault.java")),
+            flow, Excludes("vault/"),
+        )
+        val prompt = prepared.batches.single().prompt
+        assertFalse(prompt, "Vault" in prompt)
+        assertTrue("B.g()" in prompt)
+        assertEquals(listOf("Vault#open()"), prepared.skipped.map { it.id })
+    }
+
+    // Secrets
+
+    @Test fun `obvious secrets are masked`() {
+        val secrets = listOf(
+            """String password = "hunter2";""" to "hunter2",
+            """config.setApiKey("abc-def");""" to "abc-def",
+            """map.put("client_secret", "s3cr3t!");""" to "s3cr3t!",
+            """String url = "jdbc:postgres://bob:pa55@db/x";""" to "pa55",
+            """var a = "AKIAIOSFODNN7EXAMPLE";""" to "AKIAIOSFODNN7EXAMPLE",
+            """var a = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";""" to "ghp_abc",
+            """var a = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk";""" to "eyJhbGci",
+            "var token = \"\"\"\n  many\n  lines\n  \"\"\";" to "many",
+            """header("Authorization", "Bearer abc.def.ghi");""" to "abc.def",
+            """var a = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b";""" to "9f86d081",
+        )
+        for ((code, secret) in secrets) {
+            val masked = mask(code)
+            assertFalse("$code became ${masked.text}", secret in masked.text)
+            assertEquals(code, 1, masked.count)
+        }
+    }
+
+    @Test fun `ordinary code is left alone`() {
+        for (code in listOf(
+            """if (request.lines().isEmpty()) throw new IllegalArgumentException("An order needs at least one line");""",
+            """jdbc.update("insert into orders(customer, total) values (?, ?)", a, b);""", """token.isValid();""",
+            """URI.create("https://pay.example/" + type);""", """boolean ok = password.equals(other);""",
+        )) assertEquals(code, mask(code).text)
+    }
+
+    @Test fun `the preview counts what was masked`() {
+        val prepared = prepare(listOf(source("A#f()", code = """String password = "hunter2";""")), null, Excludes(""))
+        assertEquals(1, prepared.masked)
+        assertFalse("hunter2" in prepared.batches.single().prompt)
+    }
+
+    // Size
+
+    @Test fun `many methods are split and a huge one is left out`() {
+        val prepared = prepare((1..40).map { source("A#f$it()") } + source("A#huge()", code = "x".repeat(200_000)), null, Excludes(""))
+        assertEquals(40, prepared.batches.sumOf { it.hashes.size })
+        assertTrue(prepared.batches.size > 1)
+        assertEquals(listOf("A#huge()"), prepared.skipped.map { it.id })
+    }
+
+    // Replies
+
+    @Test fun `a reply is found inside other text`() {
+        val reply = readReply("Sure!\n```json\n{\"explanations\":[{\"id\":\"a\",\"summary\":\" Adds\\nup. \",\"extra\":1}]}\n```", setOf("a"))!!
+        assertEquals(Answer("a", "Adds up.", null), reply.accepted.single())
+    }
+
+    @Test fun `replies in the wrong shape are refused`() {
+        for (text in listOf("", "hello", "[]", "{}", "{\"explanations\":{}}", "{\"explanations\":[{\"id\":\"a\"}]}", "{\"explanations\":[{\"id\":\"b\",\"summary\":\"x\"}]}")) {
+            assertNull(text, readReply(text, setOf("a")))
+        }
+    }
+
+    @Test fun `a very long answer is cut`() {
+        val reply = readReply("{\"explanations\":[{\"id\":\"a\",\"summary\":\"${"word ".repeat(500)}\"}]}", setOf("a"))!!
+        assertTrue(reply.accepted.single().summary.length <= 300)
+    }
+
+    // Consent
+
+    @Test fun `another tool, program or argument needs its own consent`() {
+        fun connection(id: String, path: String, vararg arguments: String) = Connection(object : ExplanationProvider by FakeProvider("good", mutableListOf()) {
+            override val id = id
+        }, Tool(path, arguments.toList()))
+        val given = connection("a", "/bin/a", "x").recipient
+        for (other in listOf(connection("b", "/bin/a", "x"), connection("a", "/bin/b", "x"), connection("a", "/bin/a", "y"), connection("a", "/bin/a"))) {
+            assertFalse(given == other.recipient)
+        }
+    }
+
+    // Cache
+
+    @Test fun `an explanation is kept and goes out of date with the code`() {
+        val file = folder.root.toPath().resolve("cache/x.json")
+        val store = ExplanationStore(file)
+        assertNull(store.find("a", "h1"))
+        store.add(mapOf("a" to Explanation("h1", "Fake", "Adds.", null)))
+        assertFalse(store.find("a", "h1")!!.outOfDate)
+        val again = ExplanationStore(file)
+        assertEquals("Fake", again.find("a", "h1")!!.explanation.provider)
+        assertTrue(again.find("a", "h2")!!.outOfDate)
+        again.clear()
+        assertNull(ExplanationStore(file).find("a", "h1"))
+    }
+
+    @Test fun `a damaged cache is started again`() {
+        val file = folder.newFile("x.json").toPath()
+        file.toFile().writeText("{ nonsense")
+        assertNull(ExplanationStore(file).find("a", "h"))
+    }
+
+    @Test fun `nothing left to send is a clear error`() {
+        val error = assertThrows(ExplanationException::class.java) {
+            runBlocking {
+                Explainer(TestConsent()) { true }.explain(Connection(FakeProvider("good", mutableListOf()), Tool("x")), prepare(listOf(source("A#f()")), null, Excludes("*.java"))) { }
+            }
+        }
+        assertTrue(error.message!!.contains("exclude"))
+    }
+}
