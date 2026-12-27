@@ -471,7 +471,83 @@ How it works:
 
 ### After version 1
 
-Add Kotlin next, along with maps of a single commit. Then add JavaScript and TypeScript for WebStorm. Rider comes later because its C# analysis runs in a separate process. The plugin will be free. Before publishing it on the Marketplace, choose its licence and name, and check the licences of bundled libraries such as elkjs.
+More languages come next, as set out in the next section. Maps of a single commit can be added at any point. The plugin will be free. Before publishing it on the Marketplace, choose its licence and name, and check the licences of bundled libraries such as elkjs.
+
+## More languages
+
+The map, flows, reviews and explanations do not depend on Java. About 1,640 of the 5,850 lines of Kotlin do, in eight files under `analysis`, `flow` and `attention`.
+
+### What each language can rely on
+
+| Language | Where it runs | How its code is read | Main difficulty |
+| --- | --- | --- | --- |
+| Kotlin | IntelliJ IDEA | [UAST](https://plugins.jetbrains.com/docs/intellij/uast.html), JetBrains’ shared view of JVM languages, which fully supports Kotlin | Functions outside classes, extension functions, properties |
+| Groovy | IntelliJ IDEA | Its own code model. UAST covers its declarations but not its method bodies | Untyped code often cannot be resolved |
+| JavaScript, TypeScript | IntelliJ IDEA, WebStorm | The bundled JavaScript plugin | No classes in much code, functions passed as values. In 2025.3.1 the plugin needs a paid subscription |
+| Python | PyCharm, or IntelliJ IDEA with the Python plugin | The free Python plugin, which IntelliJ IDEA does not bundle | Types are often missing, so many calls are only possible |
+| C# | Rider only | Rider’s separate ReSharper process. The IDE side has no C# code model | Needs a second component written in C# |
+
+### Rules for every language
+
+- One map can hold several languages, and arrows cross between them where the IDE can resolve the call.
+- A call that resolves to one declaration is exact. Several candidates are possible arrows. None is counted as unresolved. Never match by name alone.
+- Each language has its own sample project, with expected results worked out by hand before its code is written.
+- Each language’s plugin is optional. Without it, those files are counted as not shown.
+- A language that cannot support a rule for where to look hard, or a kind of entry point, leaves it out and the README says so.
+- The Java results must not change.
+
+### Phase 7: make room for other languages
+
+- [ ] Split the Java analyser: one shared part builds the map, and each language supplies declarations, calls, callers, implementations, entry points and look-hard reasons
+- [ ] Let one map mix languages
+- [ ] Add a box for code outside any class, named after its file
+- [ ] Make the Java plugin optional, so that Code Map loads in WebStorm, PyCharm and Rider
+- [ ] Replace the word “Java” in messages and prompts with the language of the code
+
+**Done when:** every Java test passes unchanged, the map of the sample is identical, speed is no worse, and the plugin loads in an IDE without Java and says which languages it can map.
+
+### Phase 8: Kotlin
+
+- [ ] Try UAST on the sample first: old versions held as text, calls, callers and lambdas. If it falls short, stop and compare it with Kotlin’s own analysis API
+- [ ] Map classes, objects, companions, data classes, top-level and extension functions, and properties
+- [ ] Draw calls between Java and Kotlin in both directions
+- [ ] Reuse the Spring entry points and look-hard rules, and count Kotlin tests as tests
+
+**Done when:** the Kotlin and mixed samples match their expected results in both IDE versions.
+
+### Phase 9: Groovy
+
+- [ ] Map Groovy classes and calls, with untyped calls as possible or unresolved
+- [ ] Recognise Spock tests as tests of Java and Kotlin code
+- [ ] Leave out Gradle build scripts, and count them
+
+**Done when:** a Spock test clears `No test found calling this` on the Java method it calls, and the Groovy sample matches.
+
+### Phase 10: JavaScript and TypeScript
+
+- [ ] Map modules, functions, arrow functions held in constants, classes and methods, including JSX
+- [ ] Follow imports, re-exports and functions passed as values
+- [ ] Find entry points for Express and NestJS routes, and tests for Jest and Vitest
+- [ ] Add look-hard rules for network, storage, process and swallowed errors
+- [ ] Leave out `node_modules`, generated and minified files
+
+**Done when:** the samples match in IntelliJ IDEA and WebStorm, and untyped code shows possible or unresolved calls rather than wrong ones.
+
+### Phase 11: Python
+
+- [ ] Map modules, functions, classes, methods and decorators
+- [ ] Find entry points for FastAPI, Flask and Django, and tests for pytest and unittest
+- [ ] Add look-hard rules for network, database, file, process and swallowed errors
+
+**Done when:** a typed and an untyped sample match in PyCharm and in IntelliJ IDEA with the Python plugin.
+
+### Phase 12: C# in Rider
+
+- [ ] Build only a trial: a small ReSharper component that returns the methods, calls and callers of one file to the map
+- [ ] Decide from the trial whether to go on. It adds a second language, a .NET build and a rebuild for each Rider release
+- [ ] If it goes on: map classes, records, properties and partial classes, with ASP.NET entry points and xUnit, NUnit and MSTest tests
+
+**Done when:** the trial has a clear yes or no, with its cost. The full version gets its own checks after a yes.
 
 ## Testing, risks and open decisions
 
