@@ -1,0 +1,50 @@
+{
+  "start": null,
+  "files": [
+    "src/main/java/shop/notification/StaleOrderJob.java: existing",
+    "src/main/java/shop/order/LegacyExport.java: deleted",
+    "src/main/java/shop/order/Order.java: existing",
+    "src/main/java/shop/order/OrderStatus.java: existing",
+    "src/main/java/shop/order/controller/OrderController.java: changed",
+    "src/main/java/shop/order/repository/JdbcOrderRepository.java: existing",
+    "src/main/java/shop/order/repository/OrderRepository.java: existing",
+    "src/main/java/shop/order/service/OrderService.java: changed, also unstaged"
+  ],
+  "classes": [
+    "shop.notification.StaleOrderJob: class, existing",
+    "shop.order.LegacyExport: class, deleted",
+    "shop.order.Order: class, existing",
+    "shop.order.OrderStatus: enum, existing",
+    "shop.order.controller.OrderController: class, existing",
+    "shop.order.repository.JdbcOrderRepository: class, existing",
+    "shop.order.repository.OrderRepository: interface, existing",
+    "shop.order.service.OrderService: class, existing"
+  ],
+  "members": [
+    "field shop.order.OrderStatus#CANCELLED [CANCELLED]: existing",
+    "field shop.order.controller.OrderController#orders [orders: OrderService]: existing",
+    "field shop.order.service.OrderService#repository [repository: OrderRepository]: existing",
+    "method shop.notification.StaleOrderJob#cancelOldest(): existing",
+    "method shop.order.LegacyExport#export(Order): deleted",
+    "method shop.order.Order#setStatus(OrderStatus): existing",
+    "method shop.order.controller.OrderController#cancel(long): changed, 0 callers",
+    "method shop.order.repository.JdbcOrderRepository#find(long): existing",
+    "method shop.order.repository.JdbcOrderRepository#save(Order): existing",
+    "method shop.order.repository.OrderRepository#find(long): existing, 1 implementations",
+    "method shop.order.repository.OrderRepository#save(Order): existing, 1 implementations",
+    "method shop.order.service.OrderService#cancel(long): changed, 2 callers, library new Thread + Thread.start"
+  ],
+  "edges": [
+    "calls shop.notification.StaleOrderJob#cancelOldest() -> shop.order.service.OrderService#cancel(long): 2, lines 17",
+    "calls shop.order.controller.OrderController#cancel(long) -> shop.order.service.OrderService#cancel(long): 2, lines 29",
+    "calls shop.order.repository.OrderRepository#find(long) -> shop.order.repository.JdbcOrderRepository#find(long): 0, possible, lines",
+    "calls shop.order.repository.OrderRepository#save(Order) -> shop.order.repository.JdbcOrderRepository#save(Order): 0, possible, lines",
+    "calls shop.order.service.OrderService#cancel(long) -> shop.order.Order#setStatus(OrderStatus): 4, lines 46",
+    "calls shop.order.service.OrderService#cancel(long) -> shop.order.repository.OrderRepository#find(long): 2, lines 45",
+    "calls shop.order.service.OrderService#cancel(long) -> shop.order.repository.OrderRepository#save(Order): 5, anonymous class, lines 50",
+    "reads shop.order.controller.OrderController#cancel(long) -> shop.order.controller.OrderController#orders: 1, lines 29",
+    "reads shop.order.service.OrderService#cancel(long) -> shop.order.OrderStatus#CANCELLED: 3, lines 46",
+    "reads shop.order.service.OrderService#cancel(long) -> shop.order.service.OrderService#repository: 1, lines 45 50"
+  ],
+  "unresolved": []
+}
