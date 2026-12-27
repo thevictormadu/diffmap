@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework><LangVersion>latest</LangVersion><Nullable>disable</Nullable>
+    <Rider Condition="'$(Rider)' == ''">/Applications/Rider.app/Contents/lib/ReSharperHost</Rider>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies><NoWarn>MSB3277;CS1701;CS1702;CS0436</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Rider)/JetBrains.*.dll" Private="false" />
+  </ItemGroup>
+</Project>

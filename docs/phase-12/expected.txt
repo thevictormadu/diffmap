@@ -1,0 +1,23 @@
+# Worked out by hand from the sample, before any analysis was run. Calls are method to method; members of the project only.
+FILE Shop/Orders/OrderService.cs
+class Shop.Orders.OrderService
+  constructor OrderService(PaymentClient)
+  field _orders
+  property Placed
+  method Place(string, List<Line>)
+  method Find(string)
+ALL CALLS
+Program.cs top-level -> IOrderService.Find [exact]
+OrderController.Create -> IOrderService.Place [exact]
+Order.Total -> LineExtensions.Cost [exact]
+OrderService.Place -> OrderService.Validate [exact, method reference]
+OrderService.Place -> Order constructor [exact]
+OrderService.Place -> PaymentClient.Send [exact, in a local function]
+OrderService.Place -> Order.Total [exact, property]
+IMPLEMENTATIONS
+IOrderService.Place -> OrderService.Place
+IOrderService.Find -> OrderService.Find
+CALLERS
+OrderService.Validate <- OrderService.Place
+OrderService.Place <- IOrderService.Place <- OrderController.Create [possible]
+OrderService.Find <- IOrderService.Find <- Program.cs top-level [possible]

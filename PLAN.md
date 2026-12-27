@@ -620,11 +620,16 @@ Asked for after Phase 11. It changes how the map is drawn, not what is on it.
 
 ### Phase 12: C# in Rider
 
-- [ ] Build only a trial: a small ReSharper component that returns the methods, calls and callers of one file to the map
+- [x] Build only a trial: a small ReSharper component that returns the methods, calls and callers of one file to the map
 - [ ] Decide from the trial whether to go on. It adds a second language, a .NET build and a rebuild for each Rider release
 - [ ] If it goes on: map classes, records, properties and partial classes, with ASP.NET entry points and xUnit, NUnit and MSTest tests
 
 **Done when:** the trial has a clear yes or no, with its cost. The full version gets its own checks after a yes.
+
+**Trial result: yes, it works, but it costs more than any language so far.** Tried in Rider 2026.3.1. Every call, caller and
+implementation in the hand-worked sample was found, and the real map window drew them. The main costs are a second build, a change
+to the core that every language uses, and a rebuild for each Rider release. Details are in [docs/phase-12](docs/phase-12/trial.md).
+Whether to go on is not decided yet.
 
 ## Testing, risks and open decisions
 
