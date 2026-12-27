@@ -59,6 +59,8 @@ import dev.codemap.ui.ExplainSettings
 import dev.codemap.ui.ReviewState
 import dev.codemap.ui.Start
 import dev.codemap.view.Projection
+import git4idea.repo.GitRepositoryChangeListener
+import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -335,7 +337,7 @@ class SampleProjectTest : HeavyPlatformTestCase() {
 
         service.back()
         assertEquals(16, window.methods.size)
-        assertTrue("An older map may be out of date", service.stale)
+        assertFalse("Nothing changed since that map was read", service.stale)
         service.refresh()
         settle("Not refreshed") { !service.stale }
         assertFalse("A refresh is not a step to go back over", service.canGoBack)
@@ -362,6 +364,70 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         service.refresh()
         service.cancel()
         assertTrue("Cancelling a refresh keeps the warning", service.stale)
+    }
+
+    fun `test going back warns only when the code changed since that map was read`() {
+        val service = CodeMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        fun openFrom(id: String) {
+            service.startFrom(id)
+            settle("No map from $id") { window.start == id }
+        }
+        val pay = "shop.payment.CardPayment#pay(long)"
+        val placeOrder = "shop.order.service.OrderService#placeOrder(OrderRequest)"
+
+        service.attach(window)
+        settle("No map of the changes") { window.start == null && window.methods.size == 16 }
+        assertFalse("Finding the repository is no change", service.stale)
+
+        // A commit moves what counts as a change, but not the code a map from a method shows.
+        openFrom(pay)
+        openFrom(placeOrder)
+        var noticed = false
+        project.messageBus.connect(testRootDisposable).subscribe(GitRepository.GIT_REPO_CHANGE, GitRepositoryChangeListener { noticed = true })
+        val commit = ProcessBuilder("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "Outside")
+            .directory(File(root.path)).start()
+        assertEquals(0, commit.waitFor())
+        VfsUtil.markDirtyAndRefresh(false, true, true, root.findChild(".git"))
+        PlatformTestUtil.waitWithEventsDispatching("The commit was not noticed", { noticed }, 10)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertFalse("The map from a method is still right", service.stale)
+        service.back()
+        assertEquals(pay, window.start)
+        assertFalse("So is the one before it", service.stale)
+        service.back()
+        assertNull(window.start)
+        assertTrue("The map of changes is not", service.stale)
+        service.refresh()
+        settle("Not refreshed after the commit") { !service.stale && window.methods.size < 16 }
+
+        // Two edits, and the first one already put the later map out of date.
+        openFrom(pay)
+        val document = FileDocumentManager.getInstance().getDocument(file("src/main/java/shop/payment/PaymentClient.java"))!!
+        fun edit() = WriteCommandAction.runWriteCommandAction(project) { document.insertString(0, "// edited\n") }
+        edit()
+        assertTrue(service.stale)
+        openFrom(placeOrder)
+        assertFalse("Read after the edit, which was saved first", service.stale)
+        edit()
+        edit()
+        service.back()
+        assertEquals(pay, window.start)
+        assertTrue("The code changed while the later map was open", service.stale)
+        service.back()
+        assertNull(window.start)
+        assertTrue(service.stale)
+        service.refresh()
+        // The files are saved just before the code is read, so from then on an edit can be missed.
+        PlatformTestUtil.waitWithEventsDispatching("Not saved", { !FileDocumentManager.getInstance().isDocumentUnsaved(document) }, 10)
+        edit()
+        settle("Not refreshed") { true }
+        assertTrue("An edit during a refresh is not lost", service.stale)
+        service.refresh()
+        settle("Not refreshed again") { !service.stale }
     }
 
     fun `test ticks follow the code from uncommitted to staged to committed, and an edit clears only its own`() {

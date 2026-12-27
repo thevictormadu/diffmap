@@ -108,6 +108,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 const val TOOL_WINDOW_ID = "Code Map"
 private val LOG = logger<CodeMapService>()
@@ -146,6 +148,13 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         val start: Start, val map: CodeMap, val changes: ChangeSet, var grouping: Grouping, var groups: List<MapGroup>,
         var options: ViewOptions, val branches: List<String>,
     ) {
+        /** The last edit and the last change in Git that this map can know about. */
+        var editsSeen = 0L
+        var gitChangesSeen = 0L
+
+        /** Something on it could not be found again. */
+        var broken = false
+
         /** What is drawn. A step in the background changes [map], and its result arrives here when it is done. */
         var model: MapModel = map.model
     }
@@ -163,9 +172,19 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
 
     internal var projection: Projection? = null
         private set
-    var stale = false
-        private set
-    private var wasStale = false
+    /** The last edit of each file, numbered in the order they came. Kept for as long as the project is open, since Back needs it. */
+    private val edited = ConcurrentHashMap<VirtualFile, Long>()
+    private val edits = AtomicLong()
+    private var gitChanges = 0L
+
+    /** The code changed after the map on screen was read. While another map is being read, it is not worth a warning. */
+    val stale: Boolean
+        get() {
+            val open = open ?: return false
+            if (busy && reading) return false
+            return open.broken || open.start is Start.Changes && gitChanges > open.gitChangesSeen ||
+                edited.any { (file, edit) -> edit > open.editsSeen && VfsUtilCore.isAncestor(open.changes.root, file, false) }
+        }
     private var foundRepository = false
     private var reading = false
     private val settings = ExplainSettings.get()
@@ -215,7 +234,8 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         })
         bus.subscribe(GitRepository.GIT_REPO_CHANGE, GitRepositoryChangeListener {
             onEdt {
-                if (open == null) repositoryFound() else if (requested is Start.Changes) becameStale()
+                gitChanges++
+                if (open == null) repositoryFound() else listener?.stateChanged()
             }
         })
         // The change above can arrive just before the repository is listed. This one comes after.
@@ -293,7 +313,6 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         work?.cancel()
         open = previous
         requested = previous.start
-        stale = true // It was drawn before, so the code may have moved on.
         redraw(fresh = true)
         previous.model.start?.let { listener?.select(it) }
     }
@@ -318,7 +337,6 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     /** Whatever was loading is given up, so the controls describe the map on screen again. */
     private fun keepOpenMap() {
         requested = open?.start ?: return
-        stale = stale || wasStale
     }
 
     private fun load(start: Start, keep: Open? = null) {
@@ -328,11 +346,13 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         val groupBy = groupBy
         val before = keep?.options ?: options.copy(collapsed = emptySet(), classToggles = emptyMap(), flow = null, since = null)
         if (open == null) say("Reading the code…")
-        wasStale = stale
-        stale = false
         launchWork {
             explanations.load()
-            withContext(Dispatchers.EDT) { FileDocumentManager.getInstance().saveAllDocuments() }
+            // Saving can itself edit, such as removing spaces at the ends of lines. From here on, an edit may be missed by the reading.
+            val (editsBefore, gitChangesBefore) = withContext(Dispatchers.EDT) {
+                FileDocumentManager.getInstance().saveAllDocuments()
+                edits.get() to gitChanges
+            }
             val started = System.nanoTime()
             val next = try {
                 when (start) {
@@ -356,10 +376,12 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
                 }
                 val replaced = open
                 if (keep == null && replaced != null && replaced.start != start) remember(replaced)
+                next.editsSeen = editsBefore
+                // When the IDE finds the repository, that also arrives as a change.
+                next.gitChangesSeen = if (foundRepository) gitChanges else gitChangesBefore
                 foundRepository = false
                 reading = false
                 open = next
-                wasStale = false
                 // What counts as changed since the last review is worked out again. With nothing left, the whole map is shown.
                 if (next.options.since != null) next.options = next.options.copy(since = changedSince(next.model))
                 redraw(fresh = true)
@@ -953,18 +975,17 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     }
 
     /** The code moved since the map was drawn. The bar offers a refresh. */
-    private fun notThere() = becameStale()
-
-    private fun codeChanged(file: VirtualFile) {
-        if (!builder.handles(file.path)) return
-        val root = open?.changes?.root ?: return
-        if (VfsUtilCore.isAncestor(root, file, false)) onEdt(::becameStale)
+    private fun notThere() {
+        open?.broken = true
+        listener?.stateChanged()
     }
 
-    private fun becameStale() {
-        if (open == null || stale) return
-        stale = true
-        listener?.stateChanged()
+    /** Counted at once, whatever is on screen, so that Back knows about it. */
+    private fun codeChanged(file: VirtualFile) {
+        if (!builder.handles(file.path)) return
+        val known = stale
+        edited[file] = edits.incrementAndGet()
+        if (!known) onEdt { listener?.stateChanged() }
     }
 
     private fun remember(map: Open) {
@@ -1023,6 +1044,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         listener = null
         // The IDE can hold on to a closed window for a while. The maps need not wait for that.
         history.clear()
+        edited.clear()
         open = null
         grouped = null
         projection = null

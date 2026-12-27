@@ -147,6 +147,7 @@ One action opens the map, and one click reaches any code.
 1. The developer clicks **Map changes** in the Commit view, or uses a shortcut. All uncommitted changes appear, with no setup.
 2. The map opens in a tool window on the right, beside the editor (see “The tool window”). A menu switches to staged only or this branch.
 3. A **Flow** menu in the toolbar lists the flows, for example `POST /orders`. Choosing one numbers its steps and dims everything else.
+   This is to change: by default only the flow will be shown. See "Moving around, large changes and readable names", step 2.
 4. **Explain with AI** explains what is on the map now. Resting on a method then shows what it does, and resting on a line shows why one method calls the other, in a small pop-up.
 5. Clicking a method opens its code in the editor and highlights what it calls and what calls it. Its menu also opens the before-and-after diff. The map stays in place.
 6. Methods marked **Look hard** state the reason, such as `Writes to database`.
@@ -676,6 +677,7 @@ before the next one starts.
 
 **Step 1: moving around**
 
+- [x] Back says "Code has changed" only when the code did change since that map was read
 - [ ] Find out whether the IDE's browser passes on a real trackpad pinch, and zoom around the pointer. Use public APIs only. A person has to try the pinch
 - [ ] Hold Space and drag to move the map, without clicking or selecting. A quick tap of Space still opens the note. Let go when the window loses focus
 - [ ] Hold Shift and drag to zoom to an area, with a button that does it once. Escape cancels, and a tiny drag does nothing
@@ -688,6 +690,16 @@ before the next one starts.
 - [ ] Open large changes as an overview: files collapsed, and one counted arrow per pair of boxes. Count arrows for the limit, not only methods
 - [ ] Split a group that holds nearly every file by the next part of the package name
 - [ ] Choose the limits by measuring, and keep small maps exactly as they are
+- [ ] Choosing a flow shows only that flow, on small and large maps alike:
+  - Only its steps, with their classes, files and groups, laid out close together and fitted to the panel. Steps stay numbered, and those in collapsed boxes are opened
+  - It always says what is hidden, such as `Showing POST /orders · 24 changed methods not in this flow`, with "Show whole map" beside it. The "calls not followed" count stays
+  - Leaving brings back the same map: collapsed boxes, file places, zoom and scroll position. Going straight from one flow to another keeps that too
+  - Adding callers or callees works inside a flow. What was added stays visible, without a number
+  - "Only this flow" in the View menu is on by default. Off gives the dimmed version, which keeps its tests
+  - Find, Next to Review and links from the task comparison leave the flow when they point outside it
+  - "Explain with AI" covers only what is in view, and its count matches. The tree view follows the same rule. Refresh keeps the flow if it still exists
+  - Tests that expected the whole map to stay visible are listed for approval, not changed quietly
+  - Tests cover the hidden count, returning to the same map, switching flows, adding a step in a flow and reaching something outside it. Pictures of a flow in the large sample, before and after
 
 **Step 3: readable names**
 
