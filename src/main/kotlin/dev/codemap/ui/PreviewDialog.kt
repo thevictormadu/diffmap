@@ -44,7 +44,7 @@ internal class PreviewDialog(project: Project, private val preview: Preview, pri
 
 internal fun describe(preview: Preview, first: Boolean): String = listOfNotNull(
     "This is everything that leaves this IDE. It goes to ${StringUtil.escapeXmlEntities(preview.connection.tool.path)}, which passes it on to its own service under your sign-in there.",
-    if (first) "After this, Code Map can send methods you ask about from this project without asking again. You can turn that off in the Explain menu." else null,
+    if (first) "After this, Code Map can send methods you ask about from this project without asking again. You can turn that off in the menu of the Code Map window." else null,
     preview.masked.takeIf { it > 0 }?.let { "${count(it, "likely secret")} replaced with ***. Check for any that were missed." }
         ?: "No likely secrets were found. Check for any that were missed.",
     skippedText(preview.skipped),

@@ -8,7 +8,7 @@ interface Consent {
 /** Exactly what would be sent, and to whom. */
 class Preview(val connection: Connection, val prompts: List<String>, val skipped: List<Skipped>, val masked: Int)
 
-/** [rejected] counts answers about ids nobody asked about. [missing] counts methods that got no answer. */
+/** [rejected] counts answers about ids nobody asked about. [missing] counts what got no answer. */
 class Outcome(val explained: Int, val rejected: Int, val missing: Int, val skipped: List<Skipped>)
 
 /**

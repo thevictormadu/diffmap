@@ -64,9 +64,9 @@ fun initiallyCollapsed(model: MapModel): Set<String> {
 }
 
 /** Works out what to draw. The model must already have its groups. [explained] never decides what is drawn, only what is said about it. */
-fun project(model: MapModel, options: ViewOptions, explained: (MapMember) -> Found? = { null }): Projection = Projector(model, options, explained).run()
+fun project(model: MapModel, options: ViewOptions, explained: (Explainable) -> Found? = { null }): Projection = Projector(model, options, explained).run()
 
-private class Projector(private val model: MapModel, private val options: ViewOptions, private val explained: (MapMember) -> Found?) {
+private class Projector(private val model: MapModel, private val options: ViewOptions, private val explained: (Explainable) -> Found?) {
     private val fileOf = model.fileOfAnchor()
     private val members = model.members.associateBy { it.id }
     private val classes = model.classes.associateBy { it.id }
@@ -138,7 +138,7 @@ private class Projector(private val model: MapModel, private val options: ViewOp
         }
         // An arrow counts when the flow goes along it, also where one end is inside a collapsed box.
         val edges = arrows.filterValues { calls -> calls.any { it.from in stepOf && it.to in stepOf } }.keys.map { "${it.first} -> ${it.second}" }
-        return PictureFlow(boxes.distinct(), edges)
+        return PictureFlow(boxes.distinct(), edges, flow.steps.first(), flow.label, explained(flow.explainable())?.toPicture())
     }
 
     private fun stepsIn(methods: List<MapMember>): String? {
@@ -204,10 +204,8 @@ private class Projector(private val model: MapModel, private val options: ViewOp
                 .takeIf { member.implementationCount > 1 },
             unresolved[member.id]?.let { Tag("$it unresolved", "info", "unresolved") },
         ) + member.attention?.reasons.orEmpty().map { Tag(it, "flag") }
-        val explanation = explained(member)
         val tooltip = listOfNotNull(
             member.signature + member.returns?.let { ": $it" }.orEmpty(),
-            explanation?.sentence(),
             stepOf[member.id]?.let { "Step $it of ${flow!!.steps.size} in ${flow.label}, flow from code" + condition?.let { c -> ". Runs inside: $c" }.orEmpty() },
             member.renamedFrom?.let { "Was $it" },
             member.callerCount?.let { callersText(member) },
@@ -219,7 +217,7 @@ private class Projector(private val model: MapModel, private val options: ViewOp
             moreCallers = !gone && !member.callersShown && member.callerCount != 0 && !hasCallersBox(member),
             moreCallees = !gone && !member.calleesShown && expandable,
             inOut = if (expandable) member.inOut() else null,
-            explanation = explanation?.let { PictureExplanation(it.title(), it.explanation.summary, it.explanation.warning) },
+            explanation = explained(member.explainable())?.toPicture(),
         )
     }
 
@@ -246,7 +244,9 @@ private class Projector(private val model: MapModel, private val options: ViewOp
             ).joinToString(", ")
         }
         val certainty = if (calls.any { it.certainty == Certainty.EXACT }) Certainty.EXACT else Certainty.POSSIBLE
-        return PictureEdge("$from -> $to", from, to, certainty, maxOf(1, sites), tooltip)
+        // Only an arrow that stands for one connection can have a text of its own.
+        val connection = calls.mapNotNull { it.explainable(members) }.distinct().singleOrNull()?.takeIf { calls.all { call -> call.connectionId() == it.id } }
+        return PictureEdge("$from -> $to", from, to, certainty, maxOf(1, sites), tooltip, connection?.let(explained)?.toPicture())
     }
 
     private fun nameOf(id: String) = members[id]?.let { "${classes.getValue(it.classId).name}.${it.label()}" } ?: classes.getValue(id).name
@@ -272,11 +272,25 @@ private class Projector(private val model: MapModel, private val options: ViewOp
     }
 }
 
-internal fun Found.title() = "AI explanation" + if (outOfDate) " · Out of date" else ""
+/** Something that can have an explanation. [hash] changes when the code it is about does. */
+data class Explainable(val id: String, val hash: String)
 
-/** For tooltips, where there is room to say which tool wrote it. */
-internal fun Found.sentence() =
-    "${title()} (${explanation.provider}): ${explanation.summary}" + explanation.warning?.let { "\nAI warning: $it" }.orEmpty()
+internal fun MapMember.explainable() = Explainable(id, contentHash)
+internal fun MapFlow.explainable() = Explainable(id, contentHash)
+
+internal fun MapEdge.connectionId() = "$from -> $to"
+
+/** Null when no line of code makes this call, as between an interface and its implementation, or when an end is not a method. */
+internal fun MapEdge.explainable(members: Map<String, MapMember>): Explainable? {
+    val caller = members[from]?.takeIf { it.canBeExplained() } ?: return null
+    val called = members[to]?.takeIf { it.canBeExplained() } ?: return null
+    return if (callSites.isEmpty()) null else Explainable(connectionId(), "${caller.contentHash} ${called.contentHash}")
+}
+
+internal fun MapMember.canBeExplained() = (kind == MemberKind.METHOD || kind == MemberKind.CONSTRUCTOR) && status != Status.DELETED
+
+private fun Found.toPicture() =
+    PictureExplanation("AI explanation" + if (outOfDate) " · Out of date" else "", explanation.summary, explanation.warning, explanation.provider)
 
 private fun MapMember.inOut(): String {
     val takes = signature.substringAfter('(', "").substringBeforeLast(')').ifBlank { "nothing" }

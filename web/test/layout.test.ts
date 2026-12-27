@@ -5,6 +5,7 @@ import grouped from '../../src/test/resources/maps/two-groups.json';
 import large from '../../src/test/resources/maps/hundred-methods.json';
 import { arrowsOverMethods } from '../src/geometry';
 import { layoutMap, wrap, type Layout, type Rect } from '../src/layout';
+import { noteFor } from '../src/popup';
 import { nextBox } from '../src/keys';
 import type { Picture } from '../src/picture';
 import { pictureOf, type MapModel } from './map-model';
@@ -99,7 +100,7 @@ test('the check itself notices an arrow drawn over a method', async () => {
   const layout = await lay(small);
   const box = layout.members[0]!;
   layout.edges.push({
-    edge: { id: 'x', from: 'a', to: 'b', certainty: 'exact', count: 1, tooltip: '' }, crossesGroups: false,
+    edge: { id: 'x', from: 'a', to: 'b', certainty: 'exact', count: 1, tooltip: '', explanation: null }, crossesGroups: false,
     points: [{ x: box.x - 5, y: box.y + 9 }, { x: box.x + box.width + 5, y: box.y + 9 }],
   });
   assert.equal(arrowsOverMethods(layout).length, 1);
@@ -149,9 +150,9 @@ function mixed(): Picture {
   const last = picture.classes.at(-1)!;
   const start = picture.members[0]!.id;
   picture.edges.push(
-    { id: 'loop', from: start, to: start, certainty: 'exact', count: 1, tooltip: '' },
-    { id: 'creates', from: start, to: last.id, certainty: 'exact', count: 2, tooltip: '' },
-    { id: 'group', from: start, to: 'g:far', certainty: 'exact', count: 1, tooltip: '' });
+    { id: 'loop', from: start, to: start, certainty: 'exact', count: 1, tooltip: '', explanation: null },
+    { id: 'creates', from: start, to: last.id, certainty: 'exact', count: 2, tooltip: '', explanation: null },
+    { id: 'group', from: start, to: 'g:far', certainty: 'exact', count: 1, tooltip: '', explanation: null });
   picture.groups.push({ id: 'g:far', name: 'far', collapsed: true, summary: '6 changed methods' });
   return picture;
 }
@@ -235,7 +236,7 @@ test('zoomed in, inputs, output and explanation appear inside their method and n
     const text = 'Checks the order, takes the payment and then saves both of them for the people in the warehouse.';
     picture.members.forEach((m, i) => {
       m.inOut = 'In: OrderRequest · Out: Order';
-      if (i % 2 === 0) m.explanation = { title: 'AI explanation', text, warning: i % 4 === 0 ? 'A failed payment is not undone.' : null };
+      if (i % 2 === 0) m.explanation = { title: 'AI explanation', provider: 'Fake', text, warning: i % 4 === 0 ? 'A failed payment is not undone.' : null };
     });
     const far = await layoutMap(picture, measure);
     assert.ok(far.members.every((m) => m.lines.length === 0), 'nothing is added until the reader zooms in');
@@ -258,4 +259,24 @@ test('long words are broken so that a line always fits', () => {
   const lines = wrap(`a ${word} b`, measure);
   assert.equal(lines.join('').replaceAll(' ', ''), `a${word}b`);
   assert.ok(lines.every((line) => measure(line) <= 300));
+});
+
+test('the pop-up explains methods, lines, classes and the flow, and always says who wrote it', () => {
+  const picture = pictureOf(small as MapModel);
+  const explanation = (text: string) => ({ title: 'AI explanation', text, warning: null, provider: 'Fake' });
+  const [member, other] = picture.members;
+  const [edge, plain] = picture.edges;
+  member!.tooltip = 'createOrder(): Order\n2 callers';
+  member!.explanation = explanation('Makes an order.');
+  edge!.tooltip = 'A.a() calls B.b(), line 4';
+  edge!.explanation = explanation('It needs the price.');
+  picture.flow = { boxes: [], edges: [], start: member!.id, label: 'POST /orders', explanation: explanation('Takes an order.') };
+  const note = noteFor(picture, member!.id)!;
+  assert.equal(note.heading, 'createOrder(): Order');
+  assert.deepEqual(note.facts, ['2 callers']);
+  assert.deepEqual(note.explanations.map((e) => [e.name, e.explanation.text, e.explanation.provider]), [[null, 'Makes an order.', 'Fake'], ['The flow POST /orders', 'Takes an order.', 'Fake']]);
+  assert.equal(noteFor(picture, edge!.id)!.explanations[0]!.explanation.text, 'It needs the price.');
+  assert.deepEqual(noteFor(picture, plain!.id)!.explanations, []);
+  assert.deepEqual(noteFor(picture, member!.classId)!.explanations.map((e) => e.name), [member!.label]);
+  assert.equal(noteFor(picture, other!.classId === member!.classId ? 'nothing' : other!.classId), undefined, 'a class with nothing explained has no pop-up');
 });

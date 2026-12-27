@@ -113,6 +113,8 @@ class TreeMapView(private val events: MapEvents) : MapView {
     }
 }
 
+private fun PictureMember.hover() = listOfNotNull(explanation?.sentence(), tooltip).joinToString("\n")
+
 internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
     val members = picture.members.associateBy { it.id }
     val classes = picture.classes.associateBy { it.id }
@@ -121,11 +123,11 @@ internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
 
     fun calls(id: String) = picture.edges.filter { it.from == id }.map { edge ->
         val detail = listOfNotNull("possible".takeIf { edge.certainty == Certainty.POSSIBLE }, "×${edge.count}".takeIf { edge.count > 1 })
-        node(TreeMapView.Entry("calls ${names.getValue(edge.to)}", detail.joinToString(", "), edge.to, members[edge.to]?.tooltip, hasMenu = edge.to in members || edge.to in classes))
+        node(TreeMapView.Entry("calls ${names.getValue(edge.to)}", detail.joinToString(", "), edge.to, listOfNotNull(edge.explanation?.sentence(), members[edge.to]?.hover()).joinToString("\n").ifEmpty { null }, hasMenu = edge.to in members || edge.to in classes))
     }
 
     fun methodNode(member: PictureMember) =
-        node(TreeMapView.Entry(member.label, member.tags.joinToString(", ") { it.text }, member.id, member.tooltip, hasMenu = true), calls(member.id))
+        node(TreeMapView.Entry(member.label, member.tags.joinToString(", ") { it.text }, member.id, member.hover(), hasMenu = true), calls(member.id))
 
     fun classNode(cls: PictureClass): DefaultMutableTreeNode = node(
         TreeMapView.Entry(cls.title, (cls.notes + cls.flags).joinToString(", "), cls.id, hasMenu = true),

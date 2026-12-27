@@ -72,7 +72,6 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
   for (const { edge, points, crossesGroups } of layout.edges) {
     const d = roundedPath(points);
     root.append(svg('g', { class: `edge ${edge.certainty}${crossesGroups ? ' crosses-groups' : ''}`, 'data-edge': edge.id, 'data-from': edge.from, 'data-to': edge.to },
-      svg('title', {}, edge.tooltip),
       svg('path', { d, class: 'hit' }),
       svg('path', { d, class: 'line', 'marker-end': 'url(#arrow)' }),
       ...(edge.count > 1 ? [svg('text', { x: points[0]!.x + 3, y: points[0]!.y - 3, class: 'count' }, `×${edge.count}`)] : [])));
@@ -99,7 +98,6 @@ function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember):
     class: `member nav ${statusClass(member.status)}`, 'data-id': member.id, role: 'button',
     'aria-label': [member.label, ...member.tags.map((t) => t.text)].join(', '),
   },
-    svg('title', {}, member.tooltip),
     svg('rect', { ...box, rx: 4, class: 'box' }),
     svg('text', { x: x + 12, y: y + ROW / 2 + 4, class: 'name' }, member.label),
     ...tags.map((tag) => svg('g', { class: `tag ${tag.kind}${tag.action ? ' button' : ''}`, ...(tag.action ? { 'data-action': tag.action } : {}) },

@@ -21,6 +21,9 @@ export interface PictureClass { id: string; fileId: string; parentClassId: strin
 
 export interface Tag { text: string; kind: 'status' | 'info' | 'flag' | 'start' | 'step'; action: string | null }
 
+/** Written by the AI tool `provider`. `title` always says so. */
+export interface Explanation { title: string; text: string; warning: string | null; provider: string }
+
 export interface PictureMember {
   id: string;
   classId: string;
@@ -32,12 +35,11 @@ export interface PictureMember {
   moreCallees: boolean;
   /** What goes in and what comes out, shown when zoomed in. */
   inOut: string | null;
-  /** Written by an AI tool. `title` says so. */
-  explanation: { title: string; text: string; warning: string | null } | null;
+  explanation: Explanation | null;
 }
 
 /** `from` and `to` can be a member, a class, a collapsed file or a collapsed group. */
-export interface PictureEdge { id: string; from: string; to: string; certainty: 'exact' | 'possible'; count: number; tooltip: string }
+export interface PictureEdge { id: string; from: string; to: string; certainty: 'exact' | 'possible'; count: number; tooltip: string; explanation: Explanation | null }
 
 export interface Picture {
   /** In drawing order, callers first. Empty when there is nothing to tell apart. */
@@ -49,5 +51,5 @@ export interface Picture {
   /** Which files are joined over the whole map, hidden parts included. */
   links: { from: string; to: string }[];
   /** The chosen flow: the ids of its steps, what is around them, and its arrows. The rest is dimmed. */
-  flow: { boxes: string[]; edges: string[] } | null;
+  flow: { boxes: string[]; edges: string[]; start: string; label: string; explanation: Explanation | null } | null;
 }

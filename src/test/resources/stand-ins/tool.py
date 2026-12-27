@@ -40,7 +40,7 @@ def finish(text, error=False):
 if mode == "slow": time.sleep(60)
 if mode in ("fails", "signed-out"): finish("The service is not available", error=True)
 if mode == "broken" or (mode == "broken-once" and runs == 0): finish("Sorry, I cannot do that.")
-ids = re.findall(r"^### (?:Method|Flow): (.+)$", prompt, re.M)
+ids = re.findall(r"^### (?:Method|Connection|Flow): (.+)$", prompt, re.M)
 answers = [{"id": i, "summary": f"Explains {i}.", "warning": None} for i in ids]
 if mode == "invented": answers.append({"id": "shop.Made#up()", "summary": "Not real.", "warning": None})
 finish(json.dumps({"explanations": answers}))

@@ -90,15 +90,23 @@ class ProjectionTest {
 
     @Test fun `an explanation is labelled and changes nothing that is drawn`() {
         val plain = project(model, ViewOptions())
-        val shown = project(model, ViewOptions()) { member ->
-            Found(Explanation("h", "Fake", "Runs it.", "May fail."), outOfDate = member.id == "Pay#pay()").takeIf { member.status == Status.CHANGED }
+        val called = model.copy(edges = model.edges.map { if (it.to == "Order#close()") it.copy(callSites = emptyList()) else it })
+        val asked = mutableListOf<String>()
+        val shown = project(called, ViewOptions()) { what ->
+            asked += what.id
+            Found(Explanation("h", "Fake", "Runs it.", "May fail."), outOfDate = what.id == "Pay#pay()").takeIf { what.id in setOf("Api#run()", "Pay#pay()", "Api#run() -> Pay#pay()") }
         }
         val run = shown.picture.members.single { it.id == "Api#run()" }
-        assertEquals(PictureExplanation("AI explanation", "Runs it.", "May fail."), run.explanation)
-        assertTrue(run.tooltip, "AI explanation (Fake): Runs it.\nAI warning: May fail." in run.tooltip)
+        assertEquals(PictureExplanation("AI explanation", "Runs it.", "May fail.", "Fake"), run.explanation)
+        assertEquals("AI explanation (Fake): Runs it.\nAI warning: May fail.", run.explanation!!.sentence())
+        assertEquals(listOf("Api#run() -> Pay#pay()"), shown.picture.edges.filter { it.explanation != null }.map { it.id })
+        assertFalse("Only calls with a line in the code", "Api#run() -> Order#close()" in asked)
+        assertFalse("Only calls between methods", asked.any { "Order#total" in it })
         assertEquals("AI explanation · Out of date", shown.picture.members.single { it.id == "Pay#pay()" }.explanation!!.title)
         assertEquals("In: nothing · Out: nothing", run.inOut)
-        fun Projection.without() = picture.copy(members = picture.members.map { it.copy(explanation = null, tooltip = "") })
+        fun Projection.without() = picture.copy(
+            members = picture.members.map { it.copy(explanation = null) }, edges = picture.edges.map { it.copy(explanation = null, count = 1, tooltip = "") },
+        )
         assertEquals(plain.without(), shown.without())
     }
 

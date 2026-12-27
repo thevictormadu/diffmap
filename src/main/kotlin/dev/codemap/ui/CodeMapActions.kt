@@ -12,16 +12,20 @@ import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.actionSystem.KeepPopupOnPerform
 import com.intellij.openapi.actionSystem.Separator
 import com.intellij.openapi.actionSystem.ToggleAction
+import com.intellij.openapi.actionSystem.ex.ActionUtil
 import com.intellij.openapi.actionSystem.ex.ComboBoxAction
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.ui.popup.JBPopupFactory
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.awt.RelativePoint
+import dev.codemap.analysis.MAX_FLOW_MEMBERS
 import dev.codemap.analysis.MAX_SHOWN_CALLERS
 import dev.codemap.changes.Scope
 import dev.codemap.model.MemberKind
 import dev.codemap.model.Status
 import dev.codemap.view.GroupBy
 import dev.codemap.view.Toggles
+import dev.codemap.view.count
 import javax.swing.Icon
 import javax.swing.JComponent
 
@@ -80,15 +84,42 @@ private class Pick(text: String, private val get: () -> Boolean, private val set
     override fun setSelected(event: AnActionEvent, state: Boolean) = set()
 }
 
-private class Dropdown(private val text: () -> String, private val visible: () -> Boolean = { true }, private val items: () -> List<AnAction>) : ComboBoxAction() {
+private class Dropdown(
+    private val text: () -> String, private val visible: () -> Boolean = { true }, private val hint: String? = null, private val items: () -> List<AnAction>,
+) : ComboBoxAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.EDT
     override fun update(event: AnActionEvent) {
         event.presentation.setText(text(), false)
         event.presentation.isVisible = visible()
+        event.presentation.description = hint
     }
 
     override fun createPopupActionGroup(button: JComponent, context: DataContext) = DefaultActionGroup(items())
 }
+
+private const val FLOW_HINT = "Flow from code: the likely path from reading the code, not a recorded run"
+
+/** Choosing a flow numbers its steps and dims the rest. */
+private fun flowItems(service: CodeMapService): List<AnAction> {
+    val model = service.model ?: return emptyList()
+    if (!model.flowsSearched) return listOf(Do(if (service.busy) "Looking for Flows…" else "Find Entry Points", enabled = { !service.busy }) { service.findEntryPoints() })
+    val flows = model.flows.map { flow ->
+        val counts = listOfNotNull(
+            count(flow.steps.size, "step"), flow.lookHard.takeIf { it > 0 }?.let { "$it to look hard at" },
+            flow.notFollowed.takeIf { it > 0 }?.let { "${count(it, "call")} not followed" },
+        )
+        Pick("${flow.label}  –  ${counts.joinToString(", ")}", { service.options.flow == flow.id }) { service.chooseFlow(flow.id) }
+    }
+    val more = if (model.flowsComplete) emptyList() else listOf(Do("There May Be More: the Search Stops After $MAX_FLOW_MEMBERS Methods", enabled = { false }) { })
+    return listOf(Pick("All Flows", { service.options.flow == null }) { service.chooseFlow(null) }, Separator.create("Flow from code")) + flows + more
+}
+
+/** In the menu of the tool window, because these are needed rarely. */
+internal fun createWindowMenu(service: CodeMapService): ActionGroup = DefaultActionGroup(
+    Do("Turn Off Explanations for This Project", enabled = { service.explanationsOn }) { service.turnExplanationsOff() },
+    Do("Forget This Project’s Explanations") { service.forgetExplanations() },
+    Do("Code Map Settings…") { service.openSettings() },
+)
 
 internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): ActionGroup {
     fun scope() = (service.start as? Start.Changes)?.scope
@@ -128,16 +159,29 @@ internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): Actio
     val group = Dropdown({ "Group by: ${groups.first { it.second == service.groupBy }.first}" }) {
         groups.map { (name, by) -> Pick(name, { service.groupBy == by }) { service.groupBy = by } }
     }
-    val explain = Dropdown({ "Explain" }) {
-        val left = service.unexplained().size
-        listOf(
-            Do("Explain Changed Methods ($left)", enabled = { left > 0 && !service.explainingNow }) { service.explainChanges() },
-            Do("Stop", enabled = { service.explainingNow }) { service.stopExplaining() },
-            Separator.getInstance(),
-            Do("Turn Off for This Project", enabled = { service.explanationsOn }) { service.turnExplanationsOff() },
-            Do("Forget This Project’s Explanations") { service.forgetExplanations() },
-            Do("Settings…") { service.openSettings() },
-        )
+    // Short, so that the button after it stays in sight in a narrow panel.
+    val flow = Dropdown({ service.model?.flows?.firstOrNull { it.id == service.options.flow }?.label?.let { StringUtil.shortenTextWithEllipsis(it, 20, 0) } ?: "All flows" },
+        { service.model.let { it != null && (!it.flowsSearched || it.flows.isNotEmpty()) } }, FLOW_HINT) { flowItems(service) }
+    val explain = object : DumbAwareAction() {
+        init {
+            templatePresentation.putClientProperty(ActionUtil.SHOW_TEXT_IN_TOOLBAR, true)
+        }
+
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+        override fun update(event: AnActionEvent) {
+            val left = service.unexplained
+            event.presentation.icon = if (service.explainingNow) AllIcons.Actions.Suspend else AllIcons.Actions.IntentionBulb
+            event.presentation.text = if (service.explainingNow) "Stop Explaining" else "Explain with AI"
+            event.presentation.isEnabled = service.explainingNow || !left.isEmpty
+            event.presentation.description = when {
+                service.explainingNow -> "Waiting for the AI tool"
+                service.model == null -> "There is no map to explain"
+                left.isEmpty -> "Everything in this view that can be explained is explained"
+                else -> "Explains this view: $left"
+            }
+        }
+
+        override fun actionPerformed(event: AnActionEvent) = if (service.explainingNow) service.stopExplaining() else service.explainView()
     }
     val refresh = object : DumbAwareAction() {
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
@@ -158,10 +202,10 @@ internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): Actio
         override fun actionPerformed(event: AnActionEvent) = service.toggleExpanded()
     }
     return DefaultActionGroup(
-        from, base, Do("Back", AllIcons.Actions.Back, { service.canGoBack }) { service.back() }, refresh,
+        from, base, flow, explain, Do("Back", AllIcons.Actions.Back, { service.canGoBack }) { service.back() }, refresh,
     ).apply {
         addSeparator()
-        addAll(show, group, explain)
+        addAll(show, group)
         addSeparator()
         addAll(
             Do("Zoom Out", AllIcons.General.ZoomOut) { zoom(Zoom.OUT) }, Do("Zoom In", AllIcons.General.ZoomIn) { zoom(Zoom.IN) },
@@ -185,7 +229,6 @@ internal fun showMapMenu(service: CodeMapService, id: String, at: RelativePoint)
         group.add(Do("Add Its Callers", enabled = { !member.callersShown && member.callerCount != 0 }) {
             if ((member.callerCount ?: 0) > MAX_SHOWN_CALLERS) service.listCallers(id, at) else service.showCallers(id)
         })
-        if (callable) group.add(Do("Explain", enabled = { !service.explainingNow }) { service.explainMember(id) })
         if (callable) group.add(Do("Add What It Calls", enabled = { !member.calleesShown }) { service.showCallees(id) })
         if (member.implementationCount > 1) {
             group.add(Do("Add Its ${member.implementationCount} Implementations", enabled = { !member.implementationsShown }) { service.showImplementations(id) })

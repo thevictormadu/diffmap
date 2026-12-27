@@ -21,9 +21,11 @@ data class Picture(
     val flow: PictureFlow? = null,
 )
 
-/** The chosen flow. [boxes] holds the ids of its steps and of everything around them. The rest is dimmed. */
+/** The chosen flow, which begins at the method [start]. [boxes] holds the ids of its steps and of everything around them. The rest is dimmed. */
 @Serializable
-data class PictureFlow(val boxes: List<String>, val edges: List<String>)
+data class PictureFlow(
+    val boxes: List<String>, val edges: List<String>, val start: String, val label: String, val explanation: PictureExplanation? = null,
+)
 
 /** [summary] is set on a collapsed group, whose files are left out. */
 @Serializable
@@ -61,9 +63,12 @@ data class PictureMember(
     val explanation: PictureExplanation? = null,
 )
 
-/** Written by an AI tool, and always labelled so by [title]. */
+/** Written by the AI tool [provider], and always labelled so by [title]. */
 @Serializable
-data class PictureExplanation(val title: String, val text: String, val warning: String?)
+data class PictureExplanation(val title: String, val text: String, val warning: String?, val provider: String) {
+    /** For places that can only show plain text. */
+    fun sentence() = "$title ($provider): $text" + warning?.let { "\nAI warning: $it" }.orEmpty()
+}
 
 /** A short word after the name, or on its own line below it when [kind] is `flag`. One with an [action] can be clicked. */
 @Serializable
@@ -72,6 +77,7 @@ data class Tag(val text: String, val kind: String, val action: String? = null)
 @Serializable
 data class PictureEdge(
     val id: String, val from: String, val to: String, val certainty: Certainty, val count: Int, val tooltip: String,
+    val explanation: PictureExplanation? = null,
 )
 
 @Serializable

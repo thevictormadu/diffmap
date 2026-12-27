@@ -47,6 +47,7 @@ import dev.codemap.changes.Scope
 import dev.codemap.changes.Version
 import dev.codemap.explain.Called
 import dev.codemap.explain.Connection
+import dev.codemap.explain.ConnectionSource
 import dev.codemap.explain.Explainer
 import dev.codemap.explain.ExplanationException
 import dev.codemap.explain.ExplanationStore
@@ -55,6 +56,7 @@ import dev.codemap.explain.Found
 import dev.codemap.explain.MethodSource
 import dev.codemap.explain.Outcome
 import dev.codemap.explain.Preview
+import dev.codemap.explain.Skipped
 import dev.codemap.explain.prepare
 import dev.codemap.model.MapEdge
 import dev.codemap.model.MapFlow
@@ -63,10 +65,14 @@ import dev.codemap.model.MapMember
 import dev.codemap.model.MapModel
 import dev.codemap.model.MemberKind
 import dev.codemap.model.Status
+import dev.codemap.view.Explainable
 import dev.codemap.view.GroupBy
 import dev.codemap.view.Grouping
 import dev.codemap.view.Projection
 import dev.codemap.view.Toggles
+import dev.codemap.view.canBeExplained
+import dev.codemap.view.connectionId
+import dev.codemap.view.explainable
 import dev.codemap.view.count
 import dev.codemap.view.ViewOptions
 import dev.codemap.view.fileOfAnchor
@@ -92,7 +98,8 @@ sealed interface Start {
     data class Caret(val file: VirtualFile, val offset: Int) : Start
 }
 
-class ExplainNote(val text: String, val busy: Boolean = false, val failed: Boolean = false)
+/** How the last request for explanations ended, when that is not plain from the map. */
+class ExplainNote(val text: String, val failed: Boolean = false)
 
 /** What the window shows besides the map itself. */
 interface CodeMapListener {
@@ -139,7 +146,6 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     private val explanations = ExplanationStore(PathManager.getSystemDir().resolve("code-map/explanations/${project.locationHash}.json"))
     private var explaining: Job? = null
 
-    /** What the explanations are doing or how the last request ended. Null when there is nothing to say. */
     var explainNote: ExplainNote? = null
         private set
 
@@ -176,8 +182,8 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         })
         bus.subscribe(GitRepository.GIT_REPO_CHANGE, GitRepositoryChangeListener {
             onEdt {
-                // The IDE may find the repository only after the window has opened.
-                if (open == null && !busy && listener != null) refresh()
+                // The IDE may find the repository only after the window has opened, or while the first map is being read.
+                if (open == null && listener != null) refresh()
                 else if (requested is Start.Changes) becameStale()
             }
         })
@@ -373,7 +379,10 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         grouped = model
         lastOptions = open.options
         message = null
-        projection = project(model, open.options, ::explanationOf).also { listener?.mapChanged(it, fresh) }
+        projection = project(model, open.options, ::explanationOf).also {
+            unexplained = findUnexplained(model, it)
+            listener?.mapChanged(it, fresh)
+        }
         listener?.stateChanged()
     }
 
@@ -550,47 +559,71 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     val explanationsOn get() = connect() != null && settings.isOn(project)
     val explainingNow get() = explaining?.isActive == true
 
-    private fun explanationOf(member: MapMember): Found? = if (explanationsOn && member.status != Status.DELETED) explanations.find(member.id, member.contentHash) else null
-    internal fun explanationOf(flow: MapFlow): Found? = if (explanationsOn) explanations.find(flow.id, flow.contentHash) else null
+    private fun explanationOf(what: Explainable): Found? = if (explanationsOn) explanations.find(what.id, what.hash) else null
 
-    /** Changed methods outside tests that have no explanation of their current code. */
-    fun unexplained(): List<String> {
-        val model = open?.model ?: return emptyList()
-        val fileOf = model.fileOfAnchor()
-        return model.members.filter {
-            (it.kind == MemberKind.METHOD || it.kind == MemberKind.CONSTRUCTOR) && (it.status == Status.NEW || it.status == Status.CHANGED) &&
-                !fileOf.getValue(it.id).test && explanationOf(it)?.outOfDate != false
-        }.map { it.id }
+    /** What the current view shows that has no explanation of its current code: its methods, the calls between them, and the chosen flow. */
+    internal class Unexplained(val methods: List<MapMember>, val connections: List<MapEdge>, val flow: MapFlow?) {
+        val isEmpty get() = methods.isEmpty() && connections.isEmpty() && flow == null
+        override fun toString() = listOfNotNull(
+            methods.size.takeIf { it > 0 }?.let { count(it, "method") }, connections.size.takeIf { it > 0 }?.let { count(it, "connection") },
+            flow?.let { "the flow ${it.label}" },
+        ).joinToString(", ")
     }
 
-    fun explainChanges() = explain(unexplained(), null)
-    fun explainMember(id: String) = explain(listOf(id), null)
+    internal var unexplained = Unexplained(emptyList(), emptyList(), null)
+        private set
 
-    /** Explains a flow together with its steps, so the tool sees the code the flow goes through. */
-    fun explainFlow(id: String) {
-        val flow = open?.model?.flows?.firstOrNull { it.id == id } ?: return
-        explain(flow.steps, flow)
+    /** What could not be sent. Asking again before the code or the settings change would end the same way. */
+    private val leftOut = mutableSetOf<Explainable>()
+
+    private fun findUnexplained(model: MapModel, projection: Projection): Unexplained {
+        val members = model.members.associateBy { it.id }
+        val picture = projection.picture
+        val flow = model.flows.firstOrNull { it.id == options.flow }
+        fun open(what: Explainable) = what !in leftOut && explanationOf(what)?.outOfDate != false
+        return Unexplained(
+            // With a flow chosen, everything else is dimmed and so not part of the view.
+            picture.members.filter { flow == null || it.id in flow.steps }.map { members.getValue(it.id) }.filter { it.canBeExplained() && open(it.explainable()) },
+            picture.edges.filter { it.id in projection.arrows && (picture.flow == null || it.id in picture.flow.edges) }
+                .filter { it.from in members && it.to in members }
+                .flatMap { projection.arrows.getValue(it.id) }.filter { edge -> edge.explainable(members)?.let(::open) == true }.distinctBy { it.connectionId() },
+            flow?.takeIf { open(it.explainable()) },
+        )
     }
 
-    private fun explain(ids: List<String>, flow: MapFlow?) {
+    /** Explains what [unexplained] holds: the view as it is now, with its scope, flow and toggles. */
+    fun explainView() {
         val target = open ?: return
         val connection = connect() ?: return openSettings()
-        if (ids.isEmpty() || explainingNow) return
+        val wanted = unexplained
+        if (wanted.isEmpty || explainingNow) return
+        val model = target.model
+        val members = model.members.associateBy { it.id }
+        val fileOf = model.fileOfAnchor()
         val excludes = settings.excludes
         val consent = settings.consentOf(project)
-        note("Reading the code to explain…", busy = true)
+        note(null)
         explaining = scope.launch {
             val end = try {
+                // A connection is explained from the code of its caller, and a flow from that of its steps.
+                val needed = (wanted.flow?.steps.orEmpty().filter { members[it]?.status != Status.DELETED } + wanted.methods.map { it.id } + wanted.connections.map { it.from }).distinct()
                 // One read for each, so none holds up typing.
-                val sources = ids.associateWith { target.map.sourceOf(it) }
-                val changed = sources.count { it.value == null }
-                if (changed > 0) throw ExplanationException("The code has changed since this map was drawn. Refresh it, then ask again.")
-                val prepared = prepare(sources.map { (id, source) -> source!!.toMethod(id) }, flow?.let { source(it, target.model, sources) }, excludes)
+                val sources = needed.associateWith { target.map.sourceOf(it) }
+                if (null in sources.values) throw ExplanationException("The code has changed since this map was drawn. Refresh it, then ask again.")
+                val methods = sources.map { (id, source) ->
+                    val connections = wanted.connections.filter { it.from == id }.map { edge ->
+                        val text = listOfNotNull("${nameOf(edge.from, model)} calls ${nameOf(edge.to, model)}", edge.context?.let { "inside $it" }).joinToString(", ")
+                        val what = edge.explainable(members)!!
+                        ConnectionSource(what.id, fileOf.getValue(edge.to).path, what.hash, text)
+                    }
+                    source!!.toMethod(id, wanted.methods.any { it.id == id }, connections)
+                }
+                val prepared = prepare(methods, wanted.flow?.let { source(it, model, sources) }, excludes)
+                withContext(Dispatchers.EDT) { leaveOut(wanted, members, prepared.skipped) }
                 val first = !consent.givenTo(connection)
                 val explainer = Explainer(consent, settings.state.alwaysShow) { preview ->
                     withContext(Dispatchers.EDT) { confirm(preview, first) }
                 }
-                withContext(Dispatchers.EDT) { note("Asking ${connection.provider.name} about ${count(ids.size, "method")}…", busy = true) }
                 val outcome = explainer.explain(connection, prepared) { found ->
                     explanations.add(found)
                     withContext(Dispatchers.EDT) { redraw() }
@@ -602,23 +635,33 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
             withContext(Dispatchers.EDT) { note(end) }
         }.also { job ->
             job.invokeOnCompletion { error ->
-                if (error == null) onEdt { listener?.stateChanged() }
-                else if (error is CancellationException) onEdt { note(null) }
+                if (error == null || error is CancellationException) onEdt { listener?.stateChanged() }
                 else {
                     LOG.error("The code could not be explained", error)
                     onEdt { note(ExplainNote("The code could not be explained. ${error.message.orEmpty()}", failed = true)) }
                 }
             }
         }
+        listener?.stateChanged()
     }
 
-    private fun Source.toMethod(id: String) = MethodSource(id, path, hash, code, calls.map { Called(it.label, it.path) })
+    private fun leaveOut(wanted: Unexplained, members: Map<String, MapMember>, skipped: List<Skipped>) {
+        if (skipped.isEmpty()) return
+        val ids = skipped.map { it.id }.toSet()
+        val all = wanted.methods.map { it.explainable() } + wanted.connections.mapNotNull { it.explainable(members) } + listOfNotNull(wanted.flow?.explainable())
+        leftOut += all.filter { it.id in ids }
+        redraw()
+    }
+
+    private fun Source.toMethod(id: String, explain: Boolean, connections: List<ConnectionSource>) =
+        MethodSource(id, path, hash, code, calls.map { Called(it.label, it.path) }, explain, connections)
 
     private fun source(flow: MapFlow, model: MapModel, steps: Map<String, Source?>) = FlowSource(
         flow.id, flow.label, flow.contentHash,
-        flow.steps.map { id ->
+        flow.steps.mapNotNull { id ->
+            val path = steps[id]?.path ?: return@mapNotNull null
             val condition = flow.conditions[id]?.let { " (inside $it)" }.orEmpty()
-            Called(nameOf(id, model) + condition, steps[id]!!.path)
+            Called(nameOf(id, model) + condition, path)
         },
     )
 
@@ -652,8 +695,6 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     }
 
     fun openSettings() = ShowSettingsUtil.getInstance().showSettingsDialog(project, ExplainConfigurable::class.java)
-
-    private fun note(text: String, busy: Boolean) = note(ExplainNote(text, busy = busy))
 
     private fun note(note: ExplainNote?) {
         explainNote = note
@@ -733,6 +774,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         open?.let(history::addLast)
         open = null
         projection = null
+        unexplained = Unexplained(emptyList(), emptyList(), null)
         grouped = null
         message = text
         listener?.messageShown(text)
@@ -780,7 +822,10 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         fun of(project: Project): CodeMapService = project.service()
 
         /** Another tool may be chosen now, or none, which decides whether explanations are shown. */
-        internal fun settingsChanged() = ProjectManager.getInstance().openProjects.forEach { it.serviceIfCreated<CodeMapService>()?.redraw() }
+        internal fun settingsChanged() = ProjectManager.getInstance().openProjects.mapNotNull { it.serviceIfCreated<CodeMapService>() }.forEach {
+            it.leftOut.clear()
+            it.redraw()
+        }
     }
 }
 

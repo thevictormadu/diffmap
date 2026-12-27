@@ -230,7 +230,7 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
         background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
         fun settle(what: String, done: () -> Boolean) =
-            PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && !service.explainingNow && service.explainNote?.busy != true && done() }, 30)
+            PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && !service.explainingNow && done() }, 30)
 
         // With no tool chosen the map is complete, and no question is asked.
         service.connect = { null }
@@ -244,41 +244,54 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         val sent = mutableListOf<String>()
         var fake = FakeProvider("good", sent)
         service.connect = { Connection(fake, Tool("fake")) }
-        val method = service.unexplained().first()
         val arrows = window.arrows
+        val methods = service.unexplained.methods.map { it.id }.toSet()
+        val connections = service.unexplained.connections.map { "${it.from} -> ${it.to}" }.toSet()
+        assertTrue("Unchanged methods in view count too", "shop.payment.CardPayment#pay(long)" in methods)
+        assertTrue(connections.toString(), "shop.order.controller.OrderController#cancel(long) -> shop.order.service.OrderService#cancel(long)" in connections)
+        assertFalse("Nobody wrote this call", "shop.order.repository.OrderRepository#save(Order) -> shop.order.repository.JdbcOrderRepository#save(Order)" in connections)
+        assertTrue("Every connection is an arrow", window.arrows.containsAll(connections))
 
         val previews = mutableListOf<Preview>()
         service.confirm = { preview, first -> assertTrue(first); previews += preview; false }
-        service.explainMember(method)
+        service.explainView()
         settle("Not asked") { previews.size == 1 }
         assertEmpty("Nothing is sent without consent", sent)
         assertFalse(service.explanationsOn)
 
+        // One click explains the view, and then there is nothing left to explain in it.
         service.confirm = { preview, _ -> previews += preview; true }
-        service.explainMember(method)
-        settle("Not explained") { method in window.explained }
+        service.explainView()
+        settle("The view is not explained") { service.unexplained.isEmpty }
         assertEquals(previews.last().prompts, sent)
-        assertEquals("AI explanation", window.explained.getValue(method).title)
-        assertFalse(method in service.unexplained())
+        assertEquals(methods, window.explained.keys)
+        assertEquals(connections, window.explainedArrows)
+        assertEquals("AI explanation", window.explained.values.first().title)
+        assertEquals(arrows, window.arrows)
+        val before = sent.size
+        service.explainView()
+        assertFalse(service.explainingNow)
+        assertEquals(before, sent.size)
 
-        // Another tool: its own consent, the same map, prompts and checks. It also makes an id up.
+        // A flow is another view. Another tool: its own consent, the same map, prompts and checks. It also makes an id up.
         fake = FakeProvider("invented", sent)
         service.connect = { Connection(object : ExplanationProvider by fake { override val id = "other" }, Tool("other")) }
-        service.explainChanges()
-        settle("The rest is not explained") { service.unexplained().isEmpty() }
-        assertEquals("The other tool was asked about too", 3, previews.size)
-        assertTrue(service.explainNote!!.text, "ignored" in service.explainNote!!.text)
-        assertFalse(window.explained.keys.any { "Made" in it })
-        assertEquals(arrows, window.arrows)
-
         val post = service.model!!.flows.single { it.label == "POST /orders" }
         service.chooseFlow(post.id)
         settle("The flow is not shown") { post.steps.first() in window.methods }
-        service.explainFlow(post.id)
-        settle("The flow is not explained") { service.explanationOf(post) != null }
+        assertEquals(post, service.unexplained.flow)
+        assertTrue(service.unexplained.methods.all { it.id in post.steps })
+        val drawn = window.arrows
+        service.explainView()
+        settle("The flow is not explained") { service.unexplained.isEmpty }
+        assertEquals("The other tool was asked about too", 3, previews.size)
+        assertEquals("Explains ${post.id}.", window.flowText)
+        assertTrue(service.explainNote!!.text, "ignored" in service.explainNote!!.text)
+        assertFalse(window.explained.keys.any { "Made" in it })
+        assertEquals(drawn, window.arrows)
         assertTrue(sent.last { "### Flow" in it }.contains("Steps in order: OrderController.create()"))
 
-        // Changing the code puts the text out of date.
+        // Changing the code puts the text out of date, and the view can be explained again.
         val file = file("src/main/java/shop/order/service/OrderService.java")
         val changed = "shop.order.service.OrderService#placeOrder(OrderRequest)"
         assertFalse(changed in window.outOfDate)
@@ -286,10 +299,29 @@ class SampleProjectTest : HeavyPlatformTestCase() {
             val document = FileDocumentManager.getInstance().getDocument(file)!!
             document.insertString(document.text.indexOf("reserve(line)"), "/* later */ ")
         }
-        service.explainMember(changed)
-        settle("Old code must not be explained as new") { service.explainNote?.failed == true }
         service.refresh()
-        settle("Not out of date") { changed in window.outOfDate }
+        settle("Not out of date") { changed in window.outOfDate && !service.unexplained.isEmpty }
+        val old = sent.size
+        WriteCommandAction.runWriteCommandAction(project) {
+            val document = FileDocumentManager.getInstance().getDocument(file)!!
+            document.insertString(document.text.indexOf("reserve(line)"), "/* later still */ ")
+        }
+        service.explainView()
+        settle("Code that is not on the map must not be sent") { service.explainNote?.failed == true }
+        assertEquals(old, sent.size)
+
+        // What may not be sent is counted, and does not keep the button on.
+        service.refresh()
+        settle("Not refreshed") { !service.stale && !service.unexplained.isEmpty }
+        ExplainSettings.get().state.excludes = "OrderService.java"
+        try {
+            service.explainView()
+            settle("Excluded code is not counted") { "left out" in service.explainNote?.text.orEmpty() || service.explainNote?.failed == true }
+            assertTrue(service.unexplained.isEmpty)
+            assertFalse(sent.drop(old).any { "later" in it })
+        } finally {
+            ExplainSettings.get().state.excludes = ""
+        }
 
         service.turnExplanationsOff()
         assertEmpty(window.explained.values)
@@ -316,6 +348,8 @@ class SampleProjectTest : HeavyPlatformTestCase() {
     private class Window : CodeMapListener {
         var explained = emptyMap<String, PictureExplanation>()
         var arrows = emptySet<String>()
+        var explainedArrows = emptySet<String>()
+        var flowText: String? = null
         val outOfDate get() = explained.filterValues { "Out of date" in it.title }.keys
         var members = emptySet<String>()
         var methods = emptySet<String>()
@@ -325,6 +359,8 @@ class SampleProjectTest : HeavyPlatformTestCase() {
             members = projection.picture.members.map { it.id }.toSet()
             explained = projection.picture.members.mapNotNull { m -> m.explanation?.let { m.id to it } }.toMap()
             arrows = projection.picture.edges.map { it.id }.toSet()
+            explainedArrows = projection.picture.edges.filter { it.explanation != null }.map { it.id }.toSet()
+            flowText = projection.picture.flow?.explanation?.text
             methods = projection.picture.members.filter { ')' in it.id }.map { it.id }.toSet()
             start = projection.picture.members.firstOrNull { m -> m.tags.any { it.text == "Start" } }?.id
         }

@@ -43,6 +43,19 @@ class ExplainTest {
         assertEquals(listOf("Vault#open()"), prepared.skipped.map { it.id })
     }
 
+    @Test fun `a connection is asked about with its caller's code`() {
+        fun connection(to: String, path: String) = ConnectionSource("A#f() -> $to", path, "h1 h2", "A.f() calls $to, inside if")
+        val caller = MethodSource("A#f()", "src/A.java", "h1", "void f() { g(); }", emptyList(), explain = false, listOf(connection("B#g()", "src/B.java"), connection("Vault#open()", "src/vault/Vault.java")))
+        val prepared = prepare(listOf(caller, source("C#read()").let { MethodSource(it.id, it.path, it.hash, it.code, it.calls, explain = false) }), null, Excludes("vault/"))
+        val batch = prepared.batches.single()
+        assertEquals(mapOf("A#f() -> B#g()" to "h1 h2"), batch.hashes)
+        assertTrue(batch.prompt, "### Code to read, not to explain: A#f()\nvoid f() { g(); }" in batch.prompt)
+        assertFalse(batch.prompt, "Vault" in batch.prompt)
+        assertFalse("Code nothing needs is not sent", "C#read()" in batch.prompt)
+        assertEquals(listOf("A#f() -> Vault#open()"), prepared.skipped.map { it.id })
+        assertNull("An arrow that is not on the map", readReply("{\"explanations\":[{\"id\":\"A#f() -> Made#up()\",\"summary\":\"x\"}]}", batch.hashes.keys))
+    }
+
     // Secrets
 
     @Test fun `obvious secrets are masked`() {

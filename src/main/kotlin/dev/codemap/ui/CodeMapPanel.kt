@@ -35,13 +35,12 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
         border = JBUI.Borders.empty(4, 8)
         foreground = UIUtil.getContextHelpForeground()
     }
-    private val flows = FlowStrip(service)
     private var found = 0
 
     init {
         toolbar.targetComponent = this
         search.textEditor.emptyText.text = "Find"
-        search.textEditor.columns = 10
+        search.textEditor.columns = 6
         search.addDocumentListener(object : DocumentAdapter() {
             override fun textChanged(event: DocumentEvent) {
                 found = 0
@@ -67,7 +66,6 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
                 add(staleBar, BorderLayout.NORTH)
                 add(explainBar, BorderLayout.SOUTH)
             }, BorderLayout.CENTER)
-            add(flows, BorderLayout.SOUTH)
         }, BorderLayout.NORTH)
         add(center, BorderLayout.CENTER)
         add(summary, BorderLayout.SOUTH)
@@ -92,7 +90,6 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
         val others = service.otherRepositories()
         summary.text = projection.summary + if (others > 0) " · $others other Git ${if (others == 1) "repository" else "repositories"} not shown" else ""
         cards.show(center, "map")
-        flows.update()
         if (fresh) countFound()
     }
 
@@ -107,7 +104,6 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
     override fun stateChanged() {
         staleBar.isVisible = service.stale
         explainBar.update()
-        flows.update()
         toolbar.updateActionsAsync()
     }
 }

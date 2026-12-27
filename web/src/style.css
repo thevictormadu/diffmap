@@ -82,3 +82,16 @@ svg .tag.step text { fill: var(--surface); font-weight: 600; }
 svg text.detail { font-size: 11px; }
 svg text.detail.in-out, svg text.detail.ai-title { fill: var(--muted); }
 svg text.detail.ai-title { font-weight: 600; }
+
+#popup {
+  position: fixed; z-index: 1; box-sizing: border-box; width: max-content; max-width: min(360px, calc(100vw - 12px)); max-height: 60vh; overflow: auto;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--foreground);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; user-select: text;
+}
+#popup[hidden] { display: none; }
+#popup .heading, #popup .name { font-weight: 600; }
+#popup .ai-title { margin-top: 8px; color: var(--muted); font-size: 11px; }
+#popup .ai { font-size: 13px; }
+#popup .name { margin-top: 4px; }
+#popup .fact { color: var(--muted); }
+#popup .ai + .fact, #popup .heading + .fact { margin-top: 8px; }

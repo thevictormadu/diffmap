@@ -1,5 +1,6 @@
 import { drawMap } from './draw';
 import { nextBox, type Direction } from './keys';
+import { noteFor, Popup } from './popup';
 import { layoutMap, type Layout, type Rect, type TextStyle } from './layout';
 import type { Placement } from './placement';
 import type { Picture } from './picture';
@@ -46,6 +47,7 @@ let near = false;
 let shown: Picture | undefined;
 
 function setScale(next: number): void {
+  if (next !== scale) popup.close();
   scale = next;
   const drawing = map.querySelector('svg');
   drawing?.setAttribute('width', String(Math.floor(size.width * scale)));
@@ -102,6 +104,7 @@ async function show(picture: Picture, fresh: boolean): Promise<void> {
   const started = performance.now();
   drawing = true;
   shown = picture;
+  popup.close();
   // Cleared before the wait below, so that a selection arriving meanwhile is kept.
   if (fresh) {
     placement = undefined;
@@ -187,6 +190,18 @@ function select(id: string, center: boolean): void {
   }
 }
 
+const popup = new Popup((id) => (shown ? noteFor(shown, id) : undefined));
+
+map.addEventListener('pointermove', (event) => {
+  const target = event.target as Element;
+  // Its own buttons say what they do.
+  const part = event.buttons !== 0 || target.closest('.button') ? null : target.closest<SVGGElement>('.member, .edge, .class');
+  popup.over(part?.dataset['id'] ?? part?.dataset['edge'], event.clientX, event.clientY);
+});
+map.addEventListener('pointerleave', () => popup.leave());
+map.addEventListener('pointerdown', () => popup.close());
+map.addEventListener('scroll', () => popup.close());
+
 /** What a click, or Enter, does to a box as a whole. */
 function activate(box: SVGGElement, focus: boolean, x: number, y: number): void {
   const id = box.dataset['id']!;
@@ -232,8 +247,16 @@ document.addEventListener('keydown', (event) => {
   if (event.key.startsWith('Arrow') && !event.metaKey && !event.ctrlKey && !event.altKey) {
     event.preventDefault();
     const items = boxes.filter((b) => b !== current).map((element) => ({ element, box: boxOf(element) as Rect }));
+    popup.close();
     const next = current ? nextBox(boxOf(current), items, event.key as Direction)?.element : boxes[0];
     if (next) select(next.dataset['id']!, false);
+  } else if (event.key === 'Escape') {
+    popup.close();
+  } else if (current && event.key === ' ') {
+    // For the keyboard, what resting the pointer does.
+    event.preventDefault();
+    if (popup.isOpen) popup.close();
+    else popup.open(selected!, boxOf(current));
   } else if (current && (event.key === 'Enter' || event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
     event.preventDefault();
     const at = boxOf(current);
