@@ -1,2 +1,6 @@
 <!-- Loaded only in Rider. The C# half is in the plugin's dotnet folder. -->
-<idea-plugin/>
+<idea-plugin>
+  <extensions defaultExtensionNs="dev.codemap">
+    <remoteLanguage implementation="dev.codemap.rider.CSharpLanguage"/>
+  </extensions>
+</idea-plugin>

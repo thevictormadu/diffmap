@@ -4,7 +4,7 @@
   <name>Code Map</name>
   <vendor>Code Map</vendor>
   <description><![CDATA[
-    Shows a set of Java, Kotlin, Groovy, JavaScript, TypeScript and Python changes as a clickable map of files, classes and methods,
+    Shows a set of Java, Kotlin, Groovy, JavaScript, TypeScript, Python and C# changes as a clickable map of files, classes and methods,
     so you can see what the code does and where to look hard.
   ]]></description>
 

@@ -1,0 +1,52 @@
+{
+  "start": "Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#Book(Seat)",
+  "files": [
+    "src/Cinema/Booking/BookingDesk.cs: existing",
+    "src/Cinema/Booking/BookingService.Rules.cs: changed",
+    "src/Cinema/Booking/BookingService.cs: changed",
+    "src/Cinema/Booking/Seat.cs: changed",
+    "src/Cinema/Booking/SeatPlans.cs: existing",
+    "tests/Cinema.Tests/BookingServiceTest.cs: existing, test"
+  ],
+  "classes": [
+    "Cinema.Booking.BookingDesk: class, existing",
+    "Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.Rules.cs: class, existing",
+    "Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs: class, existing",
+    "Cinema.Booking.ISeatPlan: interface, existing",
+    "Cinema.Booking.MemorySeatPlan: class, existing",
+    "Cinema.Booking.Seat: record, existing",
+    "Cinema.Tests.BookingServiceTest: class, existing"
+  ],
+  "members": [
+    "field Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.Rules.cs#MaxNumber [MaxNumber: int]: existing",
+    "field Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#_log [_log: List<string>]: existing",
+    "method Cinema.Booking.BookingDesk#Sell(Seat): existing",
+    "method Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.Rules.cs#Check(Seat): changed, library new ArgumentException",
+    "method Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#Book(Seat): changed, 3 callers, library List.Add",
+    "method Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#BookAll(List<Seat>, Action<Seat>): new",
+    "method Cinema.Booking.ISeatPlan#Save(Seat): existing, 1 implementations",
+    "method Cinema.Booking.MemorySeatPlan#Save(Seat): existing",
+    "method Cinema.Booking.Seat#Label: changed",
+    "method Cinema.Tests.BookingServiceTest#Books_a_seat(): existing",
+    "property Cinema.Booking.Seat#Number [Number (get, init)]: existing",
+    "property Cinema.Booking.Seat#Price [Price (get, set)]: existing",
+    "property Cinema.Booking.Seat#Row [Row (get, init)]: existing"
+  ],
+  "edges": [
+    "calls Cinema.Booking.BookingDesk#Sell(Seat) -> Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#Book(Seat): 2, lines 15",
+    "calls Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.Rules.cs#Check(Seat) -> Cinema.Booking.Seat#Label: 3, if, lines 9",
+    "calls Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#Book(Seat) -> Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.Rules.cs#Check(Seat): 1, lines 11",
+    "calls Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#Book(Seat) -> Cinema.Booking.ISeatPlan#Save(Seat): 2, lines 12",
+    "calls Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#Book(Seat) -> Cinema.Booking.Seat#Label: 4, lines 13",
+    "calls Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#BookAll(List<Seat>, Action<Seat>) -> Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#Book(Seat): 3, loop, lines 30",
+    "calls Cinema.Booking.ISeatPlan#Save(Seat) -> Cinema.Booking.MemorySeatPlan#Save(Seat): 0, possible, lines",
+    "calls Cinema.Tests.BookingServiceTest#Books_a_seat() -> Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#Book(Seat): 5, lines 10",
+    "reads Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.Rules.cs#Check(Seat) -> Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.Rules.cs#MaxNumber: 2, lines 9",
+    "reads Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.Rules.cs#Check(Seat) -> Cinema.Booking.Seat#Number: 1, lines 9",
+    "reads Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#Book(Seat) -> Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#_log: 3, lines 13",
+    "reads Cinema.Booking.BookingService@src/Cinema/Booking/BookingService.cs#Book(Seat) -> Cinema.Booking.Seat#Price: 5, lines 14",
+    "reads Cinema.Booking.Seat#Label -> Cinema.Booking.Seat#Number: 2, lines 9",
+    "reads Cinema.Booking.Seat#Label -> Cinema.Booking.Seat#Row: 1, lines 9"
+  ],
+  "unresolved": []
+}

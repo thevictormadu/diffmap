@@ -35,7 +35,7 @@ public class CodeMapModel : RdExtBase
 
   public CodeMapModel() => BindableChildren.Add(new KeyValuePair<string, object>("ask", Ask));
 
-  protected override long SerializationHash => 1;
+  protected override long SerializationHash => 2;
   protected override Action<ISerializers> Register => _ => { };
 }
 
@@ -48,7 +48,6 @@ public class Connection
   {
     if (!solution.HasProtocolSolution()) return;
     var model = solution.GetProtocolSolution().GetOrCreateExtension("codeMapModel", () => new CodeMapModel());
-    var answers = new Answers(solution);
     model.Ask.SetAsync(async (life, question) =>
     {
       try
@@ -59,7 +58,7 @@ public class Connection
         {
           await Idle(life, caches);
           // Rider stops a read when something has to change, and this starts it again.
-          var answer = await services.Files.CommitWithRetryBackgroundRead(life, () => caches.IsIdle.Value ? answers.To(question) : null);
+          var answer = await services.Files.CommitWithRetryBackgroundRead(life, () => caches.IsIdle.Value ? Answers.To(solution, question) : null);
           if (answer != null) return answer;
         }
       }

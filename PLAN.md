@@ -641,7 +641,7 @@ Asked for in a side chat after the C# trial. The blue of a selection was almost 
 - [x] Decide from the trial whether to go on. It adds a second language, a .NET build and a rebuild for each Rider release
 - [x] Step 1: let the map builder take finished results from another program, with every existing map unchanged
 - [x] Step 2: build the C# half with Gradle, wait until Rider has loaded the solution, retry interrupted searches, and say so when the C# half cannot start
-- [ ] Step 3: map classes, records, properties and partial classes, with calls, callers, implementations and starting from the caret
+- [x] Step 3: map classes, records, properties and partial classes, with calls, callers, implementations and starting from the caret
 - [ ] Step 4: add ASP.NET entry points, xUnit, NUnit and MSTest tests, and the look-hard rules
 - [ ] Step 5: test larger projects and more than one Rider version, and package it
 
@@ -670,6 +670,18 @@ in a large project, and an annotation could go unrecognised in a file the IDE ha
 - Nothing asks about C# yet except the tests, so C# files are still only counted. Step 3 adds the maps.
 - Automatic tests cover the waiting and the messages. The connection itself was tried by hand in Rider 2026.3.1 only. Tests that start Rider
   would need the build kit.
+
+**Step 3.** C# files are now mapped in Rider: classes, records, structs, enums, interfaces, partial classes and top-level code, with calls,
+callers, implementations, staged changes and starting from the caret. The two maps of `samples/csharp` were worked out by hand first, in
+[docs/phase-12/expected](docs/phase-12/expected), and Rider 2026.3.1 gives the same ones.
+- One expected value was corrected after the first run: new fields show a count of callers, as they do in every other language. The hand-worked
+  map had left it out.
+- A class in several files has one box per file. Its id then holds the file, so making a class partial changes its id. A property with code is
+  drawn as a method, and a private property without code as a field.
+- Calls through a delegate or `dynamic` are unresolved. An implicit conversion's callers cannot be searched for, so the count says "or more".
+- A deleted method of a renamed class is now drawn in the renamed class, in every language.
+- A generated solution of 800 files with 300 changed methods took 42 seconds for its first map and 13 seconds after that. Step 5 looks at that.
+- A picture is in [docs/phase-12](docs/phase-12/map-in-rider.png). Checked by hand in Rider 2026.3.1 only. The automatic tests use the made-up language, because tests that start Rider need the build kit.
 
 ## Moving around, large changes and readable names
 

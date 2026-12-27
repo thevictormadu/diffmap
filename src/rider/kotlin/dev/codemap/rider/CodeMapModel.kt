@@ -15,6 +15,6 @@ internal class CodeMapModel : RdExtBase(), ISerializersOwner {
     }
 
     override val serializersOwner get() = this
-    override val serializationHash get() = 1L
+    override val serializationHash get() = 2L
     override fun registerSerializersCore(serializers: ISerializers) = Unit
 }
