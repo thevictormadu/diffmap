@@ -15,7 +15,7 @@ async function maps(): Promise<Layout[]> {
   return Promise.all([fanMap(), ...[1, 2, 3, 4, 5, 6].map(randomMap)].map((m) => layoutMap(pictureOf(m), measure)));
 }
 
-test('names keep their size, stay in their box and never overlap, at every zoom', async () => {
+test('names stay in their box, never overlap, and only get smaller to be whole, at every zoom', async () => {
   let seen = 0;
   for (const layout of await maps()) {
     const before = JSON.stringify(layout);
@@ -24,7 +24,8 @@ test('names keep their size, stay in their box and never overlap, at every zoom'
       seen += names.length;
       for (const name of names) {
         const box = boxOf(layout, name.id);
-        assert.ok(name.height <= LINE && name.width === measure(name.text), 'the size does not depend on the zoom');
+        assert.ok(name.height <= LINE && Math.abs(name.width - measure(name.text) * name.size) < 0.01);
+        assert.ok(name.size === 1 || (scale >= READABLE && name.size >= Math.min(1, scale) - 0.01 && name.text === name.full), 'only a whole name is smaller, and never smaller than the methods');
         assert.ok(name.x >= box.x * scale && name.x + name.width <= (box.x + box.width) * scale + 0.01, `${name.full} at ${scale} is as wide as its box at most`);
         assert.ok(name.y >= box.y * scale - 0.01 && name.y + name.height <= (box.y + box.height) * scale + 0.01, `${name.full} at ${scale} stays in its box`);
       }
@@ -142,9 +143,8 @@ test('the name of a file is whole wherever its methods can be read', async () =>
     const names = placeNames(layout, scale, measure);
     for (const f of picture.files.slice(1)) assert.equal(names.find((n) => n.full === f.name)?.text, f.name, `${f.name} at ${scale}`);
   }
-  const names = placeNames(layout, 1, measure);
-  assert.equal(names.find((n) => n.full === long)?.text, long, 'a very long name is whole at full size');
-  assert.ok(placeNames(layout, READABLE, measure).find((n) => n.full === long)!.text.endsWith('…'), 'and is shortened further out');
+  assert.ok(placeNames(layout, 1, measure).find((n) => n.full === long)!.text.endsWith('…'), 'a very long name is shortened');
+  assert.ok(layout.files.every((f) => f.file.name !== long || f.width < measure(long)), 'and does not stretch the map');
 });
 
 test('a file says beside its name that it has more classes', async () => {
@@ -154,7 +154,8 @@ test('a file says beside its name that it has more classes', async () => {
   for (const scale of SCALES) {
     const names = placeNames(layout, scale, measure);
     const more = names.filter((n) => n.kind === 'more');
-    if (scale >= 1) assert.equal(more.length, picture.files.length, `at ${scale}`);
+    if (scale >= READABLE) assert.equal(more.length, picture.files.length, `at ${scale}`);
+    if (scale >= READABLE) assert.equal(names.filter((n) => n.kind === 'layer').length, picture.files.length, `the layer is still there at ${scale}`);
     if (scale < READABLE) assert.equal(more.length, 0, 'far out it would cover the methods');
     for (const m of more) {
       const name = names.find((n) => n.id === m.id && n.kind === 'file')!;

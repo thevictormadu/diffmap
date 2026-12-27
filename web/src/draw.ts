@@ -135,12 +135,12 @@ export function drawNames(root: SVGSVGElement, names: PlacedName[], scale: numbe
   const layer = root.querySelector('.names')!;
   // Undoes the scale of the map, so everything in here is in pixels on the screen.
   layer.setAttribute('transform', `scale(${1 / scale})`);
-  layer.replaceChildren(...names.map(({ id, kind, text, full, x, y, height, plate }) => {
+  layer.replaceChildren(...names.map(({ id, kind, text, full, x, y, height, plate, size }) => {
     const box = root.querySelector(`[data-id="${CSS.escape(id)}"]`);
     return svg('g', { class: `name-of ${styles[kind]}${box?.classList.contains('off-flow') ? ' off-flow' : ''}`, 'data-for': id },
       svg('title', {}, kind === 'layer' ? full : box?.querySelector(':scope > title')?.textContent ?? full),
       ...(plate ? [svg('rect', { ...plate, class: 'plate' })] : []),
-      svg('text', { x, y: y + height / 2 + 4 }, text));
+      svg('text', size === 1 ? { x, y: y + height / 2 + 4 } : { transform: `translate(${x} ${y + height / 2 + 4 * size}) scale(${size})` }, text));
   }));
 }
 

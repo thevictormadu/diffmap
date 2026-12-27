@@ -63,8 +63,6 @@ export const LINE = 14;
 export const READABLE = LINE / HEADER;
 /** The widest a file name can make its box, so that a very long one does not stretch the map. */
 const WIDEST = 320;
-/** Room for the name of a file. It keeps its size while the box shrinks, and still has to fit where the methods can be read. */
-const roomFor = (text: number) => Math.max(text, Math.min(WIDEST, text / READABLE));
 export const moreText = (file: PictureFile) => (file.more ? `· ${file.more}` : '');
 export const BESIDE_NAME = 5;
 export const NOTE = 16;
@@ -382,8 +380,8 @@ function buildBlock(whole: PictureFile, picture: Picture, localEdges: PictureEdg
       ...classesIn(c.id).map(classWidth));
 
   const more = file.more ? BESIDE_NAME + measure(moreText(file), 'tag') : 0;
-  const name = measure(file.name, 'title');
-  const headerWidth = BUTTON + Math.max(roomFor(name), name + more + (file.label ? PAD + measure(file.label, 'tag') : 0));
+  const name = Math.min(WIDEST, measure(file.name, 'title'));
+  const headerWidth = BUTTON + name + more + (file.label ? PAD + measure(file.label, 'tag') : 0);
   const contentWidth = Math.max(headerWidth, notesWidth(file.notes), callsRoom(file.id), ...classesIn(null).map(classWidth));
 
   const classes: PlacedClass[] = [];
@@ -426,7 +424,7 @@ function buildBlock(whole: PictureFile, picture: Picture, localEdges: PictureEdg
   let inner = contentWidth + 2 * PAD;
   if (only) {
     const marks = tickRoom(only.reviewed) + markRoom(only) + PAD + BUTTON;
-    inner = Math.max(classWidth(only), 2 * PAD + Math.max(BUTTON + roomFor(name) + marks, ...[...file.notes, file.label ?? ''].map((n) => measure(n, 'tag'))));
+    inner = Math.max(classWidth(only), 2 * PAD + Math.max(BUTTON + name + marks, ...[...file.notes, file.label ?? ''].map((n) => measure(n, 'tag'))));
     // The layer never makes one box wider than its name and its methods do. It gets a line of its own instead.
     if (file.label && 2 * PAD + headerWidth + marks > inner) file = { ...file, label: null, notes: [file.label, ...file.notes] };
   }

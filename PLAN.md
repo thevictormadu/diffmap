@@ -927,3 +927,7 @@ Show the evidence, list anything you left out, and stop.
 
 * Never add real work code, names or logs to this repository.
 * Keep tool-specific code inside its provider. Nothing else may mention Claude or Copilot.
+- A file with classes that are not on the map says so beside its name, such as "· 2 more classes", and names them on hover and in the tree view.
+- Where the methods can be read, a file name that would not fit gets smaller first, but never smaller than the text of the methods. So it is
+  whole, and no box had to grow for it. Making the boxes wider was tried, and made the sample open at 47% instead of 60%.
+  See [whole names](docs/large-maps/whole-names.jpg).

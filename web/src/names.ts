@@ -3,6 +3,9 @@ import { BESIDE_NAME, BUTTON, HEADER, LINE, READABLE, markRoom, moreText, tickRo
 /*
  * The names of folders, files, layers and classes keep their size on the screen while everything else is scaled. So where
  * they go depends on the zoom, and is worked out again on every step. The boxes themselves never move for them.
+ *
+ * Where the methods can be read, the name of a file or class that would not fit gets smaller first, as far as the text of
+ * the methods does. Every box is wide enough for that, so such a name is whole.
  */
 
 export type NameKind = 'group' | 'file' | 'class' | 'layer' | 'more';
@@ -17,6 +20,8 @@ export interface PlacedName extends Rect {
   full: string;
   /** What is cleared behind it, where it lies over methods or notes. */
   plate: Rect | null;
+  /** 1 at full size. */
+  size: number;
 }
 
 export { LINE, READABLE };
@@ -33,6 +38,8 @@ interface Wanted { id: string; kind: NameKind; full: string; box: Rect; middle: 
   keep?: number;
   /** Never leaves the header. */
   inHeader?: boolean;
+  /** Gets smaller before it is shortened. */
+  shrinks?: boolean;
 }
 
 /** Folder names come first, then files, then their classes, then layers. A name that finds no room is left out, and shown on hover. */
@@ -62,12 +69,14 @@ export function placeNames(layout: Layout, scale: number, measure: Measure): Pla
     const right = cls ? BUTTON + 8 : 4;
     const layer = file.label && !file.collapsed ? measure(file.label, 'tag') + 12 : 0;
     // One box says its name only once, so there the layer gives way first.
-    const keep = (box.width - left - right) * scale - layer >= (cls ? measure(file.name, 'title') : BESIDE) ? layer : 0;
-    put({ id: cls?.id ?? file.id, kind: cls ? 'class' : 'file', full: file.name, box, middle: HEADER / 2, left, right, keep }, inGroup.get(file.groupId ?? '') ?? [], own);
+    const more = file.more && scale >= READABLE ? (BESIDE_NAME + measure(moreText(file), 'tag')) * Math.min(1, scale) : 0;
+    // The box is wide enough for the name, what is beside it, and the layer. With all three, the layer gets smaller too.
+    const keep = more > 0 ? layer * Math.min(1, scale) : (box.width - left - right) * scale - layer >= (cls ? measure(file.name, 'title') : BESIDE) ? layer : 0;
+    put({ id: cls?.id ?? file.id, kind: cls ? 'class' : 'file', full: file.name, box, middle: HEADER / 2, left, right, keep: keep + more, shrinks: true }, inGroup.get(file.groupId ?? '') ?? [], own);
     const name = own[0];
-    // Beside a whole name only, and only where there is room for all of it. Pointing at the file always says it.
-    if (file.more && name?.text === name?.full && name && scale >= READABLE) {
-      put({ id: file.id, kind: 'more', full: moreText(file), box, middle: HEADER / 2, left: (name.x + name.width + BESIDE_NAME) / scale - box.x, right, keep, inHeader: true }, inGroup.get(file.groupId ?? '') ?? [], own);
+    // Beside a whole name only. Pointing at the file always says it.
+    if (more > 0 && name && name.text === name.full) {
+      put({ id: file.id, kind: 'more', full: moreText(file), box, middle: HEADER / 2, left: (name.x + name.width + BESIDE_NAME * Math.min(1, scale)) / scale - box.x, right, keep, inHeader: true, shrinks: true }, inGroup.get(file.groupId ?? '') ?? [], own);
     }
   }
   const groupOf = new Map(layout.files.map(({ file }) => [file.id, inGroup.get(file.groupId ?? '') ?? []]));
@@ -76,24 +85,31 @@ export function placeNames(layout: Layout, scale: number, measure: Measure): Pla
     if (as) continue;
     // Far out, a class with the name of its file would only cover the colours of its methods to say it again.
     if (scale < READABLE && fileNames.get(cls.fileId)?.replace(/\.\w+$/, '') === cls.title && inFile.get(cls.fileId)!.length > 0) continue;
-    put({ id: cls.id, kind: 'class', full: cls.title, box, middle: HEADER / 2, left: 12 + tickRoom(cls.reviewed) + markRoom(cls), right: BUTTON + 8 },
+    put({ id: cls.id, kind: 'class', full: cls.title, box, middle: HEADER / 2, left: 12 + tickRoom(cls.reviewed) + markRoom(cls), right: BUTTON + 8, shrinks: true },
       groupOf.get(cls.fileId) ?? [], inFile.get(cls.fileId) ?? []);
   }
+  const besideMore = (file: { id: string }, box: Rect): Partial<Wanted> => {
+    const more = inFile.get(file.id)!.find((n) => n.kind === 'more');
+    return more ? { left: (more.x + more.width + 4) / scale - box.x, shrinks: true } : {};
+  };
   for (const { file, ...box } of layout.files) {
     const cls = oneWith.get(file.id);
-    if (file.label) put({ id: cls?.id ?? file.id, kind: 'layer', full: file.label, box, middle: HEADER / 2, left: 12, right: cls ? BUTTON + 8 : 6, inHeader: !file.collapsed }, groupOf.get(file.id)!, inFile.get(file.id)!);
+    if (file.label) put({ id: cls?.id ?? file.id, kind: 'layer', full: file.label, box, middle: HEADER / 2, left: 12, right: cls ? BUTTON + 8 : 6, inHeader: !file.collapsed, ...besideMore(file, box) }, groupOf.get(file.id)!, inFile.get(file.id)!);
   }
   return placed;
 }
 
-function place({ id, kind, full, box, middle, left, right, keep = 0, inHeader = false }: Wanted, others: PlacedName[], scale: number, measure: Measure): PlacedName | undefined {
+function place({ id, kind, full, box, middle, left, right, keep = 0, inHeader = false, shrinks = false }: Wanted, others: PlacedName[], scale: number, measure: Measure): PlacedName | undefined {
   const [top, bottom] = [box.y * scale, (box.y + box.height) * scale];
   if (bottom - top < LOWEST) return undefined;
   const start = (box.x + left) * scale;
   const end = (box.x + box.width - right) * scale - keep;
-  const text = shortened(full, end - start, (t) => measure(t, FONT[kind]));
+  const whole = measure(full, FONT[kind]);
+  const fits = Math.min(1, (end - start) / whole);
+  const size = shrinks && scale >= READABLE && fits >= Math.min(1, scale) - 0.001 ? fits : 1;
+  const text = size < 1 ? full : shortened(full, end - start, (t) => measure(t, FONT[kind]));
   if (text === undefined || ((kind === 'layer' || kind === 'more') && text !== full)) return undefined;
-  const width = measure(text, FONT[kind]);
+  const width = measure(text, FONT[kind]) * size;
   const x = kind === 'layer' ? end - width : start;
   const height = Math.min(LINE, bottom - top);
   // Where the methods can be read, a name stays in the header.
@@ -107,7 +123,7 @@ function place({ id, kind, full, box, middle, left, right, keep = 0, inHeader = 
     if (y > last + 0.01) return undefined;
   }
   const plate = scale >= READABLE ? null : { x: x - 2, y, width: width + 4, height };
-  return { id, kind, text, full, x, y, width, height, plate };
+  return { id, kind, text, full, x, y, width, height, plate, size };
 }
 
 export const overlap = (a: Rect, b: Rect) =>
