@@ -42,7 +42,7 @@ Without explanations, the plugin makes no network requests.
 
 ## Limits
 
-- Only Java is mapped. Other changed files are counted.
+- Only Java is mapped. Other changed files are counted. In a JetBrains IDE without Java, such as Rider, the plugin loads but has nothing to map yet.
 - Calls made through reflection, or from one service to another, are not found.
 - A method moved to another file shows as deleted and new.
 - One Git repository is mapped at a time. Others are counted.

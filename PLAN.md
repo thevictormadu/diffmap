@@ -498,13 +498,17 @@ The map, flows, reviews and explanations do not depend on Java. About 1,640 of t
 
 ### Phase 7: make room for other languages
 
-- [ ] Split the Java analyser: one shared part builds the map, and each language supplies declarations, calls, callers, implementations, entry points and look-hard reasons
-- [ ] Let one map mix languages
-- [ ] Add a box for code outside any class, named after its file
-- [ ] Make the Java plugin optional, so that Code Map loads in WebStorm, PyCharm and Rider
-- [ ] Replace the word “Java” in messages and prompts with the language of the code
+- [x] Split the Java analyser: one shared part builds the map, and each language supplies declarations, calls, callers, implementations, entry points and look-hard reasons
+- [x] Let one map mix languages
+- [x] Add a box for code outside any class, named after its file
+- [x] Make the Java plugin optional, so that Code Map loads in WebStorm, PyCharm and Rider
+- [x] Replace the word “Java” in messages and prompts with the language of the code
 
 **Done when:** every Java test passes unchanged, the map of the sample is identical, speed is no worse, and the plugin loads in an IDE without Java and says which languages it can map.
+
+- Each language implements `LanguageAnalyzer` and is registered in an optional part of the plugin. `MapBuilder` does the rest.
+- Checked in Rider 2026.3.1, which has no Java plugin. IntelliJ IDEA cannot turn its Java plugin off, so a test checks instead that nothing outside the Java files refers to it.
+- An 8,100-line change gives the same map as before, at the same speed.
 
 ### Phase 8: Kotlin
 
