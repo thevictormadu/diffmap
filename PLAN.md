@@ -327,19 +327,20 @@ AI is off until the developer turns it on for that project. At work, use only th
 
 ### Works with any AI command-line tool
 
-Every AI tool sits behind one `ExplanationProvider` interface, so the map, prompts, checks and cache never know which one is in use. Version 1 ships three providers.
+Every AI tool sits behind one `ExplanationProvider` interface, so the map, prompts, checks and cache never know which one is in use. Version 1 ships four providers.
 
 | Provider | Used for | How it is called |
 | --- | --- | --- |
 | GitHub Copilot CLI | Work | Prompt through stdin, with `-s` for clean output and `--no-ask-user` ([docs](https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/run-cli-programmatically)) |
 | Claude Code | Development on the MacBook | `claude -p` with JSON output and a schema ([docs](https://code.claude.com/docs/en/headless)) |
-| Custom command | Any other AI tool | A program and arguments the developer enters. Prompt in through stdin, JSON out through stdout |
+| Codex | Any developer who has it | `codex exec -` with the prompt through stdin ([docs](https://learn.chatgpt.com/docs/non-interactive-mode)) |
+| Custom command | Any other AI tool, such as Gemini CLI | A program and arguments the developer enters. Prompt in through stdin, JSON out through stdout |
 
 Each provider does four things: find the installed tool, check it is signed in, run one request, and cancel it. The plugin never stores passwords or tokens; each tool uses its own sign-in.
 
-Rules for all three:
+Rules for all of them:
 
-- Put the required JSON shape in every prompt. Check the reply against it, retry once, then show a clear error. Only Claude Code is known to enforce a schema itself.
+- Put the required JSON shape in every prompt. Check the reply against it, retry once, then show a clear error. Claude Code enforces a schema itself.
 - Run from an empty temporary folder with the tool’s own file, shell and web access switched off. Everything it needs is in the prompt.
 - Start the program directly with an argument list, never through a shell command string.
 - Let the developer set the tool’s full path, because a Mac app opened from the Dock may not see the same `PATH` as the terminal.
@@ -352,6 +353,8 @@ Tool-specific notes:
 - **Copilot:** do not combine `-p` with piped input, because the piped input is then ignored. Its reply needs our own JSON check. Confirm the flags that limit tools in the version used at work. It keeps a copy of each session in `~/.copilot/session-state` on the machine.
 - **Copilot content exclusion:** GitHub says [exclusion policies apply to the CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/administer-copilot-cli-for-your-enterprise) and excluded files are not used as context. Do not assume that covers code this plugin sends as text. Copy the company’s excluded paths into the plugin’s exclude list before using it at work.
 - **Claude Code:** it runs with `--safe-mode`, which leaves out hooks and other customisations and keeps a subscription login. `--bare` would need an API key instead.
+- **Codex:** `--sandbox read-only` stops writing but not reading. In a test it read a file elsewhere on the machine, and it had the account's connected apps. So its tools are switched off by name. Check that list again for each new version.
+- **Custom command:** the plugin cannot switch off that tool's own access. The developer must do that with its arguments.
 
 ## Phases
 
@@ -422,6 +425,7 @@ Build in seven phases, and stop at the end of each one for the developer to try 
 - [ ] Try the Claude Code provider for real on the MacBook, once it is signed in there
 - [x] Add the Copilot CLI provider. Test it on the MacBook with a personal Copilot account if there is one, otherwise against a stand-in program that copies its documented behaviour
 - [x] Add the custom command provider
+- [x] Add the Codex provider, and test on the MacBook that it cannot read other files
 - [x] Add a settings page: choose the tool, set its path, and **Test connection** using harmless sample code
 - [x] Show method and flow explanations on hover and at near zoom
 - [x] Move flows into a toolbar menu, and explain the current view with one **Explain with AI** button

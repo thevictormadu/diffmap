@@ -1,6 +1,7 @@
 package dev.codemap.explain
 
 import dev.codemap.explain.providers.ClaudeCodeProvider
+import dev.codemap.explain.providers.CodexProvider
 import dev.codemap.explain.providers.CopilotProvider
 import dev.codemap.explain.providers.CustomCommandProvider
 import kotlinx.coroutines.CompletableDeferred
@@ -111,6 +112,30 @@ class CopilotProviderTest : StandInContract("copilot") {
         val arguments = argumentsOf(0)
         assertTrue(arguments.containsAll(listOf("-s", "--no-ask-user", "--available-tools=none", "--disable-builtin-mcps", "--no-custom-instructions")))
         assertFalse(arguments.any { it == "-p" || it.startsWith("--prompt") || "hello" in it })
+    }
+}
+
+class CodexProviderTest : StandInContract("codex") {
+    override fun provider(environment: Map<String, String>) = CodexProvider(environment)
+
+    @Test fun `its tools, settings and history are off`() {
+        runBlocking { connect("good").let { it.provider.ask(it.tool, "hello") } }
+        val arguments = argumentsOf(0)
+        val off = arguments.zipWithNext().filter { it.first == "--disable" }.map { it.second }
+        assertTrue("Each of these could read files or reach other services", off.containsAll(listOf("shell_tool", "unified_exec", "code_mode_host", "apps", "plugins")))
+        assertEquals("read-only", arguments[arguments.indexOf("--sandbox") + 1])
+        assertTrue(arguments.containsAll(listOf("--ephemeral", "--ignore-user-config", "web_search=\"disabled\"", "approval_policy=\"never\"")))
+        assertFalse("The code goes in through stdin", arguments.any { "hello" in it })
+    }
+
+    @Test fun `being signed out is explained`() {
+        val error = assertThrows(ExplanationException::class.java) { runBlocking { connect("signed-out").let { it.provider.check(it.tool) } } }
+        assertTrue(error.message, error.message!!.contains("signed in"))
+    }
+
+    @Test fun `an error does not repeat the code`() {
+        val error = assertThrows(ExplanationException::class.java) { runBlocking { connect("fails").let { it.provider.ask(it.tool, "int f() { }") } } }
+        assertEquals("Codex could not answer. The service is not available", error.message)
     }
 }
 

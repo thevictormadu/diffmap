@@ -14,7 +14,7 @@ log = os.environ["STAND_IN_LOG"]
 
 if args == ["--version"]:
     print("1.0"); sys.exit(0)
-if args == ["auth", "status"]:
+if args in (["auth", "status"], ["login", "status"]):
     print("{}"); sys.exit(1 if mode == "signed-out" else 0)
 
 prompt = sys.stdin.read()
@@ -32,6 +32,8 @@ def finish(text, error=False):
             try: reply["structured_output"] = json.loads(text)
             except ValueError: pass
         print(json.dumps(reply))
+    elif error and name == "codex":  # It repeats the whole prompt first.
+        print(f"OpenAI Codex v0\n--------\nuser\n{prompt}\nwarning: something else\nERROR: {text}\nERROR: {text}", file=sys.stderr)
     elif error: print(text, file=sys.stderr)
     elif name == "copilot": print("Here it is:\n```json\n" + text + "\n```")
     else: print(text)

@@ -83,7 +83,7 @@ class ExplainConfigurable : Configurable {
                 row("Explain with:") { cell(tool) }
                 row("Program:") { cell(path).align(AlignX.FILL).comment("The full path. It is started directly, not through a shell.") }
                 row("Arguments:") {
-                    cell(arguments).align(AlignX.FILL).comment("For a custom command, which reads the prompt from stdin and writes JSON to stdout.")
+                    cell(arguments).align(AlignX.FILL).comment("For a custom command, which reads the prompt from stdin and writes JSON to stdout. Code Map cannot limit what this tool reads or runs, so use its own arguments for that.")
                 }
                 row {
                     cell(testButton).comment("Sends one made-up method, never your code.")
