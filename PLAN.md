@@ -571,7 +571,7 @@ What the trial showed, the same in 2025.3.1 and 2026.3.2:
 
 **Done when:** the samples match in IntelliJ IDEA and WebStorm, and untyped code shows possible or unresolved calls rather than wrong ones.
 
-- Not checked in WebStorm yet, because it is not installed here. Rider 2026.3.1 has the same JavaScript plugin and no Java, and draws the sample's map.
+- Checked in WebStorm 2026.3.2 and Rider 2026.3.1, which have no Java. Every arrow, unresolved call, caller count and look-hard mark of the sample is the same as in IntelliJ IDEA 2026.3.2. A project of harder cases also gives the same map in WebStorm.
 - 2026.3.2 maps these files without a subscription. In 2025.3.1 without one, they are counted and the window says so.
 - A file is a box that holds its functions, its constants, and one row, `top-level code`, for what runs when it loads. A test, and a route whose handler is written in place, are rows of their own.
 - For a call on a value without a type, the IDE offers every function of that name. That is a guess, so the call is counted as unresolved. A value of type `A | B` gives a possible arrow to each.

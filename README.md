@@ -51,7 +51,7 @@ Without explanations, the plugin makes no network requests.
 - In Groovy, a call on a value without a type is listed as unresolved. When several methods fit a call, each arrow is only possible. Closures given in place of an interface, and methods or properties added while the program runs, are not found.
 - In JavaScript and TypeScript, a call on a value without a type is listed as unresolved, and reading a property of one is not shown. Routes are found for Express, when the file makes the app or router, and for NestJS. The path a router is mounted under is not added. Tests are found by name, such as `shelf.test.ts`. Vue and Svelte files, type declarations, `node_modules`, and files named as minified, bundled or generated are not mapped.
 - In JavaScript and TypeScript, rules for network, files and processes go by a short list of packages and what the browser offers. Database writes are only found by their SQL.
-- In a JetBrains IDE without Java, such as Rider, only JavaScript and TypeScript are mapped.
+- In a JetBrains IDE without Java, such as WebStorm or Rider, only JavaScript and TypeScript are mapped.
 - Calls made through reflection, or from one service to another, are not found.
 - A method moved to another file shows as deleted and new.
 - One Git repository is mapped at a time. Others are counted.
