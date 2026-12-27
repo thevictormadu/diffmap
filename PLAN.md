@@ -1,0 +1,507 @@
+# Code Map: execution plan for Claude Code
+
+Dec 27, 2026 · @Victor Madu
+
+## What we are building
+
+An IntelliJ IDEA plugin that turns a set of Java changes, or the method under the caret, into a clickable map. A developer can see what the code does and where to look hard without reading every line in file order.
+
+It works the same whoever wrote the code. The plugin never tries to detect or label AI-written code. AI-assisted development simply makes the need bigger, because there is more unfamiliar code to read.
+
+“Code Map” is a working name. Version 1 covers Java only. The map must answer four questions, in this order:
+
+1. What does this code do, from the request coming in to the data going out?
+2. Which files, classes and methods are involved, and what calls what?
+3. Which parts deserve careful reading?
+4. When reviewing changes, what have I not reviewed yet?
+
+### Two ways to start a map
+
+| Mode | Starts from | Shows |
+| --- | --- | --- |
+| **Changes**, the default | A set of Git changes | The changed methods, how they connect, and the code directly around them |
+| **From caret** | The method the caret is in | That method, who calls it, and what it calls |
+
+Changes mode has three scopes, chosen from one menu:
+
+- **All uncommitted**, the default: staged, unstaged and new untracked files.
+- **Staged only:** what the next commit would contain.
+- **This branch:** everything changed since the branch split from its base. The base is detected and can be changed. A checkbox includes uncommitted work and starts on.
+
+There is no option to map the whole codebase. Every map starts from changes or one method, and grows only when the developer asks.
+
+Three rules settle most design arguments:
+
+- **The IDE draws the arrows; AI only writes the words.** Every arrow comes from code analysis and can be clicked to its call site.
+- **Nothing is hidden silently.** Anything collapsed, filtered or unresolved shows a count.
+- **It works with AI switched off.** Explanations are an extra layer, never a requirement.
+
+Not in version 1: editing code in the map, pull request comments, branches that are not checked out, or languages other than Java.
+
+## How the map looks
+
+The map has three nested boundaries: a file frame holds one box per class, and a class box holds its methods. `OrderService.java` below holds two classes, so its frame surrounds both.
+
+*Diagram: Files frame classes, classes frame methods, and arrows join the methods (The map: file, class and method boundaries)*
+
+Show: constructors off \| fields off \| getters and setters off\
+OrderController.java · OrderController · createOrder()\
+OrderService.java · OrderService · placeOrder() · validate() · PriceCalculator · total()\
+OrderRepository.java · OrderRepository · save() · Writes to database\
+EmailSender.java · EmailSender · sendReceipt()\
+New or changed · Existing code the change calls
+
+The same sample in text, for Claude Code to use as the Phase 0 test data:
+
+```text
+FILE OrderController.java
+  CLASS OrderController
+    createOrder()   [new]      -> OrderService.placeOrder()
+FILE OrderService.java
+  CLASS OrderService
+    placeOrder()    [new]      -> validate(), PriceCalculator.total(),
+                                  OrderRepository.save(), EmailSender.sendReceipt()
+    validate()      [new]
+  CLASS PriceCalculator
+    total()         [new]
+FILE OrderRepository.java
+  INTERFACE OrderRepository
+    save()          [existing] flag: Writes to database
+FILE EmailSender.java
+  CLASS EmailSender
+    sendReceipt()   [new]
+```
+
+Rules for the boundaries:
+
+- Draw both the file frame and the class box, even when a file holds one class. The label on the frame is the file name.
+- Draw a nested class inside its outer class. Draw an anonymous class or lambda inside the method that declares it, not as a separate class.
+- Arrows run from the calling method to the method it calls. They may cross boundaries but never pass over a method box.
+- Label interfaces, records and enums as such. Show package and module names only as a quiet line on the file frame.
+- Colour is never the only signal. New, changed and deleted methods also carry a word: `new`, `changed`, `deleted`.
+
+### Show or hide class members
+
+Three toggles sit above the map: **Constructors**, **Fields**, and **Getters and setters**. All start off, so the first view is about behaviour. A menu on each class overrides them for that class.
+
+| Toggle | When on | When off |
+| --- | --- | --- |
+| Constructors | A constructor row appears, and `new Order()` points to it | The arrow points to the class header |
+| Fields | Field rows appear with type and name. Selecting a method shows which fields it reads or writes | No field rows or field arrows |
+| Getters and setters | Accessors appear as one property row, such as `status (get, set)`. Record components count as properties | Calls to them are not drawn |
+
+If a hidden member was changed, the class header says so, for example `2 changed fields hidden`. An accessor with real logic counts as a normal method and always shows. Flipping a toggle resizes the class but must not reshuffle the rest of the map.
+
+### Three zoom levels
+
+1. **Far:** the request flow and file frames.
+2. **Middle, the default:** files, classes and method names.
+3. **Near:** each method also shows its one-line explanation, inputs and output.
+
+## What similar tools teach us
+
+No tool we read about combines a map of Git changes, a map from the caret, nested file and class boundaries, and review guidance inside IntelliJ. This was desk research from each tool’s own pages and articles; none was installed.
+
+| Tool | Best part | What we do with it |
+| --- | --- | --- |
+| [GitDiffGraph](https://plugins.jetbrains.com/plugin/35771-gitdiffgraph) (Rider, C#) | The closest match: a graph of changed types beside the Git diff, for uncommitted work and pull requests | Keep the link to the diff. Ours is for Java in IntelliJ, goes down to methods and calls, and follows the request flow. Design it independently |
+| [git-diff-graph](https://github.com/Kein1945/git-diff-graph) (browser) | Folders, files, classes and functions nest inside each other | Same nesting idea. It covers functions only in JavaScript and TypeScript, and had no call arrows when we read it |
+| [CallSight](https://dev.to/ricky_dev/callsight-review-agentic-ai-code-generations-3m) (VS Code) | Calls found by analysis, with no AI; hover shows what a function affects | Keep both. Add class boundaries, Java and explanations |
+| [SequenceDiagram](https://github.com/Vanco/SequencePlugin) (IntelliJ) | Click a shape to reach the code; handles interfaces with several implementations | Keep both. Start from the change, not one chosen method |
+| [CodeRabbit Explain](https://docs.coderabbit.ai/explain/navigation) (pull requests) | Reading order with foundations first; files marked as viewed | Track progress per method, before a pull request exists |
+| [Haystack](https://news.ycombinator.com/item?id=42935218) (canvas) | The canvas keeps the structure of a change in view | Keep. A commenter saw “reviewed” being clicked without reading, so our ticks sit beside the open code |
+| [Whiteboard](https://betterstack.com/community/guides/ai/whiteboard-ai-code/) (desktop) | Diagrams link to source; test and doc changes start collapsed | Keep both. Its AI draws the diagrams, which can be wrong, so ours come from analysis |
+| [CodeSee / FCG](https://dev.to/kakacheaper/i-deleted-4080-lines-and-rebuilt-from-scratch-heres-why-call-graphs-are-wrong-for-ai-generated-1606) (viewer) | Its author found that call graphs alone became a hairball | Open on the request flow, with the call map underneath |
+
+The strongest lesson comes from [JetBrains Research](https://blog.jetbrains.com/research/2026/10/review-ai-generated/). It argues that the core problem is knowing where to spend attention, not only understanding the code. A tool that only explains may speed up easy reviews and still miss the risky parts. Its [study](https://arxiv.org/html/2606.01969v1) involved 17 practitioners and a 43-person survey, and its authors call the results directional.
+
+That is why “where to look hard” is a core feature here, not a later extra.
+
+## How a developer uses it
+
+One action opens the map, and one click reaches any code.
+
+### Reviewing changes
+
+1. The developer clicks **Map changes** in the Commit view, or uses a shortcut. All uncommitted changes appear, with no setup.
+2. The map opens in a tool window beside the editor. A menu switches to staged only or this branch.
+3. A strip at the top lists the flows, for example `POST /orders: create, validate, price, save, email`. Choosing one numbers its steps and dims everything else.
+4. Hovering over a method shows what it does in plain words, when explanations are on.
+5. Clicking a method opens its code in the editor and highlights what it calls and what calls it. Its menu also opens the before-and-after diff. The map stays in place.
+6. Methods marked **Look hard** state the reason, such as `Writes to database`.
+7. The developer ticks a method as reviewed. A counter shows `14 of 23 reviewed, 2 look-hard left`.
+
+### Exploring from the caret
+
+1. With the caret in a method, the developer chooses **Map from this method** in the editor’s right-click menu, or uses a shortcut.
+2. The method sits in the middle, marked `Start`. Callers are on the left and callees on the right.
+3. The first view shows one step of callers and two steps of callees, in project code only.
+4. A `+` on any method adds one more step in that direction. **Start from here** makes that method the new centre, and Back returns.
+
+Details that must work:
+
+- Inside a lambda or anonymous class, use the method that contains it. In a class but outside any method, offer a short list of its methods.
+- If a method has more than 10 callers, show one `37 callers` box that opens a searchable list.
+- Mark recursion as a loop on the method, and never add the same method twice.
+- Moving the caret does not move the map. The developer decides when to start a new one.
+- Methods with uncommitted changes still show their `new` or `changed` label.
+- Review ticks belong to Changes mode only, so they are hidden here.
+
+### Controls
+
+- **Start from:** all uncommitted, staged only, this branch, or caret.
+- **Show:** constructors, fields, getters and setters, tests, unchanged callers.
+- **Find:** type a name to centre it.
+- **Fit**, zoom, and **Refresh**.
+
+Everything else goes in a menu.
+
+### Keeping it readable
+
+- In Changes mode, only changed methods and their direct neighbours appear at first. A `+` on a method brings in one more step of callers or callees.
+- Above 40 visible methods, the least important files start collapsed, each showing how many methods it hides.
+- Test code starts collapsed under one group.
+- The map never rearranges itself while the developer is reading. If code changes, a bar says `Code has changed. Refresh`.
+
+### Where to look hard
+
+Each flag comes from a fixed rule and shows its reason. The other levels are **Normal** and **Skim**. Never use the word “safe”.
+
+| Look hard when the method | Example signal |
+| --- | --- |
+| Changes stored data | Repository save or delete, SQL, `@Transactional` changed |
+| Touches access or secrets | Security annotation added, removed or edited |
+| Hides failure | Empty catch, exception swallowed, error turned into `null` |
+| Leaves the application | HTTP, messaging, file or process call |
+| Removes behaviour | Deleted method, removed condition or removed validation |
+| Changes a contract | Public signature or endpoint path changed |
+| Has no test calling it | No test reaches it through the calls we can see |
+
+The last rule is not test coverage, and the label must say `No test found calling this`. Rules that compare old and new code, such as removed behaviour and changed contracts, run only in Changes mode. The others also run from the caret.
+
+## Technical design
+
+The plugin is Kotlin, with a small TypeScript page for the map. Analysis produces a plain data model, and the map only draws that model, so other languages can be added without touching the interface.
+
+### Base choices
+
+| Area | Choice | Reason |
+| --- | --- | --- |
+| Build | [IntelliJ Platform Gradle Plugin](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin.html) 2.x, Gradle 9 or later | Current official build tool |
+| IDE version | IntelliJ IDEA 2025.3.1 or later, tested on that and the newest 2026 release | One build can declare the [web browser module](https://plugins.jetbrains.com/docs/intellij/embedded-browser-jcef.html), which 2026.2 needs |
+| Map surface | JCEF, the IDE’s built-in browser | JetBrains prefers Swing, but nested boxes, routed arrows and zoom justify an exception |
+| If JCEF is missing | Swing tree: file, class, method, calls | The plugin must still be useful |
+| Layout | [elkjs](https://github.com/kieler/elkjs), layered, left to right | Handles boxes inside boxes and arrows that cross them |
+| Drawing | SVG in TypeScript, no large UI framework | Small, testable and easy to theme |
+| Java analysis | IntelliJ’s Java PSI behind a `LanguageAnalyzer` interface | Precise for Java; Kotlin can follow through the same interface |
+
+Bundle all web files in the plugin. The page must never load anything from the internet.
+
+### Modules
+
+1. `changes`: finds changed files and line ranges for each Git scope, including untracked files. Caret mode skips this module.
+2. `analysis`: turns Java code into the model.
+3. `flow`: finds entry points and orders the steps.
+4. `attention`: runs the look-hard rules.
+5. `explain`: optional AI text, cache and consent.
+6. `ui`: tool window, browser bridge and Swing fallback.
+7. `web`: layout, drawing and interaction.
+
+### The model
+
+```json
+{
+  "files": [{ "id": "f1", "path": "src/main/java/shop/OrderService.java", "status": "changed" }],
+  "classes": [{ "id": "c1", "fileId": "f1", "parentClassId": null, "name": "OrderService", "kind": "class" }],
+  "members": [{
+    "id": "m1", "classId": "c1", "kind": "method",
+    "signature": "placeOrder(OrderRequest)", "status": "new",
+    "attention": { "level": "look_hard", "reasons": ["Writes to database"] },
+    "contentHash": "..."
+  }],
+  "edges": [{
+    "from": "m1", "to": "m2", "kind": "calls", "certainty": "exact",
+    "order": 2, "context": "if", "callSites": [{ "line": 48 }]
+  }],
+  "flows": [{ "id": "w1", "label": "POST /orders", "steps": ["m0", "m1", "m2"] }],
+  "unresolved": [{ "from": "m1", "text": "handler.apply(x)", "line": 52 }]
+}
+```
+
+- `kind` for members: `method`, `constructor`, `field`, `property`.
+- `kind` for edges: `calls`, `creates`, `reads`, `writes`, `publishes`.
+- `certainty`: `exact` or `possible`. IDs derive from the qualified signature, so they survive a refresh.
+- Keep IDE objects out of the model and out of long-lived caches. Look them up again when needed.
+
+### Drawing the right arrows
+
+- Resolve method calls, constructor calls and method references through the IDE.
+- A call to an interface points to the interface method. With one implementation, add a dashed arrow to it.
+- With several implementations, show `3 implementations` and expand on click. Never pick one silently.
+- Calls inside lambdas belong to the enclosing method and carry the context `lambda`.
+- Merge repeated calls into one arrow with a count. Clicking it lists the call sites.
+- Reflection and other calls we cannot resolve go in `unresolved`, shown as a count on the method.
+- Library calls become small labels on the method, not boxes.
+
+### One starting point, two sources
+
+Both modes produce the same thing: a list of starting methods, plus how far to expand from each. Everything after that is shared, so the model, layout, toggles, flows and explanations are built once.
+
+### Finding what changed
+
+- Compare old and new versions by method signature and body, ignoring whitespace-only edits.
+- Report deleted methods, which exist only in the old version. Show them struck through in their class.
+- Treat a rename as one change when the body is nearly the same; otherwise show deleted plus new.
+- For **All uncommitted**, compare the working files with the last commit.
+- For **Staged only**, compare the staged version with the last commit. If a file also has unstaged edits, its frame says `Also has unstaged edits`, because arrows are resolved from the working files.
+- For **This branch**, compare with the point where the branch split from its base, not with the base’s latest commit. Otherwise other people’s work would appear as changes.
+
+### Finding callers and callees
+
+- Callees come from the method’s own body. Callers come from the IDE’s reference search, limited to project files.
+- Include callers that go through an interface or parent method, and mark them as possible.
+- Search one step at a time, only when needed. Never build an index of the whole project ourselves.
+- Every search can be cancelled and has a result limit. When the limit is reached, say so.
+
+### Finding flows
+
+Entry points are Spring web mappings, `@Scheduled`, `@EventListener`, message listeners and `main`. If none leads to the change, use changed methods that no changed method calls. In caret mode, a \*\*Find entry points\*\* button searches upwards for them, because that can take longer. Match annotations by full name, so the plugin does not depend on Spring.
+
+Steps follow source order. Mark steps inside a condition, loop or catch. This is the likely path from reading the code, not a recorded run, so label it `Flow from code`.
+
+### Staying responsive
+
+- Follow the [IDE threading rules](https://plugins.jetbrains.com/docs/intellij/threading-model.html): analyse in the background with short, cancellable read actions, and wait for indexing to finish.
+- Show changed files first, then fill in calls and neighbours.
+- Our target: first map within 3 seconds for a 2,000-line change on an indexed project, and no interface freeze.
+
+### Explanations and work code
+
+AI is off until the developer turns it on for that project. At work, use only the AI tool the company approved: the enterprise Copilot CLI.
+
+- Show exactly what will be sent before the first request. Skip files that match an exclude list, and mask obvious secrets.
+- Send only the methods being explained, with the names and signatures of what it calls. Do not send the whole project.
+- Ask for one plain sentence on what the method does, plus one optional warning. Aim for 20 words and no jargon.
+- Accept only IDs already in the model. Discard anything else, and never let AI add an arrow.
+- Cache by content hash. If the code changes, mark the text `Out of date`.
+- Label all of it `AI explanation`.
+
+### Works with any AI command-line tool
+
+Every AI tool sits behind one `ExplanationProvider` interface, so the map, prompts, checks and cache never know which one is in use. Version 1 ships three providers.
+
+| Provider | Used for | How it is called |
+| --- | --- | --- |
+| GitHub Copilot CLI | Work | Prompt through stdin, with `-s` for clean output and `--no-ask-user` ([docs](https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/run-cli-programmatically)) |
+| Claude Code | Development on the MacBook | `claude -p` with JSON output and a schema ([docs](https://code.claude.com/docs/en/headless)) |
+| Custom command | Any other AI tool | A program and arguments the developer enters. Prompt in through stdin, JSON out through stdout |
+
+Each provider does four things: find the installed tool, check it is signed in, run one request, and cancel it. The plugin never stores passwords or tokens; each tool uses its own sign-in.
+
+Rules for all three:
+
+- Put the required JSON shape in every prompt. Check the reply against it, retry once, then show a clear error. Only Claude Code is known to enforce a schema itself.
+- Run from an empty temporary folder with the tool’s own file, shell and web access switched off. Everything it needs is in the prompt.
+- Start the program directly with an argument list, never through a shell command string.
+- Let the developer set the tool’s full path, because a Mac app opened from the Dock may not see the same `PATH` as the terminal.
+- Detect installed tools, but never choose one or send code without the developer’s say.
+- Keep provider settings on the machine. A project file must never be able to set the command to run.
+- Store the provider name with each cached explanation.
+
+Tool-specific notes:
+
+- **Copilot:** do not combine `-p` with piped input, because the piped input is then ignored. Its reply needs our own JSON check. Confirm the flags that limit tools in the version used at work.
+- **Copilot content exclusion:** GitHub says [exclusion policies apply to the CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/administer-copilot-cli-for-your-enterprise) and excluded files are not used as context. Do not assume that covers code this plugin sends as text. Copy the company’s excluded paths into the plugin’s exclude list before using it at work.
+- **Claude Code:** without `--bare`, it runs hooks from the current project, so the empty folder matters. With `--bare`, it needs an API key instead of a subscription login.
+
+## Phases
+
+Build in seven phases, and stop at the end of each one for the developer to try it. Phase 2 gives the first version worth using on real changes.
+
+### Phase 0: prove the map can be drawn
+
+- [x] Create the plugin project, tool window and `runIde` setup
+- [x] Load the bundled page in JCEF, with messages passing both ways
+- [x] Lay out a fixed sample model with nested files, classes and methods
+- [x] Match the IDE’s light and dark themes
+- [x] Show the Swing fallback when JCEF is unavailable
+
+**Done when:** the sample in “How the map looks” renders with both boundaries, no arrow crosses a method box, and clicking a method sends its ID to Kotlin. Also try 100 methods. If the layout is unreadable, fix that before going on.
+
+### Phase 1: read the code correctly
+
+- [ ] Build the sample Java project described under Testing
+- [ ] Read all three Git scopes: all uncommitted, staged only and this branch
+- [ ] Detect new, changed, renamed and deleted methods
+- [ ] Find the starting method from the caret
+- [ ] Extract classes, nested classes, records, enums and interfaces
+- [ ] Extract constructors, fields and properties
+- [ ] Resolve calls, interface implementations, lambdas and method references
+- [ ] Find callers one step at a time, with a limit and cancel
+- [ ] Record unresolved calls
+
+**Done when:** the model matches a hand-checked JSON file for each Git scope and for one caret position. Commits added to the base after the branch split do not appear as changes.
+
+### Phase 2: the first usable map
+
+- [ ] Draw real changes with file, class and method boundaries
+- [ ] Add **Map changes** to the Commit view, with a shortcut and the scope menu
+- [ ] Add **Map from this method** to the editor’s right-click menu, with a shortcut
+- [ ] Add **Start from here** and Back
+- [ ] Open code on click, highlight callers and callees, and offer the before-and-after diff
+- [ ] Add the three member toggles and the per-class override
+- [ ] Add zoom, fit, find, collapse and expand by one step
+- [ ] Show counts for everything hidden or unresolved
+- [ ] Make it work by keyboard: arrow keys move, Enter opens the code
+- [ ] Install the plugin in the everyday IntelliJ IDEA on the MacBook and use it on real changes
+
+**Done when:** the developer can map uncommitted, staged and branch changes in a personal or open-source Spring project, and reach any changed method in one click from its box. Mapping from the caret works on a method with no changes at all. Flipping a toggle keeps every file in the same column and order, moving neighbours only to make room.
+
+### Phase 3: flow and attention
+
+- [ ] Find entry points and list flows
+- [ ] Number the steps and dim the rest
+- [ ] Add the look-hard rules, each with a reason and a test
+- [ ] Order flows with look-hard methods first
+
+**Done when:** the sample shows `POST /orders` with its steps in the right order, and every rule has one case that triggers it and one that does not.
+
+### Phase 4: plain-English explanations
+
+- [ ] Add consent, preview, exclude list and secret masking
+- [ ] Define `ExplanationProvider` and one shared set of tests that every provider must pass
+- [ ] Add a fake provider, so tests need no AI account
+- [ ] Add the Claude Code provider and try it for real on the MacBook
+- [ ] Add the Copilot CLI provider. Test it on the MacBook with a personal Copilot account if there is one, otherwise against a stand-in program that copies its documented behaviour
+- [ ] Add the custom command provider
+- [ ] Add a settings page: choose the tool, set its path, and **Test connection** using harmless sample code
+- [ ] Show method and flow explanations on hover and at near zoom
+- [ ] Add cache, out-of-date state, cancel and clear error messages
+
+**Done when:** nothing is sent before consent, a made-up method ID in a response is rejected, switching between providers needs no other change, and the map still works with none installed.
+
+### Phase 5: review progress
+
+- [ ] Tick methods as reviewed and show the counter
+- [ ] Clear a tick when that method’s code changes
+- [ ] Keep ticks when the same method moves from uncommitted to staged to committed on the branch
+- [ ] Add **Since my last review**, showing only what changed after the last ticks
+- [ ] Let the developer paste the task, ticket or prompt and compare it with the change, listing `Asked for, not found` and `Found, not asked for` as questions to check. This needs explanations switched on
+
+**Done when:** ticks survive an IDE restart, and a later edit reopens only the methods it touched.
+
+### Phase 6: make it dependable
+
+- [ ] Test on small, medium and very large changes
+- [ ] Check memory use after opening and closing the map repeatedly
+- [ ] Run the JetBrains plugin verifier against supported IDE versions
+- [ ] Write a one-page README and a short in-product tip
+- [ ] Build a ZIP that installs from disk
+
+**Done when:** the ZIP installs in a clean IDE, the verifier reports no compatibility errors, and the speed target is met.
+
+### After version 1
+
+Add Kotlin next, along with maps of a single commit. Then add JavaScript and TypeScript for WebStorm. Rider comes later because its C# analysis runs in a separate process. The plugin will be free. Before publishing it on the Marketplace, choose its licence and name, and check the licences of bundled libraries such as elkjs.
+
+## Testing, risks and open decisions
+
+The plugin succeeds if it helps you review real changes faster without missing more. Everything else supports that test.
+
+### Sample project
+
+Create a small order service containing each hard case once:
+
+- One file with two top-level classes, plus a nested class and an anonymous class
+- An interface with one implementation, and another with three
+- A constructor call, a lambda, a method reference and an overloaded method
+- A record, a plain getter and a setter with validation inside
+- A web endpoint, a scheduled job and an event listener
+- A deleted method, a renamed method, a new untracked file and an unresolved call
+- One example of every look-hard rule
+
+Its Git history needs a branch with two commits, newer commits on the base, and staged, unstaged and untracked edits, including one file that is both staged and unstaged. Add a method with more than 10 callers and a recursive method for caret mode.
+
+Use JetBrains’ test framework for analysis, unit tests for layout and toggles, and screenshots of the map in both themes.
+
+### Try it on real changes
+
+After phase 2, and again after phase 5, review five real changes with the map and five of similar size without it. Use personal or open-source Spring projects, with changes written by people and by AI tools. Also use caret mode to understand five unfamiliar methods. Record the time taken, problems found, wrong arrows and problems found later. Five is too few to prove anything, but enough to show what to fix.
+
+If the map does not help after phase 2, change the design before building phase 3.
+
+### Main risks
+
+| Risk | Response |
+| --- | --- |
+| Large changes become a tangle | Flow first, 40-method limit, collapsed files, one-step expansion |
+| Missing or wrong arrows | Exact and possible arrows look different; unresolved calls are counted |
+| Spring and generated code hide connections | Start with common annotations; add others from real misses. Test Lombok explicitly |
+| Explanations sound right but are wrong | Label them, keep code one click away, never use them for flags |
+| Work code leaves the company | AI off by default, approved Copilot CLI only at work, project consent, preview, exclude list |
+| JetBrains ships something similar | Get a useful private version working before investing in a public release |
+
+### Build and test on the MacBook
+
+All seven phases are built and tested on the developer’s own MacBook. Nothing depends on the work computer.
+
+1. Test against the sample project first, then personal or open-source Spring projects.
+2. Never copy work code to the MacBook or into this repository.
+3. Add **Copy diagnostics**, which reports versions, counts and error types, with no code, file names or method names. It will help if something goes wrong later on another computer.
+
+### Settled decisions
+
+- **IDE:** IntelliJ IDEA 2025.3.1 or later, including 2026 releases.
+- **Framework:** Spring. The sample project uses it, and request flows start from its annotations.
+- **AI at work:** the enterprise Copilot CLI, with other tools supported through the same interface.
+- **Where it is built:** the developer’s own MacBook, start to finish.
+- **Price:** free.
+
+### Later, before using it at work
+
+These do not block any phase. Try Copilot CLI there with the sample project before any real code.
+
+- [ ] Plugins may be installed from a ZIP
+- [ ] Copilot CLI may be started by another program
+- [ ] Which paths the company excludes from Copilot
+- [ ] Who owns a tool built at home and used on work projects
+
+## Hand this to Claude Code
+
+Put this plan in an empty repository as `PLAN.md`, then give Claude Code one phase at a time.
+
+### First prompt
+
+```text
+Read PLAN.md in full. Create CLAUDE.md with the working rules listed in the plan.
+Then do Phase 0 only.
+
+Before coding, check the current IntelliJ Platform documentation for every API
+you plan to use, and tell me about anything in the plan that is out of date.
+
+When the phase's "Done when" checks pass, show me the evidence, tell me how to
+try it, and stop.
+```
+
+### Prompt for each later phase
+
+```text
+Read PLAN.md and CLAUDE.md. Do Phase N only. Write the tests for its
+"Done when" checks first. Run the full test suite before you finish.
+Show the evidence, list anything you left out, and stop.
+```
+
+### Working rules for CLAUDE.md
+
+- Work on one phase at a time. Do not start the next without approval.
+- Arrows come only from code analysis. AI output never adds or changes one.
+- Never hide anything without showing a count. Never map or index the whole codebase. Never try to detect who or what wrote the code.
+- Never analyse code on the interface thread.
+- Use public IntelliJ APIs only. If only an internal one would work, stop and ask.
+- Make no network request except through the consented explanation provider.
+- Add no dependency without stating its purpose, size and licence.
+- Do not change an expected test result just to make a test pass.
+- Keep commits small, and tick tasks in `PLAN.md` as they are finished.
+
+* Never add real work code, names or logs to this repository.
+* Keep tool-specific code inside its provider. Nothing else may mention Claude or Copilot.
