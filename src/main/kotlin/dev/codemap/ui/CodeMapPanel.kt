@@ -2,7 +2,9 @@ package dev.codemap.ui
 
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.util.Disposer
 import com.intellij.ui.DocumentAdapter
+import com.intellij.ui.GotItTooltip
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.components.JBPanelWithEmptyText
@@ -37,6 +39,13 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
     }
     private var found = 0
 
+    /** The IDE shows it once, and remembers when it has been read. */
+    private val tip = GotItTooltip(
+        "dev.codemap.first.map",
+        "Click a method to open its code, or + to see who calls it and what it calls. Right-click for more. To follow one request, choose it in the flow menu.",
+        parent,
+    ).withHeader("Reading the map")
+
     init {
         toolbar.targetComponent = this
         search.textEditor.emptyText.text = "Find"
@@ -70,6 +79,8 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
         add(center, BorderLayout.CENTER)
         add(summary, BorderLayout.SOUTH)
         service.attach(this)
+        // The project outlives a window that is closed for good.
+        Disposer.register(parent) { service.detach(this) }
     }
 
     /** Goes to the match, wrapping round at either end. */
@@ -91,6 +102,7 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
         summary.text = (service.progress.takeIf { it.total > 0 }?.let { "$it · " }.orEmpty()) + projection.summary + if (others > 0) " · $others other Git ${if (others == 1) "repository" else "repositories"} not shown" else ""
         cards.show(center, "map")
         if (fresh) countFound()
+        tip.show(toolbar.component, GotItTooltip.BOTTOM_LEFT)
     }
 
     override fun select(id: String) = view.select(id)

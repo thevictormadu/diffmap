@@ -1013,6 +1013,12 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
 
     override fun dispose() {
         listener = null
+        // The IDE can hold on to a closed window for a while. The maps need not wait for that.
+        history.clear()
+        open = null
+        grouped = null
+        projection = null
+        toReview = emptyMap()
     }
 
     companion object {
