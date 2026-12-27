@@ -176,6 +176,13 @@ class ExplainTest {
         assertEquals(listOf("vault/V.java" to "matches the exclude list", "src/Big.java" to "too much to send at once"), asked.skipped.map { it.id to it.reason })
     }
 
+    @Test fun `a file moved out of an excluded folder is not sent, because its old lines were excluded`() {
+        val moved = ChangedFile("src/V.java", "changed", "-int secretRule;", 0, mapOf("V#v" to "changed"), oldPath = "vault/V.java")
+        val asked = prepareComparison("Move it", listOf(moved), Excludes("vault/"))
+        assertFalse(asked.prompt, "secretRule" in asked.prompt)
+        assertEquals(listOf("src/V.java"), asked.skipped.map { it.id })
+    }
+
     @Test fun `a comparison only asks questions, and only quotes what the task says`() {
         val asked = prepareComparison("Add a limit of\n5 orders per day.", listOf(changed("src/A.java", "+int a;", "A#a")), Excludes(""))
         fun read(missing: String, extra: String) = readComparison("Sure: {\"askedNotFound\":[$missing],\"foundNotAsked\":[$extra]}", asked, "Fake")!!

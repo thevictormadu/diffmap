@@ -4,8 +4,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-/** A changed file as the lines that differ. [changes] are the ids of what changed in it, with how. */
-class ChangedFile(val path: String, val status: String, val lines: String, val masked: Int, val changes: Map<String, String>)
+/** A changed file as the lines that differ. [changes] are the ids of what changed in it, with how. [oldPath] is where its old lines were. */
+class ChangedFile(
+    val path: String, val status: String, val lines: String, val masked: Int, val changes: Map<String, String>, val oldPath: String = path,
+)
 
 /** [task] is what is sent, so without its secrets. */
 class PreparedComparison(val prompt: String, val task: String, val ids: Set<String>, val skipped: List<Skipped>, val masked: Int)
@@ -44,7 +46,7 @@ fun prepareComparison(task: String, files: List<ChangedFile>, excludes: Excludes
     val skipped = mutableListOf<Skipped>()
     var room = MAX_CHANGE
     val sent = files.filter { file ->
-        val reason = if (excludes.matches(file.path)) "matches the exclude list" else "too much to send at once".takeIf { file.lines.length > room }
+        val reason = if (excludes.matches(file.path) || excludes.matches(file.oldPath)) "matches the exclude list" else "too much to send at once".takeIf { file.lines.length > room }
         if (reason == null) room -= file.lines.length else skipped += Skipped(file.path, reason)
         reason == null
     }

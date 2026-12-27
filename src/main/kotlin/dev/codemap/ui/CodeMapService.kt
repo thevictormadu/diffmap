@@ -761,7 +761,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
                 val lines = changedLines(before.text, after.text)
                 val status = fileStatus(change)
                 val ids = changes[change.newPath].orEmpty().associateWith { statuses.getValue(it).name.lowercase() }
-                ChangedFile(change.newPath, status, lines, if (before.count + after.count > 0) countMasks(lines) else 0, ids)
+                ChangedFile(change.newPath, status, lines, if (before.count + after.count > 0) countMasks(lines) else 0, ids, change.oldPath)
             }.filter { it.lines.isNotEmpty() }.sortedBy { file -> fileOf.values.any { it.path == file.path && it.test } }
             val prepared = prepareComparison(task, files, excludes)
             // What was allowed before was about explaining methods, so this is always shown first.
