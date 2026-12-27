@@ -6,6 +6,10 @@ internal interface CallSource {
 
     /** In the order they run. Something that implements a method comes as a call from it. */
     suspend fun callees(id: String): List<Callee>
+
+    /** Says what is asked next, so that it can be looked up together. Changes no answer. */
+    suspend fun prepareCallers(ids: List<String>) = Unit
+    suspend fun prepareCallees(ids: List<String>) = Unit
     fun entryLabel(id: String): String?
     fun isTest(id: String): Boolean
     fun isMethod(id: String): Boolean
@@ -40,6 +44,8 @@ internal class FlowFinder(private val code: CallSource, private val roots: List<
         climb()
         val found = callers.keys.filterNot(code::isTest)
         val onTheWay = found + viaParent
+        code.prepareCallees(found)
+        code.prepareCallees(viaParent.toList())
         val beside = onTheWay.flatMap { code.callees(it) }.filter { !it.possible }.map { it.id }
         val allowed = onMap + onTheWay + beside
         val flows = found.mapNotNull { id -> code.entryLabel(id)?.let { follow(id, it, allowed) } }
@@ -62,7 +68,13 @@ internal class FlowFinder(private val code: CallSource, private val roots: List<
 
     private suspend fun climb() {
         val waiting = ArrayDeque(roots)
+        val prepared = mutableSetOf<String>()
         while (waiting.isNotEmpty()) {
+            if (waiting.first() !in prepared) {
+                val next = waiting.filter { it !in callers && !code.isTest(it) }.distinct().take(limit - callers.size)
+                prepared += waiting
+                code.prepareCallers(next)
+            }
             val id = waiting.removeFirst()
             if (id in callers) continue
             if (callers.size >= limit) {

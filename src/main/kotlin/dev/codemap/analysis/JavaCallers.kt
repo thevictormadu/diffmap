@@ -1,6 +1,7 @@
 package dev.codemap.analysis
 
 import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiField
@@ -9,11 +10,15 @@ import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiRecordComponent
 import com.intellij.psi.PsiReference
 import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.psi.search.PsiSearchHelper
+import com.intellij.psi.search.SearchRequestCollector
+import com.intellij.psi.search.SearchSession
 import com.intellij.psi.search.searches.FunctionalExpressionSearch
 import com.intellij.psi.search.searches.MethodReferencesSearch
 import com.intellij.psi.search.searches.OverridingMethodsSearch
 import com.intellij.psi.search.searches.ReferencesSearch
 import com.intellij.util.Processor
+import java.util.Collections
 
 /** The members that may use another one. [viaParent] holds the interface or parent methods it can be called through. */
 internal class CallerSearch(val callers: List<JavaMember>, val viaParent: Set<String>, val complete: Boolean)
@@ -53,6 +58,32 @@ internal fun findCallers(member: JavaMember, scope: GlobalSearchScope, limit: In
         }
     }
     return CallerSearch(callers.values.toList(), viaParent, complete)
+}
+
+/**
+ * The same as [findCallers] for several methods, usually of one name. The IDE then goes through the files that contain
+ * the name once, not once for each method. Null when a method has more references than [limit], because then each
+ * has to be searched, and stopped, on its own. Needs a read action.
+ */
+internal fun findCallersTogether(
+    methods: List<PsiMethod>, project: Project, scope: GlobalSearchScope, limit: Int, inProject: (PsiElement) -> Boolean,
+): List<CallerSearch>? {
+    val parents = methods.map { method -> method.findSuperMethods().filter(inProject) }
+    val found = (methods + parents.flatten()).distinct().associateWith { Collections.synchronizedList(mutableListOf<PsiElement>()) }
+    val requests = SearchRequestCollector(SearchSession())
+    for ((method, references) in found) {
+        MethodReferencesSearch.searchOptimized(method, scope, true, requests, true) { reference, _ ->
+            ProgressManager.checkCanceled()
+            references.add(reference.element)
+            references.size <= limit
+        }
+    }
+    PsiSearchHelper.getInstance(project).processRequests(requests) { true }
+    return methods.zip(parents).map { (method, above) ->
+        val references = (listOf(method) + above).flatMap { found.getValue(it) }
+        if (references.size > limit) return null
+        CallerSearch(references.mapNotNull(::enclosingMember).distinctBy { it.id }, above.mapNotNull { memberOf(it)?.id }.toSet(), true)
+    }
 }
 
 /** The methods that implement or override this one. [count] also includes lambdas, which have no box. */

@@ -2,6 +2,7 @@ package dev.codemap.changes
 
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
+import dev.codemap.lookUp
 import git4idea.commands.Git
 import git4idea.commands.GitCommand
 import git4idea.commands.GitCommandResult
@@ -47,7 +48,8 @@ class GitChangeReader(private val project: Project, private val root: VirtualFil
         }
 
         val (wanted, others) = entries.partition { handles(it.newPath) || handles(it.oldPath) }
-        val files = wanted.map { entry ->
+        // Git starts once for each file, so several run at a time.
+        val files = wanted.lookUp { entry ->
             ensureActive()
             FileChange(
                 oldPath = entry.oldPath,

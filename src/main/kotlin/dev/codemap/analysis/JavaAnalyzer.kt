@@ -3,6 +3,7 @@ package dev.codemap.analysis
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.openapi.application.ReadConstraint
 import com.intellij.openapi.application.constrainedReadAction
+import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -30,6 +31,7 @@ import dev.codemap.flow.Callee
 import dev.codemap.flow.Callers
 import dev.codemap.flow.FlowFinder
 import dev.codemap.flow.entryLabel
+import dev.codemap.lookUp
 import dev.codemap.model.Certainty
 import dev.codemap.model.EdgeKind
 import dev.codemap.model.MapClass
@@ -43,6 +45,21 @@ import dev.codemap.model.Status
 import dev.codemap.model.UnresolvedCall
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+
+private val LOG = logger<JavaAnalyzer>()
+
+/** How long each part took, for the log. */
+private class Times {
+    private var last = System.nanoTime()
+    private val parts = mutableListOf<String>()
+    fun done(part: String) {
+        val now = System.nanoTime()
+        parts += "$part ${(now - last) / 1_000_000} ms"
+        last = now
+    }
+    override fun toString() = parts.joinToString(", ")
+}
 
 /**
  * Builds the map from IntelliJ's own Java model.
@@ -54,15 +71,16 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
     override fun handles(path: String) = path.endsWith(".java")
 
     override suspend fun mapChanges(changes: ChangeSet): CodeMap {
+        val times = Times()
         val labels = compare(changes)
+        times.done("compared")
         val map = JavaCodeMap(changes.root, labels, changes.otherFiles)
         map.addChanges()
-        for (member in labels.members.values.filter { it.status != Status.DELETED }) {
-            val pointer = locate(changes.root, labels, member) ?: continue
-            map.addOutgoing(pointer)
-            map.addCallers(pointer)
-        }
+        map.addAround(labels.members.values.filter { it.status != Status.DELETED }.lookUp { locate(changes.root, labels, it) }.filterNotNull())
+        times.done("calls and callers")
         map.countImplementations()
+        times.done("implementations")
+        LOG.info("Analysed ${changes.files.size} files: $times")
         return map
     }
 
@@ -110,14 +128,14 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
         val classes = LinkedHashMap<String, MapClass>()
         val members = LinkedHashMap<String, MapMember>()
         readAgain(changes)
-        for (change in changes.files) {
+        val all = changes.files.lookUp { change ->
             val path = change.newPath
             val status = when {
                 change.old == null -> Status.NEW
                 change.new == null -> Status.DELETED
                 else -> Status.CHANGED
             }
-            val compared = read {
+            read {
                 val old = change.old?.let { parse(it.text) }
                 val new = when (val version = change.new) {
                     null -> null
@@ -138,7 +156,9 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
                     comparison.members.map { it.toMapMember(blame, place.test) },
                 )
             }
-            files[path] = compared.file
+        }
+        for (compared in all) {
+            files[compared.file.id] = compared.file
             compared.classes.forEach { classes[it.id] = it }
             compared.members.forEach { members[it.id] = it }
         }
@@ -182,6 +202,8 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
         fun find(): JavaMember? = element.element?.let(::memberOf)
     }
 
+    private class Found(val callers: List<Pointer>, val viaParent: Set<String>, val complete: Boolean)
+
     private fun pointerTo(member: JavaMember) =
         Pointer(member.id, member.kind, SmartPointerManager.createPointer(member.elements.first()))
 
@@ -223,10 +245,13 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
         private val unresolved = LinkedHashSet<UnresolvedCall>()
         private val counted = mutableSetOf<String>()
 
+        /** Searches that were done for the map, which the flows need too. */
+        private val searched: MutableMap<String, Found> = ConcurrentHashMap()
+
         // Flows, and everything on them that may not be on the map yet
         private var flows: List<MapFlow>? = null
         private var flowsComplete = true
-        private val parts = mutableMapOf<String, FlowPart>()
+        private val parts: MutableMap<String, FlowPart> = ConcurrentHashMap()
         private val reachedBy = mutableMapOf<String, Set<String>>()
 
         override val model
@@ -276,19 +301,19 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
 
         override suspend fun listCallers(id: String): List<Caller> {
             val pointer = pointers[id] ?: return emptyList()
-            return callersOf(pointer).orEmpty().map { (box, _) ->
+            return callersOf(pointer)?.callers.orEmpty().map { (box, _) ->
                 Caller(box.member!!.id, "${box.classes.first().name}.${box.member.signature}", box.file.path)
             }
         }
 
         override suspend fun addCaller(id: String, callerId: String) {
-            callersOf(pointers[id] ?: return).orEmpty().filter { it.first.member!!.id == callerId }.forEach(::addCaller)
+            callersOf(pointers[id] ?: return)?.callers.orEmpty().filter { it.first.member!!.id == callerId }.forEach(::addCaller)
             countImplementations()
         }
 
         private inner class FlowPart(val pointer: Pointer, val label: String?, val test: Boolean) {
-            var box: Box? = null
-            var calls: List<MapEdge>? = null
+            @Volatile var box: Box? = null
+            @Volatile var calls: List<MapEdge>? = null
         }
 
         /** Remembers a member the search came across. Needs a read action. */
@@ -300,12 +325,19 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
         private val source = object : CallSource {
             override suspend fun callers(id: String): Callers {
                 val pointer = parts[id]?.pointer ?: return Callers(emptyList(), emptySet(), true)
-                val (found, new) = read {
-                    val search = findCallers(pointer.find() ?: return@read null, scope, MAX_CALLER_REFERENCES, ::inProject)
-                    Callers(search.callers.map { it.id }, search.viaParent, search.complete) to search.callers.map(::partOf)
-                } ?: return Callers(emptyList(), emptySet(), true)
-                new.forEach { parts.putIfAbsent(it.pointer.id, it) }
-                return found
+                val found = search(pointer) ?: return Callers(emptyList(), emptySet(), true)
+                read { found.callers.filter { it.id !in parts }.mapNotNull { it.find()?.let(::partOf) } }.forEach { parts.putIfAbsent(it.pointer.id, it) }
+                return Callers(found.callers.map { it.id }, found.viaParent, found.complete)
+            }
+
+            override suspend fun prepareCallers(ids: List<String>) {
+                val pointers = ids.mapNotNull { parts[it]?.pointer }
+                searchTogether(pointers)
+                pointers.lookUp { search(it) }
+            }
+
+            override suspend fun prepareCallees(ids: List<String>) {
+                ids.filter { it in parts }.lookUp { callees(it) }
             }
 
             override suspend fun callees(id: String): List<Callee> {
@@ -394,13 +426,27 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
             else element.containingFile.virtualFile?.let { Location(it, element.textOffset) }
         }
 
+        /** Adds what each member calls and what calls it. */
+        suspend fun addAround(changed: List<Pointer>) {
+            searchTogether(changed)
+            val found = changed.lookUp { pointer -> outgoingOf(pointer) to callersOf(pointer) }
+            changed.zip(found).forEach { (pointer, around) ->
+                addOutgoing(pointer, around.first)
+                addCallers(pointer, around.second)
+            }
+        }
+
         /** Adds what a member calls and returns the members it reaches. */
-        suspend fun addOutgoing(from: Pointer): List<Pointer> {
+        suspend fun addOutgoing(from: Pointer): List<Pointer> = addOutgoing(from, outgoingOf(from))
+
+        private suspend fun outgoingOf(from: Pointer): Pair<Outgoing, List<Box>>? = read {
+            val outgoing = outgoingFrom(from.find() ?: return@read null, ::inProject)
+            outgoing to outgoing.edges.map { box(it.target) }
+        }
+
+        private fun addOutgoing(from: Pointer, found: Pair<Outgoing, List<Box>>?): List<Pointer> {
             pointers.putIfAbsent(from.id, from)
-            val (outgoing, boxes) = read {
-                val outgoing = outgoingFrom(from.find() ?: return@read null, ::inProject)
-                outgoing to outgoing.edges.map { box(it.target) }
-            } ?: return emptyList()
+            val (outgoing, boxes) = found ?: return emptyList()
             boxes.forEach(::add)
             outgoing.edges.forEach { add(it.from(from.id, it.target.id, Certainty.EXACT)) }
             unresolved += outgoing.unresolved
@@ -409,12 +455,13 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
         }
 
         /** Adds one step of callers. Above [MAX_SHOWN_CALLERS] they are only counted. */
-        suspend fun addCallers(to: Pointer) {
+        suspend fun addCallers(to: Pointer) = addCallers(to, callersOf(to))
+
+        private fun addCallers(to: Pointer, found: CallersFound?) {
             pointers.putIfAbsent(to.id, to)
-            var complete = true
-            val callers = callersOf(to) { complete = it } ?: return
+            val callers = found?.callers ?: return
             val show = callers.size <= MAX_SHOWN_CALLERS
-            update(to.id) { it.copy(callerCount = callers.size, callersComplete = complete, callersShown = show) }
+            update(to.id) { it.copy(callerCount = callers.size, callersComplete = found.complete, callersShown = show) }
             if (show) callers.forEach(::addCaller)
         }
 
@@ -423,14 +470,30 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
             caller.second.forEach(::add)
         }
 
-        private suspend fun callersOf(to: Pointer, complete: (Boolean) -> Unit = {}): List<Pair<Box, List<MapEdge>>>? {
-            class Found(val callers: List<Pointer>, val viaParent: Set<String>, val complete: Boolean)
-            val found = read {
-                val search = findCallers(to.find() ?: return@read null, scope, MAX_CALLER_REFERENCES, ::inProject)
-                Found(search.callers.map(::pointerTo), search.viaParent, search.complete)
-            } ?: return null
-            complete(found.complete)
-            return found.callers.filter { it.id != to.id }.mapNotNull { caller ->
+        private inner class CallersFound(val callers: List<Pair<Box, List<MapEdge>>>, val complete: Boolean)
+
+        private suspend fun search(to: Pointer): Found? = searched[to.id] ?: read {
+            val search = findCallers(to.find() ?: return@read null, scope, MAX_CALLER_REFERENCES, ::inProject)
+            Found(search.callers.map(::pointerTo), search.viaParent, search.complete)
+        }?.also { searched[to.id] = it }
+
+        /** Fills in [searched] for methods that share their name with others. The rest are searched when they are needed. */
+        private suspend fun searchTogether(pointers: List<Pointer>) {
+            val byName = pointers.filter { it.kind == MemberKind.METHOD && it.id !in searched }.groupBy { it.id.substringAfter('#').substringBefore('(') }
+            byName.values.filter { it.size > 1 }.lookUp { group ->
+                read {
+                    val methods = group.mapNotNull { pointer -> (pointer.find()?.elements?.singleOrNull() as? PsiMethod)?.let { pointer.id to it } }
+                    val searches = findCallersTogether(methods.map { it.second }, project, scope, MAX_CALLER_REFERENCES, ::inProject)
+                    methods.map { it.first }.zip(searches.orEmpty()).map { (id, search) ->
+                        id to Found(search.callers.map(::pointerTo), search.viaParent, search.complete)
+                    }
+                }.forEach { (id, found) -> searched[id] = found }
+            }
+        }
+
+        private suspend fun callersOf(to: Pointer): CallersFound? {
+            val found = search(to) ?: return null
+            val callers = found.callers.filter { it.id != to.id }.mapNotNull { caller ->
                 read {
                     val member = caller.find() ?: return@read null
                     val outgoing = outgoingFrom(member, ::inProject).edges
@@ -440,15 +503,20 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
                     (exact.ifEmpty { possible }).takeIf { it.isNotEmpty() }?.let { box(member) to it }
                 }
             }
+            return CallersFound(callers, found.complete)
         }
 
         /** Counts what implements each method on the map. A single implementation gets a possible arrow. */
         suspend fun countImplementations() {
-            for (pointer in pointers.values.filter { it.id !in counted }) {
-                val (count, box) = read {
+            val open = pointers.values.filter { it.id !in counted }
+            val found = open.lookUp { pointer ->
+                read {
                     val found = findImplementations(pointer.find() ?: return@read null, scope, MAX_IMPLEMENTATIONS)
                     found.count to if (found.count == 1) found.members.singleOrNull()?.let(::box) else null
-                } ?: continue
+                }
+            }
+            for ((pointer, result) in open.zip(found)) {
+                val (count, box) = result ?: continue
                 counted += pointer.id
                 update(pointer.id) { it.copy(implementationCount = count) }
                 if (box != null) addImplementation(pointer.id, box)

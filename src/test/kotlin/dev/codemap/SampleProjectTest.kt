@@ -16,7 +16,11 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
+import com.intellij.ide.highlighter.JavaFileType
+import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
+import com.intellij.psi.PsiMethod
+import com.intellij.psi.search.FileTypeIndex
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.HeavyPlatformTestCase
 import com.intellij.testFramework.PlatformTestUtil
@@ -25,8 +29,11 @@ import dev.codemap.analysis.CallerSearch
 import dev.codemap.analysis.CodeMap
 import dev.codemap.analysis.CaretStart
 import dev.codemap.analysis.JavaAnalyzer
+import dev.codemap.analysis.classesIn
 import dev.codemap.analysis.enclosingMember
 import dev.codemap.analysis.findCallers
+import dev.codemap.analysis.findCallersTogether
+import dev.codemap.analysis.membersOf
 import dev.codemap.changes.ChangesException
 import dev.codemap.changes.GitChangeReader
 import dev.codemap.changes.Scope
@@ -657,6 +664,24 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         val result = PlatformTestUtil.waitForFuture(search, 60_000)
         assertFalse(result.complete)
         assertEquals(5, result.callers.size)
+    }
+
+    fun `test methods searched together have the same callers as each on its own`() {
+        val scope = GlobalSearchScope.projectScope(project)
+        fun describe(search: CallerSearch) = Triple(search.callers.map { it.id }.toSet(), search.viaParent, search.complete)
+        val compared = ReadAction.nonBlocking<Int> {
+            val classes = FileTypeIndex.getFiles(JavaFileType.INSTANCE, scope).flatMap { classesIn(PsiManager.getInstance(project).findFile(it) as PsiJavaFile) }
+            val methods = classes.flatMap(::membersOf).filter { it.kind == MemberKind.METHOD && it.elements.size == 1 }
+            for (group in methods.groupBy { (it.elements.single() as PsiMethod).name }.values) {
+                val together = findCallersTogether(group.map { it.elements.single() as PsiMethod }, project, scope, limit = 500) { it.containingFile.virtualFile in scope }
+                val alone = group.map { findCallers(it, scope, limit = 500) { element -> element.containingFile.virtualFile in scope } }
+                assertEquals(group.map { it.id }.toString(), alone.map(::describe), together!!.map(::describe))
+            }
+            val busy = methods.single { it.id == "shop.common.Text#clean(String)" }
+            assertNull(findCallersTogether(listOf(busy.elements.single() as PsiMethod), project, scope, limit = 5) { true })
+            methods.size
+        }.inSmartMode(project).submit(AppExecutorUtil.getAppExecutorService())
+        assertTrue(PlatformTestUtil.waitForFuture(compared, 60_000) > 20)
     }
 
     fun `test analysis can be cancelled`() {
