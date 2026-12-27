@@ -300,6 +300,8 @@ Entry points are Spring web mappings, `@Scheduled`, `@EventListener`, message li
 
 Steps follow source order. Mark steps inside a condition, loop or catch. This is the likely path from reading the code, not a recorded run, so label it `Flow from code`.
 
+A flow holds the methods that lead to the change, everything those call directly, and what is already on the map. It stops there and says how many calls it did not follow. The search upwards stops after 500 methods and says so.
+
 ### Staying responsive
 
 - Follow the [IDE threading rules](https://plugins.jetbrains.com/docs/intellij/threading-model.html): analyse in the background with short, cancellable read actions, and wait for indexing to finish.
@@ -397,11 +399,11 @@ Build in seven phases, and stop at the end of each one for the developer to try 
 
 ### Phase 3: flow and attention
 
-- [ ] Find entry points and list flows
-- [ ] Number the steps and dim the rest
-- [ ] Add the look-hard rules, each with a reason and a test
-- [ ] Order flows with look-hard methods first
-- [ ] Add **Group by** layer
+- [x] Find entry points and list flows
+- [x] Number the steps and dim the rest
+- [x] Add the look-hard rules, each with a reason and a test
+- [x] Order flows with look-hard methods first
+- [x] Add **Group by** layer
 
 **Done when:** the sample shows `POST /orders` with its steps in the right order, and every rule has one case that triggers it and one that does not.
 
