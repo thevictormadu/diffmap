@@ -457,7 +457,7 @@ How it works:
 - [x] Check memory use after opening and closing the map repeatedly
 - [x] Run the JetBrains plugin verifier against supported IDE versions
 - [x] Write a one-page README and a short in-product tip
-- [ ] Build a ZIP that installs from disk
+- [x] Build a ZIP that installs from disk
 
 How it works:
 
