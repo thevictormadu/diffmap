@@ -491,7 +491,7 @@ The map, flows, reviews and explanations do not depend on Java. About 1,640 of t
 
 | Language | Where it runs | How its code is read | Main difficulty |
 | --- | --- | --- | --- |
-| Kotlin | IntelliJ IDEA | [UAST](https://plugins.jetbrains.com/docs/intellij/uast.html), JetBrains’ shared view of JVM languages, which fully supports Kotlin | Functions outside classes, extension functions, properties |
+| Kotlin | IntelliJ IDEA | Kotlin’s own code model and the IDE’s ordinary references. [UAST](https://plugins.jetbrains.com/docs/intellij/uast.html), the shared view of JVM languages, sees nothing in an old version held as text | Functions outside classes, extension functions, properties |
 | Groovy | IntelliJ IDEA | Its own code model. UAST covers its declarations but not its method bodies | Untyped code often cannot be resolved |
 | JavaScript, TypeScript | IntelliJ IDEA, WebStorm | The bundled JavaScript plugin | No classes in much code, functions passed as values. In 2025.3.1 the plugin needs a paid subscription |
 | Python | PyCharm, or IntelliJ IDEA with the Python plugin | The free Python plugin, which IntelliJ IDEA does not bundle | Types are often missing, so many calls are only possible |
@@ -522,12 +522,27 @@ The map, flows, reviews and explanations do not depend on Java. About 1,640 of t
 
 ### Phase 8: Kotlin
 
-- [ ] Try UAST on the sample first: old versions held as text, calls, callers and lambdas. If it falls short, stop and compare it with Kotlin’s own analysis API
-- [ ] Map classes, objects, companions, data classes, top-level and extension functions, and properties
-- [ ] Draw calls between Java and Kotlin in both directions
-- [ ] Reuse the Spring entry points and look-hard rules, and count Kotlin tests as tests
+- [x] Try UAST on the sample first: old versions held as text, calls, callers and lambdas. If it falls short, stop and compare it with Kotlin’s own analysis API
+- [x] Map classes, objects, companions, data classes, top-level and extension functions, and properties
+- [x] Draw calls between Java and Kotlin in both directions
+- [x] Reuse the Spring entry points and look-hard rules, and count Kotlin tests as tests
 
 **Done when:** the Kotlin and mixed samples match their expected results in both IDE versions.
+
+What the trial showed, the same in 2025.3.1 and 2026.3.2:
+
+| | Working files | Old versions held as text | Local functions |
+| --- | --- | --- | --- |
+| UAST | Finds calls | Finds no classes at all | Not found |
+| Kotlin’s code model with the IDE’s references | Finds calls, properties and operators, and Java both ways | Reads every declaration | Found |
+| Kotlin’s analysis API | Not tried. The references already use it inside | | |
+
+- So the second is used, and the analysis API is never called directly. UAST only finds what a function overrides.
+- A property with its own `get` or `set` code is drawn as a method. Others count as a field when private, and as a getter or setter when not.
+- Functions and properties outside a class are in a box named after their file.
+- Calling a function held in a variable or parameter is counted as unresolved.
+- Pictures: [Kotlin](docs/phase-8/kotlin-2026.3.2.png) and [Java with Kotlin](docs/phase-8/mixed-caret-2025.3.1.png).
+- Left out: Kotlin scripts, code the compiler writes such as `copy`, and Kotlin functions given in place of an interface with one function.
 
 ### Phase 9: Groovy
 

@@ -1,13 +1,13 @@
 # Code Map
 
-An IntelliJ IDEA plugin that draws your Java changes, or the method under the caret, as a map you can click.
+An IntelliJ IDEA plugin that draws your Java and Kotlin changes, or the method under the caret, as a map you can click.
 It shows what changed, what calls it, what it calls, and where to look hard.
 
 ![The Code Map window](docs/phase-3/window-light.png)
 
 ## Install
 
-You need IntelliJ IDEA 2025.3.1 or later, with its own Java, Git and browser plugins switched on.
+You need IntelliJ IDEA 2025.3.1 or later, with its own Java, Git and browser plugins switched on, and its Kotlin plugin to map Kotlin.
 
 1. Build the plugin with `./gradlew buildPlugin`. This needs Node.js 20 or later.
 2. In the IDE, open **Settings > Plugins**, click the gear icon and choose **Install Plugin from Disk**.
@@ -44,7 +44,9 @@ Without explanations, the plugin makes no network requests.
 
 ## Limits
 
-- Only Java is mapped. Other changed files are counted. In a JetBrains IDE without Java, such as Rider, the plugin loads but has nothing to map yet.
+- Only Java and Kotlin are mapped. Other changed files are counted, and so are Kotlin scripts such as `build.gradle.kts`.
+- In Kotlin, calling a function held in a variable or parameter is listed as unresolved, because what runs is decided elsewhere. Code the compiler writes, such as `copy`, is not on the map.
+- In a JetBrains IDE without Java, such as Rider, the plugin loads but has nothing to map yet.
 - Calls made through reflection, or from one service to another, are not found.
 - A method moved to another file shows as deleted and new.
 - One Git repository is mapped at a time. Others are counted.

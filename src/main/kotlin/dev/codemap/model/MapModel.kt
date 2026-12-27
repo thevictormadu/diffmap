@@ -147,6 +147,7 @@ enum class ClassKind {
     @SerialName("enum") ENUM,
 
     /** Not a class, but the code of a file that is outside any class. */
+    @SerialName("object") OBJECT,
     @SerialName("file") FILE,
 }
 

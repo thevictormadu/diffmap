@@ -1,5 +1,6 @@
 package dev.codemap.analysis
 
+import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.PsiAssignmentExpression
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassInitializer
@@ -152,6 +153,7 @@ internal fun sourceDeclaration(element: PsiElement): PsiElement? {
         if (!element.isPhysical) return component
     }
     if (element is PsiField) JavaPsiRecordUtil.getComponentForField(element)?.let { return it }
+    if (element.navigationElement?.language?.isKindOf(JavaLanguage.INSTANCE) == false) return element.navigationElement // Another language.
     if (element.isPhysical) return element
     return element.navigationElement?.takeIf { it.isPhysical && it != element && it is PsiField }
 }

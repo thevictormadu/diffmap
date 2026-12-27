@@ -80,7 +80,7 @@ private class JavaCallCollector(private val member: CodeMember, private val inPr
                 // `super()` and `this()` with nothing written behind them are not calls anyone can follow.
                 if (name != "super" && name != "this") unresolved(call)
             }
-            isUnknownTarget(method) -> unresolved(call)
+            isUnknownTarget(method, inProject) -> unresolved(call)
             else -> add(method, EdgeKind.CALLS, at)
         }
     }
@@ -130,7 +130,7 @@ private class JavaCallCollector(private val member: CodeMember, private val inPr
     }
 
     private fun addType(cls: PsiClass, at: PsiElement, context: String? = null) {
-        if (cls.qualifiedName != null) record(Target.Type(JavaClass(cls)), EdgeKind.CREATES, at, context)
+        if (cls.qualifiedName != null) languageOf(cls)?.enclosingClass(cls)?.let { record(Target.Type(it), EdgeKind.CREATES, at, context) }
     }
 
     private fun record(target: Target, kind: EdgeKind, at: PsiElement, context: String?) {
@@ -141,14 +141,6 @@ private class JavaCallCollector(private val member: CodeMember, private val inPr
     private fun unresolved(call: PsiElement) {
         val text = call.text.replace(Regex("\\s+"), " ")
         unresolved += UnresolvedCall(member.id, if (text.length > 120) text.take(117) + "..." else text, lineOf(call))
-    }
-
-    /** Calls through a function value or reflection. What really runs is decided elsewhere. */
-    private fun isUnknownTarget(method: PsiMethod): Boolean {
-        val cls = method.containingClass ?: return false
-        if ("${cls.qualifiedName}.${method.name}" in REFLECTIVE_CALLS) return true
-        return !inProject(method) && method.hasModifierProperty("abstract") &&
-            cls.hasAnnotation("java.lang.FunctionalInterface")
     }
 
     /** The closest thing around [element] that decides whether, or how often, it runs. */
@@ -173,4 +165,11 @@ private class JavaCallCollector(private val member: CodeMember, private val inPr
         }
         return null
     }
+}
+
+/** Calls through a function value or reflection. What really runs is decided elsewhere. */
+internal fun isUnknownTarget(method: PsiMethod, inProject: (PsiElement) -> Boolean): Boolean {
+    val cls = method.containingClass ?: return false
+    if ("${cls.qualifiedName}.${method.name}" in REFLECTIVE_CALLS) return true
+    return !inProject(method) && method.hasModifierProperty("abstract") && cls.hasAnnotation("java.lang.FunctionalInterface")
 }

@@ -7,10 +7,10 @@ import dev.codemap.analysis.annotations
 import dev.codemap.analysis.texts
 
 private const val WEB = "org.springframework.web.bind.annotation"
-private val VERBS = listOf("Get", "Post", "Put", "Delete", "Patch").associate { "$WEB.${it}Mapping" to it.uppercase() }
-private const val REQUEST_MAPPING = "$WEB.RequestMapping"
+internal val VERBS = listOf("Get", "Post", "Put", "Delete", "Patch").associate { "$WEB.${it}Mapping" to it.uppercase() }
+internal const val REQUEST_MAPPING = "$WEB.RequestMapping"
 
-private val LISTENERS = linkedMapOf(
+internal val LISTENERS = linkedMapOf(
     "Scheduled" to setOf("org.springframework.scheduling.annotation.Scheduled", "org.springframework.scheduling.annotation.Schedules"),
     "Event" to setOf("org.springframework.context.event.EventListener", "org.springframework.transaction.event.TransactionalEventListener"),
     "Message" to setOf(
@@ -21,7 +21,13 @@ private val LISTENERS = linkedMapOf(
 )
 
 /** A web mapping. [verb] is null when every method is accepted. */
-internal data class Mapping(val verb: String?, val paths: List<String>)
+internal data class Mapping(val verb: String?, val paths: List<String>) {
+    /** With the paths of the class [around] it in front. */
+    fun label(around: Mapping?): String {
+        val full = (around?.paths ?: listOf("")).flatMap { a -> paths.map { b -> (a + b).ifEmpty { "/" } } }
+        return "${verb ?: "Any method"} ${full.joinToString(", ")}"
+    }
+}
 
 /** The mapping written on a method or class itself. */
 internal fun PsiModifierListOwner.webMapping(): Mapping? {
@@ -31,16 +37,12 @@ internal fun PsiModifierListOwner.webMapping(): Mapping? {
     return Mapping(any.texts("method").joinToString("/") { it.substringAfterLast('.') }.ifEmpty { null }, paths(any))
 }
 
-private fun clean(path: String) = path.trim('/').let { if (it.isEmpty()) "" else "/$it" }
+internal fun clean(path: String) = path.trim('/').let { if (it.isEmpty()) "" else "/$it" }
 
 /** What a flow that starts at this method is called. Null when nothing outside the code starts it. */
 internal fun entryLabel(method: PsiMethod): String? {
     val cls = method.containingClass ?: return null
-    method.webMapping()?.let { own ->
-        val outer = cls.webMapping()?.paths ?: listOf("")
-        val paths = outer.flatMap { a -> own.paths.map { b -> (a + b).ifEmpty { "/" } } }
-        return "${own.verb ?: "Any method"} ${paths.joinToString(", ")}"
-    }
+    method.webMapping()?.let { return it.label(cls.webMapping()) }
     for ((kind, names) in LISTENERS) if (method.annotations(names).isNotEmpty()) return "$kind: ${cls.name}.${method.name}()"
     val main = method.name == "main" && method.hasModifierProperty("static") && method.hasModifierProperty("public") &&
         method.parameterList.parameters.singleOrNull()?.type?.presentableText in setOf("String[]", "String...")

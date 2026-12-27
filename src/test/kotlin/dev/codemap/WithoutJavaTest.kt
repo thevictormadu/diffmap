@@ -18,10 +18,10 @@ import java.util.zip.ZipFile
 
 /** What an IDE without the Java plugin, such as WebStorm, must be able to do. Tests always run with that plugin. */
 class WithoutJavaTest {
-    /** Only these may use the Java plugin. They are reached through `codemap-java.xml` alone. */
-    private val javaOnly = Regex("""(Java\w*|LookHardKt|CallRule|Checks|EntryPointsKt|Mapping)(\$.*)?\.class""")
+    /** Only these may use the Java and Kotlin plugins. They are reached through `codemap-java.xml` and `codemap-kotlin.xml` alone. */
+    private val javaOnly = Regex("""(Java\w*|Kotlin\w*|LookHardKt|CallRule|Checks|EntryPointsKt|Mapping)(\$.*)?\.class""")
 
-    @Test fun `nothing outside the Java files needs the Java plugin`() {
+    @Test fun `nothing outside the language files needs the Java or Kotlin plugin`() {
         val place = CodeMapService::class.java.getResource("CodeMapService.class")!!.toString()
         val inside = "dev/codemap/ui/CodeMapService.class"
         val classes = if (place.startsWith("jar:")) {
@@ -30,11 +30,12 @@ class WithoutJavaTest {
             }
         } else File(URI(place.removeSuffix(inside))).walk().filter { it.extension == "class" }.associate { it.name to it.readBytes() }
         assertTrue("${classes.size} classes at $place", classes.size > 100)
-        fun fromJavaPlugin(name: String) = javaClass.classLoader.getResource("$name.class")?.toString()?.contains("/plugins/java/") == true
-        assertTrue("The check finds Java classes", fromJavaPlugin("com/intellij/psi/PsiMethod"))
+        fun fromLanguagePlugin(name: String) = javaClass.classLoader.getResource("$name.class")?.toString()?.let { "/plugins/java/" in it || name.startsWith("org/jetbrains/kotlin/") } == true
+        assertTrue("The check finds Java classes", fromLanguagePlugin("com/intellij/psi/PsiMethod"))
+        assertTrue("The check finds Kotlin classes", fromLanguagePlugin("org/jetbrains/kotlin/psi/KtFile"))
 
-        val names = Regex("""com/intellij/[\w/$]+""")
-        fun uses(bytes: ByteArray) = names.findAll(String(bytes, Charsets.ISO_8859_1)).map { it.value }.distinct().filter(::fromJavaPlugin).toList()
+        val names = Regex("""(com/intellij|org/jetbrains/kotlin)/[\w/$]+""")
+        fun uses(bytes: ByteArray) = names.findAll(String(bytes, Charsets.ISO_8859_1)).map { it.value }.distinct().filter(::fromLanguagePlugin).toList()
         val wrong = classes.filterKeys { !javaOnly.matches(it) }.mapValues { uses(it.value) }.filterValues { it.isNotEmpty() }
         assertEquals(emptyMap<String, List<String>>(), wrong)
     }
@@ -52,6 +53,6 @@ class NoLanguageTest : BasePlatformTestCase() {
             override fun stateChanged() = Unit
         })
         CodeMapService.of(project).mapChanges(Scope.Uncommitted)
-        PlatformTestUtil.waitWithEventsDispatching({ "Shown: $message" }, { message.orEmpty().startsWith("Code Map can map Java, which needs the IDE's Java plugin.") }, 20)
+        PlatformTestUtil.waitWithEventsDispatching({ "Shown: $message" }, { message.orEmpty().startsWith("Code Map can map Java and Kotlin, which need the IDE's own plugins for them.") }, 20)
     }
 }

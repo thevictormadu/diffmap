@@ -33,20 +33,21 @@ import dev.codemap.analysis.constantText
 import dev.codemap.analysis.fullNames
 import dev.codemap.analysis.fullNamesOf
 import dev.codemap.analysis.tokensOf
+import dev.codemap.flow.Mapping
 import dev.codemap.flow.webMapping
 
 // Rules for Java that read one version of the code
 
-private val WRITING_SQL = Regex(
+internal val WRITING_SQL = Regex(
     """\s*(insert\s+into|update\s+\S+(\s+(as\s+)?\w+)?\s+set|delete\s+from|merge\s+into|replace\s+into|truncate\s+table|(create|alter|drop)\s+(table|index|view))\b.*""",
     setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
 )
 
-private class CallRule(val reason: String, val type: Regex, val method: Regex)
+internal class CallRule(val reason: String, val type: Regex, val method: Regex)
 
 private fun rule(reason: String, type: String, method: String = ".*") = CallRule(reason, Regex(type), Regex(method))
 
-private val CALL_RULES = listOf(
+internal val CALL_RULES = listOf(
     rule(WRITES, """org\.springframework\.jdbc\.core\.(namedparam\.)?\w*(Template|Operations)""", "update|batchUpdate|execute"),
     rule(WRITES, """org\.springframework\.data\..*Repository""", "(save|delete|remove|insert).*"),
     rule(WRITES, """org\.springframework\.data\..*(Template|Operations)""", "(save|insert|remove|update|upsert|findAndModify|findAndRemove).*"),
@@ -68,7 +69,7 @@ private val CALL_RULES = listOf(
     rule(PROCESS, """java\.lang\.Runtime""", "exec"),
 )
 
-private val FILE_STREAMS = setOf("FileInputStream", "FileOutputStream", "FileReader", "FileWriter", "RandomAccessFile").map { "java.io.$it" }.toSet()
+internal val FILE_STREAMS = setOf("FileInputStream", "FileOutputStream", "FileReader", "FileWriter", "RandomAccessFile").map { "java.io.$it" }.toSet()
 
 /** The reasons found in the code of one member alone. Needs a read action. */
 internal fun reasonsInCode(member: CodeMember): List<String> {
@@ -161,7 +162,7 @@ private fun typesOf(expression: PsiExpression): Set<String> {
     return types
 }
 
-private fun addWithParents(cls: PsiClass, to: MutableSet<String>) {
+internal fun addWithParents(cls: PsiClass, to: MutableSet<String>) {
     if (!to.add(cls.qualifiedName ?: return)) return
     val parents: List<PsiJavaCodeReferenceElement> =
         cls.extendsList?.referenceElements.orEmpty().toList() + cls.implementsList?.referenceElements.orEmpty()
@@ -171,14 +172,14 @@ private fun addWithParents(cls: PsiClass, to: MutableSet<String>) {
 // Rules that compare two versions
 
 private const val SPRING_SECURITY = "org.springframework.security"
-private val ACCESS_ANNOTATIONS =
+internal val ACCESS_ANNOTATIONS =
     listOf("PreAuthorize", "PostAuthorize", "PreFilter", "PostFilter").map { "$SPRING_SECURITY.access.prepost.$it" }.toSet() +
         "$SPRING_SECURITY.access.annotation.Secured" + "$SPRING_SECURITY.config.annotation.web.configuration.EnableWebSecurity" +
         "$SPRING_SECURITY.config.annotation.method.configuration.EnableMethodSecurity" +
         listOf("jakarta", "javax").flatMap { p -> listOf("RolesAllowed", "PermitAll", "DenyAll").map { "$p.annotation.security.$it" } }
-private val TRANSACTIONAL =
+internal val TRANSACTIONAL =
     setOf("org.springframework.transaction.annotation.Transactional", "jakarta.transaction.Transactional", "javax.transaction.Transactional")
-private val VALIDATION_PACKAGES = Regex("""(jakarta|javax)\.validation\.(Valid|constraints\.\w+)|org\.springframework\.validation\.annotation\.Validated""")
+internal val VALIDATION_PACKAGES = Regex("""(jakarta|javax)\.validation\.(Valid|constraints\.\w+)|org\.springframework\.validation\.annotation\.Validated""")
 
 /** The reasons found by comparing two versions of a member. */
 internal fun reasonsInChange(old: CodeMember, new: CodeMember): List<String> {
@@ -202,9 +203,10 @@ private fun annotationReasons(old: PsiModifierListOwner, new: PsiModifierListOwn
     fun differ(names: Set<String>) = written(old.annotations(names)) != written(new.annotations(names))
     if (differ(TRANSACTIONAL)) add(TRANSACTION)
     if (differ(ACCESS_ANNOTATIONS)) add(ACCESS)
-    val was = old.webMapping()
-    val now = new.webMapping()
-    val onClass = old is PsiClass
+    addAll(mappingReasons(old.webMapping(), new.webMapping(), onClass = old is PsiClass))
+}
+
+internal fun mappingReasons(was: Mapping?, now: Mapping?, onClass: Boolean): List<String> = buildList {
     when {
         was == now -> Unit
         // A path added to or removed from a class changes the path of every endpoint in it.

@@ -2,6 +2,7 @@ package dev.codemap
 
 import com.intellij.configurationStore.deserialize
 import com.intellij.configurationStore.serialize
+import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.command.WriteCommandAction
@@ -80,10 +81,45 @@ class SampleProjectTest : HeavyPlatformTestCase() {
     override fun setUp() {
         super.setUp()
         analyzer = MapBuilder(project)
-        open(if ("arranged by layer" in name) "by-layer" else "by-feature")
+        open(
+            when {
+                "arranged by layer" in name -> "by-layer"
+                "in Kotlin" in name -> "kotlin"
+                "Java and Kotlin" in name -> "mixed"
+                else -> "by-feature"
+            },
+        )
     }
 
     fun `test all uncommitted changes`() = check("uncommitted", changes(Scope.Uncommitted))
+
+    fun `test changes in Kotlin`() = check("kotlin", changes(Scope.Uncommitted))
+
+    fun `test changes in Java and Kotlin`() = check("mixed", changes(Scope.Uncommitted))
+
+    fun `test staged changes in Kotlin give the same map`() {
+        assertEquals(0, ProcessBuilder("git", "add", "-A").directory(File(root.path)).start().waitFor())
+        check("kotlin", changes(Scope.Staged))
+    }
+
+    fun `test caret in Kotlin`() {
+        val service = file("src/main/kotlin/bakery/order/CakeService.kt")
+        fun startAt(text: String) = background { analyzer.startAt(service, VfsUtil.loadText(service).indexOf(text)) }
+        assertEquals(CaretStart.Member("bakery.order.CakeService#orderAll(List<Cake>, (Long) -> Unit)"), startAt("done(order"))
+        val euros = mapAt("src/main/kotlin/bakery/common/Money.kt", "CENTS}")
+        assertEquals("Long.euros()", euros.members.single { it.id == euros.start }.signature)
+        assertTrue(euros.edges.any { it.from == "bakery.cake.Cake#label" && it.to == euros.start })
+    }
+
+    fun `test flows through Java and Kotlin`() {
+        val map = openChanges(Scope.Uncommitted)
+        background { map.findFlows() }
+        val flow = map.model.flows.single { "/repair" in it.label }
+        assertEquals("GET /repair", flow.label)
+        // `service.repair(TextKt.clean(plate))` cleans first.
+        assertEquals(listOf("GarageController#repair(String)", "kt#clean(String)", "GarageService#repair(String)"), steps(flow).take(3))
+        assertTrue(steps(flow).toString(), "Places#taken(int)" in steps(flow))
+    }
 
     fun `test staged changes`() = check("staged", changes(Scope.Staged))
 
@@ -713,7 +749,8 @@ class SampleProjectTest : HeavyPlatformTestCase() {
 
     private fun check(name: String, model: MapModel) {
         val expected = File(System.getProperty("codemap.testData"), "expected/$name.json").readText()
-        assertEquals(expected.trim(), describe(model))
+        // The box of a file starts with the folder it is in, which is a temporary one here.
+        assertEquals(expected.trim(), describe(model).replace("file:${root.name}/", "file:"))
     }
 
     private fun open(sample: String) {
@@ -726,13 +763,21 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         root = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(folder)!!
         VfsUtil.markDirtyAndRefresh(false, true, true, root)
         PsiTestUtil.addContentRoot(module, root)
-        PsiTestUtil.addSourceRoot(module, root.findFileByRelativePath("src/main/java")!!)
-        root.findFileByRelativePath("src/test/java")?.let { PsiTestUtil.addSourceRoot(module, it, true) }
+        for (language in listOf("java", "kotlin")) {
+            root.findFileByRelativePath("src/main/$language")?.let { PsiTestUtil.addSourceRoot(module, it) }
+            root.findFileByRelativePath("src/test/$language")?.let { PsiTestUtil.addSourceRoot(module, it, true) }
+        }
         val home = System.getProperty("java.home")
         VfsRootAccess.allowRootAccess(testRootDisposable, home)
         val jdk = JavaSdk.getInstance().createJdk("test", home, false)
         WriteAction.runAndWait<Throwable> { ProjectJdkTable.getInstance().addJdk(jdk, testRootDisposable) }
         ModuleRootModificationUtil.setModuleSdk(module, jdk)
+        if (root.findFileByRelativePath("src/main/kotlin") != null) {
+            // The IDE's own copy of Kotlin's standard library.
+            val library = PathManager.getJarPathForClass(Unit::class.java)!!
+            VfsRootAccess.allowRootAccess(testRootDisposable, library)
+            ModuleRootModificationUtil.addModuleLibrary(module, VfsUtil.getUrlForLibraryRoot(File(library)))
+        }
         git = GitChangeReader(project, root)
     }
 

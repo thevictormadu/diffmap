@@ -1,0 +1,49 @@
+{
+  "start": null,
+  "files": [
+    "src/main/java/garage/Car.java: existing",
+    "src/main/java/garage/CarStore.java: existing",
+    "src/main/java/garage/GarageController.java: existing",
+    "src/main/java/garage/Places.java: changed",
+    "src/main/kotlin/garage/GarageService.kt: changed",
+    "src/main/kotlin/garage/MemoryStore.kt: existing",
+    "src/main/kotlin/garage/Text.kt: existing"
+  ],
+  "classes": [
+    "file:src/main/kotlin/garage/Text.kt: file, existing",
+    "garage.Car: class, existing",
+    "garage.CarStore: interface, existing",
+    "garage.GarageController: class, existing",
+    "garage.GarageService.Companion: object, existing, in garage.GarageService",
+    "garage.GarageService: class, existing",
+    "garage.MemoryStore: class, existing",
+    "garage.Places: class, existing",
+    "garage.Ticket: class, existing"
+  ],
+  "members": [
+    "constructor garage.Ticket#Ticket(String): existing",
+    "field garage.GarageService#store [store: CarStore]: existing",
+    "method file:src/main/kotlin/garage/Text.kt#clean(String): existing",
+    "method garage.Car#park(int): existing",
+    "method garage.CarStore#load(String): existing, 1 implementations",
+    "method garage.GarageController#repair(String): existing",
+    "method garage.GarageService#repair(String): changed, 1 callers",
+    "method garage.GarageService.Companion#report(): existing",
+    "method garage.MemoryStore#load(String): existing",
+    "method garage.Places#taken(int): changed, 2 callers, library PrintStream.println",
+    "property garage.Car#property:owner [owner (get, set)]: existing"
+  ],
+  "edges": [
+    "calls garage.Car#park(int) -> garage.Places#taken(int): 1, lines 15",
+    "calls garage.CarStore#load(String) -> garage.MemoryStore#load(String): 0, possible, lines",
+    "calls garage.GarageController#repair(String) -> garage.GarageService#repair(String): 3, lines 10",
+    "calls garage.GarageService#repair(String) -> file:src/main/kotlin/garage/Text.kt#clean(String): 4, lines 8",
+    "calls garage.GarageService#repair(String) -> garage.Car#park(int): 5, lines 9",
+    "calls garage.GarageService#repair(String) -> garage.Car#property:owner: 3, lines 8 8",
+    "calls garage.GarageService#repair(String) -> garage.CarStore#load(String): 2, lines 7",
+    "calls garage.GarageService.Companion#report() -> garage.Places#taken(int): 1, lines 15",
+    "creates garage.GarageService#repair(String) -> garage.Ticket#Ticket(String): 6, lines 10",
+    "reads garage.GarageService#repair(String) -> garage.GarageService#store: 1, lines 7"
+  ],
+  "unresolved": []
+}

@@ -59,7 +59,7 @@ internal fun constantText(expression: PsiExpression, depth: Int = 0): String? =
     }
 
 private const val STEREOTYPE = "org.springframework.stereotype"
-private val LAYERS = linkedMapOf(
+internal val LAYERS = linkedMapOf(
     "Controller" to setOf("$STEREOTYPE.Controller", "org.springframework.web.bind.annotation.RestController"),
     "Service" to setOf("$STEREOTYPE.Service"),
     "Repository" to setOf("$STEREOTYPE.Repository"),
