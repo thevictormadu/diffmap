@@ -8,12 +8,17 @@
   ]]></description>
 
   <depends>com.intellij.modules.platform</depends>
-  <depends>com.intellij.java</depends>
+  <!-- Each language comes with the plugin that reads it, so Code Map also loads in an IDE without that plugin. -->
+  <depends optional="true" config-file="codemap-java.xml">com.intellij.java</depends>
   <!-- A separate bundled plugin since 2026.2. Part of the platform before that. -->
   <depends>com.intellij.modules.vcs</depends>
   <depends>Git4Idea</depends>
   <!-- The IDE's web browser is a separate plugin from 2026.2. This name works from 2025.3.1. -->
   <depends>com.intellij.modules.jcef</depends>
+
+  <extensionPoints>
+    <extensionPoint qualifiedName="dev.codemap.language" interface="dev.codemap.analysis.LanguageAnalyzer" dynamic="true"/>
+  </extensionPoints>
 
   <extensions defaultExtensionNs="com.intellij">
     <toolWindow id="Code Map" anchor="right" icon="/icons/toolWindow.svg"
@@ -25,7 +30,7 @@
 
   <actions>
     <action id="CodeMap.MapChanges" class="dev.codemap.ui.MapChangesAction" text="Map Changes"
-            description="Show all uncommitted Java changes as a map" icon="/icons/toolWindow.svg">
+            description="Show all uncommitted changes as a map" icon="/icons/toolWindow.svg">
       <add-to-group group-id="ChangesViewToolbar" anchor="last"/>
       <keyboard-shortcut keymap="$default" first-keystroke="control alt shift G"/>
     </action>

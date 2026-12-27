@@ -80,7 +80,7 @@ class Explainer(
 /** Asks about one made-up method, so it needs no consent. Returns what the tool said. */
 suspend fun tryOut(connection: Connection): String {
     connection.provider.check(connection.tool)
-    val sample = MethodSource("Sample#add(int, int)", "Sample.java", "", "int add(int a, int b) {\n    return a + b;\n}", emptyList())
+    val sample = MethodSource("Sample#add(int, int)", "Sample.java", "", "int add(int a, int b) {\n    return a + b;\n}", emptyList(), language = "Java")
     val batch = prepare(listOf(sample), null, Excludes("")).batches.single()
     val reply = readReply(connection.provider.ask(connection.tool, batch.prompt, ANSWER_SCHEMA), batch.hashes.keys)
     return reply?.accepted?.single()?.summary ?: throw ExplanationException("${connection.provider.name} answered, but not in the shape that was asked for.")

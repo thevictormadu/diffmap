@@ -10,7 +10,7 @@ import kotlinx.serialization.json.Json
  */
 class MethodSource(
     val id: String, val path: String, val hash: String, val code: String, val calls: List<Called>,
-    val explain: Boolean = true, val connections: List<ConnectionSource> = emptyList(),
+    val explain: Boolean = true, val connections: List<ConnectionSource> = emptyList(), val language: String = "",
 )
 
 /** A call that analysis found. [path] is the file of the method that is called, and [text] says who calls what. */
@@ -37,8 +37,8 @@ const val ANSWER_SCHEMA = """{"type":"object","properties":{"explanations":{"typ
     """"properties":{"id":{"type":"string"},"summary":{"type":"string"},"warning":{"type":["string","null"]}},""" +
     """"required":["id","summary","warning"],"additionalProperties":false}}},"required":["explanations"],"additionalProperties":false}"""
 
-private val INSTRUCTIONS = """
-    You explain Java code to the developer who is reviewing it.
+private fun instructions(languages: String) = """
+    You explain ${"$languages code".trim()} to the developer who is reviewing it.
 
     For each method, connection and flow below, write:
     - summary: one plain sentence of at most 20 words, without jargon. For a method or flow, say what it does.
@@ -57,7 +57,7 @@ fun prepare(methods: List<MethodSource>, flow: FlowSource?, excludes: Excludes):
     fun hide(text: String) = mask(text).also { masked += it.count }.text
     fun allowed(called: List<Called>) = called.filter { !excludes.matches(it.path) }.map { hide(it.label) }.distinct()
 
-    class Part(val hashes: Map<String, String>, val text: String)
+    class Part(val hashes: Map<String, String>, val text: String, val language: String = "")
     val parts = mutableListOf<Part>()
     if (flow != null) {
         // The first step is the entry point, which also gives the flow its name.
@@ -83,7 +83,7 @@ fun prepare(methods: List<MethodSource>, flow: FlowSource?, excludes: Excludes):
             for (connection in connections) append("### Connection: ${connection.id}\n${hide(connection.text)}\n")
         }
         val asked = connections.associate { it.id to it.hash }
-        parts += Part(if (method.explain) mapOf(method.id to method.hash) + asked else asked, text)
+        parts += Part(if (method.explain) mapOf(method.id to method.hash) + asked else asked, text, method.language)
     }
 
     val batches = mutableListOf<MutableList<Part>>()
@@ -94,7 +94,8 @@ fun prepare(methods: List<MethodSource>, flow: FlowSource?, excludes: Excludes):
     }
     return Prepared(
         batches.filter { batch -> batch.any { it.hashes.isNotEmpty() } }.map { batch ->
-            Batch(INSTRUCTIONS + "\n\n" + batch.joinToString("\n") { it.text }, batch.flatMap { it.hashes.entries }.associate { it.key to it.value })
+            val languages = batch.map { it.language }.filter { it.isNotEmpty() }.distinct().sorted().joinToString(" and ")
+            Batch(instructions(languages) + "\n\n" + batch.joinToString("\n") { it.text }, batch.flatMap { it.hashes.entries }.associate { it.key to it.value })
         },
         skipped, masked,
     )

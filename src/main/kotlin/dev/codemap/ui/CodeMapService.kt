@@ -10,8 +10,8 @@ import com.intellij.dvcs.repo.VcsRepositoryManager
 import com.intellij.dvcs.repo.VcsRepositoryMappingListener
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.EDT
-import com.intellij.openapi.application.readAction
 import com.intellij.openapi.application.PathManager
+import com.intellij.openapi.application.readAction
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.components.serviceIfCreated
@@ -39,12 +39,15 @@ import com.intellij.openapi.vfs.newvfs.events.VFileContentChangeEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowManager
+import com.intellij.platform.ide.progress.withBackgroundProgress
 import com.intellij.ui.awt.RelativePoint
 import dev.codemap.analysis.CaretStart
 import dev.codemap.analysis.CodeMap
-import dev.codemap.analysis.JavaAnalyzer
-import dev.codemap.analysis.LanguageAnalyzer
+import dev.codemap.analysis.MapBuilder
+import dev.codemap.analysis.NO_LANGUAGES
 import dev.codemap.analysis.Source
+import dev.codemap.analysis.anyOf
+import dev.codemap.analysis.languageNames
 import dev.codemap.changes.ChangeSet
 import dev.codemap.changes.ChangesException
 import dev.codemap.changes.FileChange
@@ -53,7 +56,6 @@ import dev.codemap.changes.Scope
 import dev.codemap.changes.Version
 import dev.codemap.changes.changedLines
 import dev.codemap.explain.Called
-import com.intellij.platform.ide.progress.withBackgroundProgress
 import dev.codemap.explain.ChangedFile
 import dev.codemap.explain.Connection
 import dev.codemap.explain.ConnectionSource
@@ -85,14 +87,14 @@ import dev.codemap.view.GroupBy
 import dev.codemap.view.Grouping
 import dev.codemap.view.Projection
 import dev.codemap.view.Toggles
+import dev.codemap.view.ViewOptions
 import dev.codemap.view.around
 import dev.codemap.view.canBeExplained
-import dev.codemap.view.connectionId
-import dev.codemap.view.explainable
-import dev.codemap.view.count
-import dev.codemap.view.ViewOptions
-import dev.codemap.view.fileOfAnchor
 import dev.codemap.view.collapsedAfterRefresh
+import dev.codemap.view.connectionId
+import dev.codemap.view.count
+import dev.codemap.view.explainable
+import dev.codemap.view.fileOfAnchor
 import dev.codemap.view.initiallyCollapsed
 import dev.codemap.view.label
 import dev.codemap.view.project
@@ -147,7 +149,8 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         var model: MapModel = map.model
     }
 
-    private val analyzer: LanguageAnalyzer = JavaAnalyzer(project)
+    private val builder = MapBuilder(project)
+    private val languages get() = languageNames()
     private val history = ArrayDeque<Open>()
     private var open: Open? = null
     private var requested: Start = Start.Changes(Scope.Uncommitted)
@@ -248,21 +251,21 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     fun mapFromCaret() {
         val editor = FileEditorManager.getInstance(project).selectedTextEditor
         val file = editor?.let { FileDocumentManager.getInstance().getFile(it.document) }
-        if (file == null || !analyzer.handles(file.path)) {
-            say("Put the caret in a Java method, then choose From caret again.")
+        if (file == null || !builder.handles(file.path)) {
+            say(if (languages.isEmpty()) NO_LANGUAGES else "Put the caret in a ${anyOf(languages)} method, then choose From caret again.")
             toolWindow()?.show()
             return
         }
         val offset = editor.caretModel.offset
         launchWork {
-            val at = analyzer.startAt(file, offset)
+            val at = builder.startAt(file, offset)
             withContext(Dispatchers.EDT) {
                 when (at) {
                     is CaretStart.Member -> openFrom(file, offset)
                     is CaretStart.Choose -> choose("Map from Which Method?", at.options.map { Choice(it.signature) { openFrom(file, it.offset) } })
                         .showInBestPositionFor(editor)
                     CaretStart.Nothing -> {
-                        say("There is no Java method at the caret.")
+                        say("There is no ${anyOf(languages)} method at the caret.")
                         toolWindow()?.show()
                     }
                 }
@@ -370,17 +373,18 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     }
 
     private suspend fun openChanges(start: Start.Changes, groupBy: GroupBy, options: ViewOptions, refreshed: MapModel?): Open {
+        if (languages.isEmpty()) throw ChangesException(NO_LANGUAGES)
         val reader = GitChangeReader(project, repositoryRoot() ?: throw ChangesException("This project has no Git repository."))
-        val changes = reader.read(start.scope, analyzer::handles)
+        val changes = reader.read(start.scope, builder::handles)
         val branches = if (start.scope is Scope.Branch) reader.branches() else emptyList()
-        return opened(start, analyzer.mapChanges(changes), changes, groupBy, options, refreshed, branches)
+        return opened(start, builder.mapChanges(changes), changes, groupBy, options, refreshed, branches)
     }
 
     private suspend fun openCaret(start: Start.Caret, groupBy: GroupBy, options: ViewOptions, refreshed: MapModel?): Open {
         val root = repositoryRoot(start.file)
-        val changes = if (root != null) GitChangeReader(project, root).read(Scope.Uncommitted, analyzer::handles)
+        val changes = if (root != null) GitChangeReader(project, root).read(Scope.Uncommitted, builder::handles)
         else ChangeSet(project.guessProjectDir() ?: start.file.parent, emptyList(), 0)
-        return opened(start, analyzer.mapFromCaret(start.file, start.offset, changes), changes, groupBy, options, refreshed, emptyList())
+        return opened(start, builder.mapFromCaret(start.file, start.offset, changes), changes, groupBy, options, refreshed, emptyList())
     }
 
     private fun opened(
@@ -393,12 +397,13 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     )
 
     private fun nothingToShow(start: Start, changes: ChangeSet): String {
+        val names = anyOf(languages)
         val what = when ((start as? Start.Changes)?.scope) {
-            is Scope.Branch -> "No Java changes on this branch since it split from ${changes.base}."
-            Scope.Staged -> "No Java changes are staged."
-            else -> "No uncommitted Java changes."
+            is Scope.Branch -> "No $names changes on this branch since it split from ${changes.base}."
+            Scope.Staged -> "No $names changes are staged."
+            else -> "No uncommitted $names changes."
         }
-        return if (changes.otherFiles == 0) what else "$what Changed files that are not Java: ${changes.otherFiles}."
+        return if (changes.otherFiles == 0) what else "$what Changed files that are not $names: ${changes.otherFiles}."
     }
 
     private fun gitRoots() = GitRepositoryManager.getInstance(project).repositories.map { it.root }
@@ -837,7 +842,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     }
 
     private fun Source.toMethod(id: String, explain: Boolean, connections: List<ConnectionSource>) =
-        MethodSource(id, path, hash, code, calls.map { Called(it.label, it.path) }, explain, connections)
+        MethodSource(id, path, hash, code, calls.map { Called(it.label, it.path) }, explain, connections, language)
 
     private fun source(flow: MapFlow, model: MapModel, steps: Map<String, Source?>) = FlowSource(
         flow.id, flow.label, flow.contentHash,
@@ -948,7 +953,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     private fun notThere() = becameStale()
 
     private fun codeChanged(file: VirtualFile) {
-        if (!analyzer.handles(file.path)) return
+        if (!builder.handles(file.path)) return
         val root = open?.changes?.root ?: return
         if (VfsUtilCore.isAncestor(root, file, false)) onEdt(::becameStale)
     }

@@ -2,6 +2,7 @@ package dev.codemap.attention
 
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.JavaRecursiveElementWalkingVisitor
+import com.intellij.psi.JavaTokenType
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAssertStatement
 import com.intellij.psi.PsiCatchSection
@@ -25,55 +26,16 @@ import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiReturnStatement
 import com.intellij.psi.PsiThrowStatement
 import com.intellij.psi.PsiVariable
-import com.intellij.psi.JavaTokenType
 import com.intellij.psi.util.PsiTreeUtil
-import dev.codemap.analysis.JavaMember
+import dev.codemap.analysis.CodeMember
 import dev.codemap.analysis.annotations
 import dev.codemap.analysis.constantText
 import dev.codemap.analysis.fullNames
 import dev.codemap.analysis.fullNamesOf
 import dev.codemap.analysis.tokensOf
 import dev.codemap.flow.webMapping
-import dev.codemap.model.Attention
-import dev.codemap.model.AttentionLevel
-import dev.codemap.model.MemberKind
 
-/*
- * Fixed rules that say where to look hard. Each one gives its reason in words. A method without a reason is only
- * one that no rule matched, which says nothing about whether it is right.
- */
-
-private const val WRITES = "Writes to database"
-private const val TRANSACTION = "Transaction rule changed"
-private const val ACCESS = "Access rule changed"
-private const val EMPTY_CATCH = "Empty catch block"
-private const val SWALLOWED = "Exception swallowed"
-private const val TO_NULL = "Error turned into null"
-private const val HTTP = "Calls over HTTP"
-private const val MESSAGE = "Sends a message"
-private const val FILES = "Uses files"
-private const val PROCESS = "Starts a process"
-private const val DELETED = "Method deleted"
-private const val VALIDATION = "Validation removed"
-private const val CONDITION = "Condition removed"
-private const val SIGNATURE = "Public signature changed"
-private const val ENDPOINT_PATH = "Endpoint path changed"
-private const val ENDPOINT_VERB = "Endpoint method changed"
-private const val ENDPOINT_GONE = "Endpoint removed"
-internal const val UNTESTED = "No test found calling this"
-
-/** The order reasons are shown in. */
-private val ORDER = listOf(
-    WRITES, TRANSACTION, ACCESS, EMPTY_CATCH, SWALLOWED, TO_NULL, HTTP, MESSAGE, FILES, PROCESS,
-    DELETED, VALIDATION, CONDITION, SIGNATURE, ENDPOINT_PATH, ENDPOINT_VERB, ENDPOINT_GONE, UNTESTED,
-)
-
-private fun ordered(reasons: Iterable<String>) = reasons.distinct().sortedBy(ORDER::indexOf)
-
-internal fun attentionOf(reasons: List<String>): Attention? =
-    if (reasons.isEmpty()) null else Attention(AttentionLevel.LOOK_HARD, ordered(reasons))
-
-// Rules that read one version of the code
+// Rules for Java that read one version of the code
 
 private val WRITING_SQL = Regex(
     """\s*(insert\s+into|update\s+\S+(\s+(as\s+)?\w+)?\s+set|delete\s+from|merge\s+into|replace\s+into|truncate\s+table|(create|alter|drop)\s+(table|index|view))\b.*""",
@@ -109,7 +71,7 @@ private val CALL_RULES = listOf(
 private val FILE_STREAMS = setOf("FileInputStream", "FileOutputStream", "FileReader", "FileWriter", "RandomAccessFile").map { "java.io.$it" }.toSet()
 
 /** The reasons found in the code of one member alone. Needs a read action. */
-internal fun reasonsInCode(member: JavaMember): List<String> {
+internal fun reasonsInCode(member: CodeMember): List<String> {
     val reasons = mutableSetOf<String>()
     fun sql(text: String?) {
         if (text != null && WRITING_SQL.matches(text)) reasons += WRITES
@@ -219,7 +181,7 @@ private val TRANSACTIONAL =
 private val VALIDATION_PACKAGES = Regex("""(jakarta|javax)\.validation\.(Valid|constraints\.\w+)|org\.springframework\.validation\.annotation\.Validated""")
 
 /** The reasons found by comparing two versions of a member. */
-internal fun reasonsInChange(old: JavaMember, new: JavaMember): List<String> {
+internal fun reasonsInChange(old: CodeMember, new: CodeMember): List<String> {
     val before = old.elements.singleOrNull() as? PsiModifierListOwner
     val after = new.elements.singleOrNull() as? PsiModifierListOwner
     if (before == null || after == null) return emptyList()
@@ -235,10 +197,6 @@ internal fun reasonsInChange(old: JavaMember, new: JavaMember): List<String> {
 }
 
 internal fun reasonsInChange(old: PsiClass, new: PsiClass): List<String> = ordered(annotationReasons(old, new))
-
-/** [replaced] is true when the method is still there, but now only reads or sets its field. */
-internal fun reasonsForDeleted(member: JavaMember, replaced: Boolean): List<String> =
-    if (member.kind == MemberKind.METHOD && !replaced) listOf(DELETED) else emptyList()
 
 private fun annotationReasons(old: PsiModifierListOwner, new: PsiModifierListOwner): List<String> = buildList {
     fun differ(names: Set<String>) = written(old.annotations(names)) != written(new.annotations(names))

@@ -16,35 +16,25 @@ import com.intellij.psi.PsiRecordHeader
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiReturnStatement
 import com.intellij.psi.PsiThisExpression
-import com.intellij.psi.PsiWhiteSpace
 import com.intellij.psi.util.JavaPsiRecordUtil
 import com.intellij.psi.util.PsiTreeUtil
 import dev.codemap.model.ClassKind
 import dev.codemap.model.MemberKind
-import java.security.MessageDigest
 
-/**
- * One row in a class box, with the declarations behind it. A property can have a getter and a setter.
- * Everything here reads only the file itself, so it works the same on an old version held as text.
- */
-internal class JavaMember(
-    val id: String,
-    val classId: String,
-    val kind: MemberKind,
-    val signature: String,
-    val elements: List<PsiElement>,
-) {
-    /** The code without its whitespace, so reformatting is not a change. */
-    val tokens: List<String> by lazy { elements.flatMap { tokensOf(it) } }
-    val bodyTokens: List<String> by lazy { (elements.singleOrNull() as? PsiMethod)?.body?.let { tokensOf(it) }.orEmpty() }
-    val hash: String by lazy { hashOf(tokens) }
-    val name: String get() = signature.substringBefore('(')
-    val returns: String? get() = (elements.singleOrNull() as? PsiMethod)?.returnTypeElement?.text?.squash()?.takeIf { it != "void" }
-    /** The code as written, without the spaces that only place it inside its class. */
-    val code: String get() = elements.joinToString("\n\n") { element ->
-        val before = element.prevSibling as? PsiWhiteSpace
-        (before?.text?.substringAfterLast('\n').orEmpty() + element.text).trimIndent()
-    }
+/** The [elements] of a property are its getter, its setter and its record component. */
+internal class JavaMember(id: String, classId: String, kind: MemberKind, signature: String, elements: List<PsiElement>) :
+    CodeMember(id, classId, kind, signature, elements) {
+    override val owner by lazy { JavaClass((elements.first() as PsiMember).containingClass!!) }
+    override val bodyTokens: List<String> by lazy { (elements.singleOrNull() as? PsiMethod)?.body?.let { tokensOf(it) }.orEmpty() }
+    override val returns: String? get() = (elements.singleOrNull() as? PsiMethod)?.returnTypeElement?.text?.squash()?.takeIf { it != "void" }
+    override val declared get() = elements.filterIsInstance<PsiMethod>().map { it.mapSignature() }
+}
+
+/** Only for a class with a full name, which local and anonymous classes do not have. */
+internal class JavaClass(val cls: PsiClass) : CodeClass(cls.qualifiedName!!, cls.name!!, cls.mapKind(), cls) {
+    override val parent get() = cls.containingClass?.let(::JavaClass)
+    override val members get() = membersOf(cls)
+    override val header get() = cls.headerTokens()
 }
 
 internal fun PsiClass.mapKind(): ClassKind = when {
@@ -71,7 +61,7 @@ internal fun membersOf(cls: PsiClass): List<JavaMember> {
 }
 
 /** The member that [declaration] belongs to. A getter leads to its property. */
-internal fun memberOf(declaration: PsiElement): JavaMember? {
+internal fun javaMemberOf(declaration: PsiElement): JavaMember? {
     val cls = when (declaration) {
         is PsiRecordComponent -> declaration.containingClass
         is PsiMember -> declaration.containingClass
@@ -165,20 +155,3 @@ internal fun sourceDeclaration(element: PsiElement): PsiElement? {
     if (element.isPhysical) return element
     return element.navigationElement?.takeIf { it.isPhysical && it != element && it is PsiField }
 }
-
-internal fun tokensOf(element: PsiElement): List<String> = buildList {
-    fun visit(node: PsiElement) {
-        if (node is PsiWhiteSpace) return
-        var child = node.firstChild
-        if (child == null) node.text.takeIf { it.isNotEmpty() }?.let { add(it) }
-        while (child != null) {
-            visit(child)
-            child = child.nextSibling
-        }
-    }
-    visit(element)
-}
-
-internal fun hashOf(tokens: List<String>): String =
-    MessageDigest.getInstance("SHA-256").digest(tokens.joinToString("\u0000").toByteArray())
-        .take(8).joinToString("") { "%02x".format(it) }

@@ -8,7 +8,7 @@ import kotlinx.serialization.json.Json
  * The plain data the map draws. It holds no IDE objects. Mirrors `web/src/model.ts`.
  *
  * [start] is the member the map was started from in caret mode.
- * [otherChangedFiles] counts changed files the map cannot show, such as XML.
+ * [otherChangedFiles] counts changed files the map cannot show, such as XML. [languages] names what it can show.
  * [flows] is only filled in once [flowsSearched]. When [flowsComplete] is false the search stopped at its limit.
  */
 @Serializable
@@ -24,6 +24,7 @@ data class MapModel(
     val unresolved: List<UnresolvedCall> = emptyList(),
     val start: String? = null,
     val otherChangedFiles: Int = 0,
+    val languages: List<String> = emptyList(),
 )
 
 @Serializable
@@ -144,6 +145,9 @@ enum class ClassKind {
     @SerialName("interface") INTERFACE,
     @SerialName("record") RECORD,
     @SerialName("enum") ENUM,
+
+    /** Not a class, but the code of a file that is outside any class. */
+    @SerialName("file") FILE,
 }
 
 @Serializable

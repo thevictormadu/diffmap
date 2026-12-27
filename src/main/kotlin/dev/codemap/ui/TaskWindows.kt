@@ -10,6 +10,8 @@ import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
+import dev.codemap.analysis.anyOf
+import dev.codemap.analysis.languageNames
 import dev.codemap.explain.Compared
 import dev.codemap.view.count
 import java.awt.BorderLayout
@@ -50,7 +52,7 @@ internal class TaskDialog(project: Project, before: String, tool: String) : Dial
     }
 }
 
-/** What a comparison found, with what it could not see. [others] counts changed files that are not Java. */
+/** What a comparison found, with what it could not see. [others] counts changed files that the map cannot show. */
 internal class TaskResult(val compared: Compared, val names: Map<String, String>, val others: Int, val change: Set<Any>)
 
 internal fun summaryOf(compared: Compared) =
@@ -59,7 +61,7 @@ internal fun summaryOf(compared: Compared) =
 /** What the tool did not see. That matters most for what it says is missing. */
 internal fun notSeen(result: TaskResult): String? = listOfNotNull(
     skippedText(result.compared.skipped)?.let { "Files not sent: $it" },
-    result.others.takeIf { it > 0 }?.let { "${count(it, "changed file")} not Java, so not sent." },
+    result.others.takeIf { it > 0 }?.let { "${count(it, "changed file")} not ${anyOf(languageNames())}, so not sent." },
     result.compared.rejected.takeIf { it > 0 }?.let { "${count(it, "answer")} about code that is not in the change ignored." },
 ).joinToString(" ").ifEmpty { null }
 

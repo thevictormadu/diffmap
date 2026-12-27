@@ -28,7 +28,7 @@ import com.intellij.testFramework.PsiTestUtil
 import dev.codemap.analysis.CallerSearch
 import dev.codemap.analysis.CodeMap
 import dev.codemap.analysis.CaretStart
-import dev.codemap.analysis.JavaAnalyzer
+import dev.codemap.analysis.MapBuilder
 import dev.codemap.analysis.classesIn
 import dev.codemap.analysis.enclosingMember
 import dev.codemap.analysis.findCallers
@@ -74,12 +74,12 @@ import java.io.File
  */
 class SampleProjectTest : HeavyPlatformTestCase() {
     private lateinit var root: VirtualFile
-    private lateinit var analyzer: JavaAnalyzer
+    private lateinit var analyzer: MapBuilder
     private lateinit var git: GitChangeReader
 
     override fun setUp() {
         super.setUp()
-        analyzer = JavaAnalyzer(project)
+        analyzer = MapBuilder(project)
         open(if ("arranged by layer" in name) "by-layer" else "by-feature")
     }
 

@@ -20,6 +20,7 @@ import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.awt.RelativePoint
 import dev.codemap.analysis.MAX_FLOW_MEMBERS
 import dev.codemap.analysis.MAX_SHOWN_CALLERS
+import dev.codemap.analysis.canMap
 import dev.codemap.changes.Scope
 import dev.codemap.model.MemberKind
 import dev.codemap.model.Status
@@ -48,7 +49,7 @@ class MapFromCaretAction : DumbAwareAction() {
 
     override fun update(event: AnActionEvent) {
         event.presentation.isEnabledAndVisible = event.project != null && event.getData(CommonDataKeys.EDITOR) != null &&
-            event.getData(CommonDataKeys.VIRTUAL_FILE)?.extension == "java"
+            event.getData(CommonDataKeys.VIRTUAL_FILE)?.let { canMap(it.path) } == true
     }
 
     override fun actionPerformed(event: AnActionEvent) {

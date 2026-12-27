@@ -1,6 +1,7 @@
 package dev.codemap.view
 
 import dev.codemap.analysis.MAX_SHOWN_CALLERS
+import dev.codemap.analysis.anyOf
 import dev.codemap.explain.Found
 import dev.codemap.model.Certainty
 import dev.codemap.model.ClassKind
@@ -150,7 +151,7 @@ private class Projector(
             },
             files = shownFiles.map(::pictureFile) + busy.map(::callersBox),
             classes = model.classes.filter { it.id in shownClasses }.map { cls ->
-                PictureClass(cls.id, cls.fileId, cls.parentClassId, if (cls.kind == ClassKind.CLASS) cls.name else "${cls.kind.name.lowercase()} ${cls.name}", hiddenChanges(cls), cls.attention?.reasons.orEmpty(), reviewed(cls.id))
+                PictureClass(cls.id, cls.fileId, cls.parentClassId, if (cls.kind == ClassKind.CLASS || cls.kind == ClassKind.FILE) cls.name else "${cls.kind.name.lowercase()} ${cls.name}", hiddenChanges(cls), cls.attention?.reasons.orEmpty(), reviewed(cls.id))
             },
             members = open.map(::pictureMember),
             edges = edges + busy.map { PictureEdge("callers ${it.id}", callersId(it), it.id, Certainty.EXACT, 1, callersText(it)) },
@@ -297,7 +298,7 @@ private class Projector(
             idleCallers.size.takeIf { it > 0 }?.let { count(it, "unchanged caller") + " off" },
             model.files.count { fileOff(it) }.takeIf { it > 0 }?.let { count(it, "test file") + " off" },
             model.unresolved.size.takeIf { it > 0 }?.let { count(it, "unresolved call") },
-            model.otherChangedFiles.takeIf { it > 0 }?.let { count(it, "changed file") + (if (it == 1) " that is" else " that are") + " not Java" },
+            model.otherChangedFiles.takeIf { it > 0 }?.let { count(it, "changed file") + (if (it == 1) " that is" else " that are") + " not ${anyOf(model.languages)}" },
         ).joinToString(" · ")
     }
 

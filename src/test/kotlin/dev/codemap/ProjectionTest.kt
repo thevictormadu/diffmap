@@ -56,6 +56,7 @@ class ProjectionTest {
         ),
         unresolved = listOf(UnresolvedCall("Api#run()", "f.apply(x)", 9)),
         otherChangedFiles = 2,
+        languages = listOf("Java"),
     )
 
     @Test

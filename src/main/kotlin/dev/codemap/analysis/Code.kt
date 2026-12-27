@@ -1,0 +1,119 @@
+package dev.codemap.analysis
+
+import com.intellij.openapi.util.Key
+import com.intellij.openapi.util.io.FileUtil
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiWhiteSpace
+import dev.codemap.model.CallSite
+import dev.codemap.model.ClassKind
+import dev.codemap.model.EdgeKind
+import dev.codemap.model.MemberKind
+import dev.codemap.model.UnresolvedCall
+import java.security.MessageDigest
+
+/*
+ * What a language says about its code. Everything that describes a version reads only the file itself, so it works the
+ * same on an old version held as text.
+ */
+
+/** A class box, with the declaration behind it. Code outside any class gets a box of kind [ClassKind.FILE]. */
+internal abstract class CodeClass(val id: String, val name: String, val kind: ClassKind, val declaration: PsiElement) {
+    abstract val parent: CodeClass?
+    abstract val members: List<CodeMember>
+
+    /** What is written about the class itself, as tokens. Members are not part of it. */
+    abstract val header: List<String>
+
+    /** The same in two versions of a file, even if the file or its package was renamed. */
+    val nameInFile: String
+        get() = if (kind == ClassKind.FILE) "" else generateSequence(this) { it.parent }.map { it.name }.toList().reversed().joinToString(".")
+}
+
+/**
+ * One row in a class box, with the declarations behind it. A property can have a getter and a setter.
+ * The [id] is that of the class, then `#`, then something unique in it that starts with the name.
+ */
+internal abstract class CodeMember(
+    val id: String, val classId: String, val kind: MemberKind, val signature: String, val elements: List<PsiElement>,
+) {
+    abstract val owner: CodeClass
+
+    /** The code without its whitespace, so reformatting is not a change. */
+    val tokens: List<String> by lazy { elements.flatMap { tokensOf(it) } }
+    abstract val bodyTokens: List<String>
+    val hash: String by lazy { hashOf(tokens) }
+    val name: String get() = signature.substringBefore('(')
+
+    /** The return type as written. Null when there is none. */
+    open val returns: String? get() = null
+
+    /** The methods written for this row. A property can stand for several. */
+    open val declared: List<String> get() = listOf(signature)
+
+    /** The code as written, without the spaces that only place it inside its class. */
+    val code: String get() = elements.joinToString("\n\n") { element ->
+        val before = element.prevSibling as? PsiWhiteSpace
+        (before?.text?.substringAfterLast('\n').orEmpty() + element.text).trimIndent()
+    }
+}
+
+/** An arrow leaving a member. [target] is a member or, for a constructor nobody wrote, a class. */
+internal class OutgoingEdge(
+    val target: Target, val kind: EdgeKind, val order: Int, val context: String?, val callSites: List<CallSite>,
+)
+
+/** The id is read up front, because it is also needed outside the read action. */
+internal sealed interface Target {
+    val id: String
+
+    class Member(val member: CodeMember) : Target {
+        override val id = member.id
+    }
+
+    class Type(val cls: CodeClass) : Target {
+        override val id = cls.id
+    }
+}
+
+internal class Outgoing(val edges: List<OutgoingEdge>, val unresolved: List<UnresolvedCall>, val libraryCalls: List<String>)
+
+/** The members that may use another one. [viaParent] holds the interface or parent methods it can be called through. */
+internal class CallerSearch(val callers: List<CodeMember>, val viaParent: Set<String>, val complete: Boolean)
+
+/** The methods that implement or override this one. [count] also includes lambdas, which have no box. */
+internal class Implementations(val count: Int, val members: List<CodeMember>)
+
+private val VERSION_OF = Key.create<String>("dev.codemap.versionOf")
+
+/** Says which file a version held as text belongs to. */
+internal fun PsiFile.asVersionOf(path: String): PsiFile = apply { putUserData(VERSION_OF, path) }
+
+/** The id for the box of code outside any class. Relative to the project, so it never holds a home folder. */
+internal fun fileBoxId(file: PsiFile): String {
+    val path = file.getUserData(VERSION_OF) ?: file.originalFile.virtualFile?.path ?: file.name
+    return "file:" + (file.project.basePath?.let { FileUtil.getRelativePath(it, path, '/') } ?: file.name)
+}
+
+internal fun lineOf(element: PsiElement): Int {
+    val file = element.containingFile
+    val document = file.viewProvider.document ?: return 0
+    return document.getLineNumber(element.textRange.startOffset.coerceAtMost(document.textLength)) + 1
+}
+
+internal fun tokensOf(element: PsiElement): List<String> = buildList {
+    fun visit(node: PsiElement) {
+        if (node is PsiWhiteSpace) return
+        var child = node.firstChild
+        if (child == null) node.text.takeIf { it.isNotEmpty() }?.let { add(it) }
+        while (child != null) {
+            visit(child)
+            child = child.nextSibling
+        }
+    }
+    visit(element)
+}
+
+internal fun hashOf(tokens: List<String>): String =
+    MessageDigest.getInstance("SHA-256").digest(tokens.joinToString("\u0000").toByteArray())
+        .take(8).joinToString("") { "%02x".format(it) }

@@ -26,26 +26,6 @@ import dev.codemap.model.CallSite
 import dev.codemap.model.EdgeKind
 import dev.codemap.model.UnresolvedCall
 
-/** An arrow leaving a member. [target] is a member or, for a constructor nobody wrote, a class. */
-internal class OutgoingEdge(
-    val target: Target, val kind: EdgeKind, val order: Int, val context: String?, val callSites: List<CallSite>,
-)
-
-/** The id is read up front, because it is also needed outside the read action. */
-internal sealed interface Target {
-    val id: String
-
-    class Member(val member: JavaMember) : Target {
-        override val id = member.id
-    }
-
-    class Type(val cls: PsiClass) : Target {
-        override val id = cls.qualifiedName!!
-    }
-}
-
-internal class Outgoing(val edges: List<OutgoingEdge>, val unresolved: List<UnresolvedCall>, val libraryCalls: List<String>)
-
 private val REFLECTIVE_CALLS = setOf(
     "java.lang.reflect.Method.invoke", "java.lang.reflect.Constructor.newInstance", "java.lang.Class.newInstance",
 )
@@ -54,13 +34,13 @@ private val REFLECTIVE_CALLS = setOf(
  * Everything a member calls, creates, reads and writes, in the order it runs. Code in lambdas and
  * anonymous classes belongs to the member that contains it. Needs a read action.
  */
-internal fun outgoingFrom(member: JavaMember, inProject: (PsiElement) -> Boolean): Outgoing {
-    val collector = Collector(member, inProject)
+internal fun javaOutgoing(member: CodeMember, inProject: (PsiElement) -> Boolean): Outgoing {
+    val collector = JavaCallCollector(member, inProject)
     member.elements.forEach(collector::visit)
     return collector.result()
 }
 
-private class Collector(private val member: JavaMember, private val inProject: (PsiElement) -> Boolean) {
+private class JavaCallCollector(private val member: CodeMember, private val inProject: (PsiElement) -> Boolean) {
     private class Site(val line: Int, val context: String?)
 
     private val targets = LinkedHashMap<Pair<String, EdgeKind>, Pair<Target, MutableList<Site>>>()
@@ -140,7 +120,7 @@ private class Collector(private val member: JavaMember, private val inProject: (
             return
         }
         val source = sourceDeclaration(declaration)
-        val target = source?.let(::memberOf)
+        val target = source?.let(::codeMemberOf)
         when {
             target != null -> record(Target.Member(target), kind, at, context)
             declaration is PsiMethod && declaration.isConstructor -> declaration.containingClass?.let { addType(it, at, context) }
@@ -150,7 +130,7 @@ private class Collector(private val member: JavaMember, private val inProject: (
     }
 
     private fun addType(cls: PsiClass, at: PsiElement, context: String? = null) {
-        if (cls.qualifiedName != null) record(Target.Type(cls), EdgeKind.CREATES, at, context)
+        if (cls.qualifiedName != null) record(Target.Type(JavaClass(cls)), EdgeKind.CREATES, at, context)
     }
 
     private fun record(target: Target, kind: EdgeKind, at: PsiElement, context: String?) {
@@ -193,10 +173,4 @@ private class Collector(private val member: JavaMember, private val inProject: (
         }
         return null
     }
-}
-
-internal fun lineOf(element: PsiElement): Int {
-    val file = element.containingFile
-    val document = file.viewProvider.document ?: return 0
-    return document.getLineNumber(element.textRange.startOffset.coerceAtMost(document.textLength)) + 1
 }

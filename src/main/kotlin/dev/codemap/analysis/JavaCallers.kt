@@ -2,10 +2,8 @@ package dev.codemap.analysis
 
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
-import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiField
-import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiRecordComponent
 import com.intellij.psi.PsiReference
@@ -20,12 +18,9 @@ import com.intellij.psi.search.searches.ReferencesSearch
 import com.intellij.util.Processor
 import java.util.Collections
 
-/** The members that may use another one. [viaParent] holds the interface or parent methods it can be called through. */
-internal class CallerSearch(val callers: List<JavaMember>, val viaParent: Set<String>, val complete: Boolean)
-
 /** One step of callers, from the IDE's own reference search. Needs a read action. */
-internal fun findCallers(member: JavaMember, scope: GlobalSearchScope, limit: Int, inProject: (PsiElement) -> Boolean): CallerSearch {
-    val callers = LinkedHashMap<String, JavaMember>()
+internal fun findCallers(member: CodeMember, scope: GlobalSearchScope, limit: Int, inProject: (PsiElement) -> Boolean): CallerSearch {
+    val callers = LinkedHashMap<String, CodeMember>()
     val viaParent = mutableSetOf<String>()
     var seen = 0
     var complete = true
@@ -47,7 +42,7 @@ internal fun findCallers(member: JavaMember, scope: GlobalSearchScope, limit: In
                 MethodReferencesSearch.search(element, scope, true).forEach(collect)
                 for (parent in element.findSuperMethods()) {
                     if (!complete || !inProject(parent)) continue
-                    viaParent += memberOf(parent)?.id ?: continue
+                    viaParent += codeMemberOf(parent)?.id ?: continue
                     MethodReferencesSearch.search(parent, scope, true).forEach(collect)
                 }
             }
@@ -82,14 +77,11 @@ internal fun findCallersTogether(
     return methods.zip(parents).map { (method, above) ->
         val references = (listOf(method) + above).flatMap { found.getValue(it) }
         if (references.size > limit) return null
-        CallerSearch(references.mapNotNull(::enclosingMember).distinctBy { it.id }, above.mapNotNull { memberOf(it)?.id }.toSet(), true)
+        CallerSearch(references.mapNotNull(::enclosingMember).distinctBy { it.id }, above.mapNotNull { codeMemberOf(it)?.id }.toSet(), true)
     }
 }
 
-/** The methods that implement or override this one. [count] also includes lambdas, which have no box. */
-internal class Implementations(val count: Int, val members: List<JavaMember>)
-
-internal fun findImplementations(member: JavaMember, scope: GlobalSearchScope, limit: Int): Implementations {
+internal fun javaImplementations(member: CodeMember, scope: GlobalSearchScope, limit: Int): Implementations {
     val method = member.elements.singleOrNull() as? PsiMethod ?: return Implementations(0, emptyList())
     if (method.isConstructor || listOf("private", "static", "final").any(method::hasModifierProperty)) return Implementations(0, emptyList())
     val found = mutableListOf<PsiMethod>()
@@ -98,11 +90,5 @@ internal fun findImplementations(member: JavaMember, scope: GlobalSearchScope, l
     if (method.hasModifierProperty("abstract")) {
         FunctionalExpressionSearch.search(method, scope).forEach(Processor { ++count < limit })
     }
-    return Implementations(count, found.mapNotNull(::memberOf))
+    return Implementations(count, found.mapNotNull(::codeMemberOf))
 }
-
-/** The member around [element]. Lambdas, anonymous classes and local classes belong to the member that contains them. */
-internal fun enclosingMember(element: PsiElement): JavaMember? =
-    generateSequence(element) { it.parent }
-        .filter { it is PsiMember && it !is PsiClass && it.containingClass?.qualifiedName != null }
-        .firstOrNull()?.let(::memberOf)

@@ -1,72 +1,86 @@
 package dev.codemap.analysis
 
-import com.intellij.openapi.vfs.VirtualFile
-import dev.codemap.changes.ChangeSet
-import dev.codemap.model.MapModel
+import com.intellij.openapi.extensions.ExtensionPointName
+import com.intellij.openapi.project.Project
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
+import com.intellij.psi.search.GlobalSearchScope
 
-/** Turns the code of one language into the model. Nothing outside an implementation knows the language. */
-interface LanguageAnalyzer {
+/**
+ * What the map needs to know about one language. Nothing outside an implementation knows the language.
+ *
+ * Implementations are registered in the optional part of the plugin that needs the language's own plugin, so that Code Map
+ * also loads without it. Every function needs a read action. `inProject` says whether a declaration is part of the
+ * project, rather than of a library. A target may be in another language: use [codeMemberOf] and [enclosingMember] to
+ * describe code that was found, not the functions of the same language.
+ */
+internal interface LanguageAnalyzer {
+    /** As in "No uncommitted Java changes". */
+    val name: String
+
     fun handles(path: String): Boolean
 
-    /** The changed members, what they call and what calls them. */
-    suspend fun mapChanges(changes: ChangeSet): CodeMap
+    /** A version that is not on disk. */
+    fun parse(project: Project, text: String): PsiFile
 
-    /** What a map should start from when the caret is at [offset]. */
-    suspend fun startAt(file: VirtualFile, offset: Int): CaretStart
+    /** The classes of a file with their nested classes, outer ones first. Empty for a file of another kind. */
+    fun classesIn(file: PsiFile): List<CodeClass>
+    fun packageOf(file: PsiFile): String = ""
 
-    /** The method at [offset], one step of callers and two of callees. [uncommitted] supplies the change labels. */
-    suspend fun mapFromCaret(file: VirtualFile, offset: Int, uncommitted: ChangeSet): CodeMap
+    /** The layer the code itself names. Never guessed. */
+    fun layerOf(file: PsiFile): String? = null
+
+    /** The member that [declaration] belongs to. */
+    fun memberOf(declaration: PsiElement): CodeMember?
+
+    /** The member around [element]. Functions inside a function belong to the member that contains them. */
+    fun enclosingMember(element: PsiElement): CodeMember?
+    fun enclosingClass(element: PsiElement): CodeClass?
+
+    /** Everything a member calls, creates, reads and writes, in the order it runs. */
+    fun outgoingFrom(member: CodeMember, inProject: (PsiElement) -> Boolean): Outgoing
+
+    /** One step of callers, in any language. Stops after [limit] references. */
+    fun findCallers(member: CodeMember, scope: GlobalSearchScope, limit: Int, inProject: (PsiElement) -> Boolean): CallerSearch
+
+    /** The same as [findCallers] for several methods of one name, where that is faster. Null to search each on its own. */
+    fun findCallersTogether(
+        members: List<CodeMember>, project: Project, scope: GlobalSearchScope, limit: Int, inProject: (PsiElement) -> Boolean,
+    ): List<CallerSearch>? = null
+
+    fun findImplementations(member: CodeMember, scope: GlobalSearchScope, limit: Int): Implementations = Implementations(0, emptyList())
+
+    /** What a flow that starts at this method is called. Null when nothing outside the code starts it. */
+    fun entryLabel(member: CodeMember): String? = null
+
+    /** Reasons to look hard. A rule that a language cannot support is left out, and the README says so. */
+    fun reasonsInCode(member: CodeMember): List<String> = emptyList()
+    fun reasonsInChange(old: CodeMember, new: CodeMember): List<String> = emptyList()
+    fun reasonsInChange(old: CodeClass, new: CodeClass): List<String> = emptyList()
 }
 
-/** A map that can grow by one step at a time. Only one step may run at once. */
-interface CodeMap {
-    val model: MapModel
+internal val LANGUAGES = ExtensionPointName.create<LanguageAnalyzer>("dev.codemap.language")
 
-    suspend fun addCallers(id: String)
-    suspend fun addCallees(id: String)
-    suspend fun addImplementations(id: String)
+/** What Code Map can map when the IDE has the plugins for it. */
+internal const val NO_LANGUAGES =
+    "Code Map can map Java, which needs the IDE's Java plugin. This IDE does not have that plugin, or it is turned off, so there is nothing to map."
 
-    /** Every caller of [id], for the list behind a `37 callers` box. */
-    suspend fun listCallers(id: String): List<Caller>
-    suspend fun addCaller(id: String, callerId: String)
+/** The languages this IDE can map, by name. */
+fun languageNames(): List<String> = LANGUAGES.extensionList.map { it.name }
 
-    /** Fills in the flows of [model] and which methods no test reaches. Adds nothing else to the map. */
-    suspend fun findFlows()
+/** For the middle of a sentence, such as "Java or Kotlin". */
+fun anyOf(names: List<String>): String =
+    if (names.size < 2) names.joinToString("") else names.dropLast(1).joinToString(", ") + " or " + names.last()
 
-    /** Adds the steps of a flow that are not on the map yet, with the calls between them. */
-    suspend fun showFlow(id: String)
+/** Whether any language here can map this file. */
+fun canMap(path: String): Boolean = languageFor(path) != null
 
-    /** The code of a member on the map, as the map shows it. Null when it is not there any more or has changed since. */
-    suspend fun sourceOf(id: String): Source?
+internal fun languageFor(path: String): LanguageAnalyzer? = LANGUAGES.extensionList.firstOrNull { it.handles(path) }
 
-    /** Where a member, class or file is in the working code. Null when it is not there any more. */
-    suspend fun locate(id: String): Location?
-}
+internal fun languageOf(element: PsiElement): LanguageAnalyzer? = element.containingFile?.let { languageFor(it.name) }
 
-data class Caller(val id: String, val label: String, val path: String)
+/** The member that [declaration] belongs to, in whatever language it is written. */
+internal fun codeMemberOf(declaration: PsiElement): CodeMember? = languageOf(declaration)?.memberOf(declaration)
 
-/** [calls] lists what it calls in this project. */
-data class Source(val path: String, val hash: String, val code: String, val calls: List<Caller>)
-
-data class Location(val file: VirtualFile, val offset: Int)
-
-sealed interface CaretStart {
-    data class Member(val id: String) : CaretStart
-
-    /** The caret is in a class but outside its methods, so the developer picks one. */
-    data class Choose(val options: List<Option>) : CaretStart
-    data object Nothing : CaretStart
-
-    data class Option(val id: String, val signature: String, val offset: Int)
-}
-
-/** Callers above this number are counted, not drawn. */
-const val MAX_SHOWN_CALLERS = 10
-
-/** A caller search stops after this many references and says so. */
-const val MAX_CALLER_REFERENCES = 500
-
-const val MAX_IMPLEMENTATIONS = 100
-
-/** The search for entry points stops after climbing through this many members and says so. */
-const val MAX_FLOW_MEMBERS = 500
+/** The member around [element], in whatever language it is written. */
+internal fun enclosingMember(element: PsiElement): CodeMember? = languageOf(element)?.enclosingMember(element)
