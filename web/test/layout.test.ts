@@ -5,7 +5,7 @@ import grouped from '../../src/test/resources/maps/two-groups.json';
 import large from '../../src/test/resources/maps/hundred-methods.json';
 import { arrowsAlongEachOther, arrowsOverMethods, joinsOf } from '../src/geometry';
 import { layoutMap, wrap, type Layout, type Rect } from '../src/layout';
-import { middleOf } from '../src/draw';
+import { middleOf, shorten } from '../src/draw';
 import { noteFor } from '../src/popup';
 import { nextBox } from '../src/keys';
 import type { Picture } from '../src/picture';
@@ -331,6 +331,21 @@ test('the pop-up explains methods, lines, classes and the flow, and always says 
 
 test('the mark on a line sits on its longest stretch', () => {
   assert.deepEqual(middleOf([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 60 }, { x: 30, y: 60 }]), { x: 10, y: 30 });
+});
+
+test('an arrow of the selected box stops short of its outline, but keeps every bend', () => {
+  const line = [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 60 }, { x: 50, y: 60 }];
+  assert.deepEqual(shorten(line, 5, 8), [{ x: 5, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 60 }, { x: 42, y: 60 }]);
+  assert.deepEqual(shorten(line, 0, 90).at(-1), { x: 31, y: 60 }, 'a short stretch is never used up');
+});
+
+test('there is room between methods for the outline of a selected one', async () => {
+  for (const model of [small, grouped, large]) {
+    const { members } = await layoutMap(pictureOf(model as MapModel), measure);
+    for (const a of members) for (const b of members) {
+      if (a !== b && a.x < b.x + b.width && b.x < a.x + a.width && b.y > a.y) assert.ok(b.y - (a.y + a.height) >= 8, `${a.member.id} and ${b.member.id}`);
+    }
+  }
 });
 
 test('the mark of an interface or abstract class makes room for itself, and an ordinary class gets none', async () => {

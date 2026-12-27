@@ -1,10 +1,13 @@
 :root {
   --background: #f7f8fa; --surface: #ffffff; --foreground: #000000; --muted: #6c707e;
-  --border: #c9ccd6; --selection: #3574f0;
+  --border: #c9ccd6; --focus: #3574f0;
+  /* Near-black or near-white, because blue, green and red already say what changed. */
+  --selection: #17181a;
   --new: #1f7a3d; --changed: #2f5fc4; --deleted: #a8323a; --flag: #8f5400; --edge: #7a7f8f;
 }
 :root[data-theme='dark'] {
   --new: #6cc287; --changed: #86aaf5; --deleted: #f0868d; --flag: #e8b04f; --edge: #868a96;
+  --selection: #f7f8fa;
 }
 html, body { margin: 0; height: 100%; background: var(--background); color: var(--foreground); }
 /* The IDE's own border colour can be too faint to show a boundary, so it is mixed with the text colour. */
@@ -48,7 +51,10 @@ svg .class-mark text { fill: var(--muted); font: 700 9.5px ui-monospace, Menlo, 
 .edge.crosses-groups .line { stroke-width: 1.75; }
 .edge .count { font-size: 10px; fill: var(--muted); }
 .edge.on, .edge:hover { --stroke: var(--selection); }
-.edge.on .line, .edge:hover .line { stroke-width: 2; }
+.edge.on .line, .edge:hover .line { stroke-width: 2.25; }
+.edge.on .line { marker-end: url(#arrow-on); }
+/* The arrows of a flow have nearly the same colour, so the selected ones stand out by their width. */
+.edge.on.on-flow .line { stroke-width: 3.25; }
 /* A pale colour and not a see-through one, which would add up where arrows share a line. */
 .focused .edge:not(.on):not(:hover):not(.on-flow), .edge.off-flow:not(.on):not(:hover) { --stroke: color-mix(in srgb, var(--edge) 35%, var(--background)); }
 .arrow-head { fill: context-stroke; }
@@ -60,8 +66,12 @@ svg .class-mark text { fill: var(--muted); font: 700 9.5px ui-monospace, Menlo, 
 .member > .box { fill: color-mix(in srgb, var(--accent) 12%, var(--surface)); stroke: var(--accent); }
 .member:hover > .box { fill: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
 .member.status-deleted .name { text-decoration: line-through; }
-.related > .box { stroke: var(--selection); stroke-width: 1.5; }
-.selected > .box { stroke: var(--selection); stroke-width: 2.5; }
+/* Outside the box, which keeps the border that says what changed. */
+.outline { fill: none; stroke: var(--selection); stroke-width: 2.5; pointer-events: none; }
+/* Around the outline while the map is used from the keyboard. */
+.focus-ring { fill: none; stroke: none; stroke-width: 1.5; pointer-events: none; }
+#map.keys:not(.away) .focus-ring { stroke: var(--focus); }
+body:has(#zoom :focus-visible) #map .focus-ring { stroke: none; }
 
 svg .tag text { font-size: 11px; fill: var(--muted); }
 .tag rect { fill: none; stroke: none; }
@@ -88,7 +98,7 @@ svg .tag.step text { fill: var(--surface); font-weight: 600; }
 /* A chosen flow. Hovering or selecting brings a dimmed part back. */
 .off-flow:not(.edge) { opacity: 0.35; }
 .off-flow:not(.edge):is(:hover, .selected, .related) { opacity: 1; }
-.edge.on-flow { --stroke: var(--foreground); }
+.edge.on-flow:not(.on):not(:hover) { --stroke: var(--foreground); }
 
 /* Shown on the box under the pointer and on the selected one. Its menu offers the same. */
 .more { visibility: hidden; }
@@ -112,7 +122,7 @@ svg text.detail.ai-title { font-weight: 600; }
 }
 #zoom button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: none; }
 #zoom button:hover { background: color-mix(in srgb, var(--foreground) 10%, var(--surface)); }
-#zoom button:focus-visible { outline: 2px solid var(--selection); }
+#zoom button:focus-visible { outline: 2px solid var(--focus); }
 #zoom path { fill: none; stroke: var(--foreground); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 
 #popup {

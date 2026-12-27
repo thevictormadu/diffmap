@@ -67,7 +67,12 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
   root.append(svg('defs', {}, svg('marker', {
     id: 'arrow', viewBox: '0 0 8 8', refX: 8, refY: 4, markerWidth: 8, markerHeight: 8,
     orient: 'auto', markerUnits: 'userSpaceOnUse',
-  }, svg('path', { d: 'M0 0 L8 4 L0 8 z', class: 'arrow-head' }))));
+  }, svg('path', { d: 'M0 0 L8 4 L0 8 z', class: 'arrow-head' })),
+  // Its line stops inside the head, so a thick line does not blunt the tip.
+  svg('marker', {
+    id: 'arrow-on', viewBox: '0 0 10 10', refX: 10 - HEAD, refY: 5, markerWidth: 10, markerHeight: 10,
+    orient: 'auto', markerUnits: 'userSpaceOnUse',
+  }, svg('path', { d: 'M0 0 L10 5 L0 10 z', class: 'arrow-head' }))));
 
   for (const { group, x, y, width, height } of layout.groups) {
     const middle = group.collapsed ? y + height / 2 : y + 15;
@@ -146,6 +151,38 @@ function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember):
     ...(member.explanation && lines.length === 0 ? [aiMark(x + width - 16, y, { 'data-in': member.classId })] : []),
     ...(member.moreCallers ? [more('callers', x)] : []),
     ...(member.moreCallees ? [more('callees', x + width)] : []));
+}
+
+/** From the edge of a selected box to the middle of its outline, to the middle of the focus ring, and to where arrows stop. */
+const OUTLINE = 4.25;
+const FOCUS = 6.25;
+const CLEAR = 7.5;
+/** How far the head of a selected box's arrow reaches past its line. */
+const HEAD = 6;
+
+/** What is drawn around the selected box. */
+export function outlineOf(box: SVGRectElement): SVGRectElement[] {
+  const [x, y, width, height, rx] = ['x', 'y', 'width', 'height', 'rx'].map((name) => Number(box.getAttribute(name))) as [number, number, number, number, number];
+  return ([['outline', OUTLINE], ['focus-ring', FOCUS]] as const).map(([name, by]) =>
+    svg('rect', { x: x - by, y: y - by, width: width + 2 * by, height: height + 2 * by, rx: rx + by, class: name }));
+}
+
+/** The line of an arrow. One of the selected box, [on], keeps clear of the outline at the ends that touch it. */
+export const lineOf = (points: Point[], on?: { from: boolean; to: boolean }) =>
+  roundedPath(on ? shorten(points, on.from ? CLEAR : 0, HEAD + (on.to ? CLEAR : 0)) : points);
+
+/** Takes a length off both ends, but never a whole stretch. */
+export function shorten(points: Point[], start: number, end: number): Point[] {
+  const cut = (at: Point, next: Point, by: number): Point => {
+    const length = Math.abs(next.x - at.x) + Math.abs(next.y - at.y);
+    const part = length === 0 ? 0 : Math.min(by, length - 1) / length;
+    return { x: at.x + (next.x - at.x) * part, y: at.y + (next.y - at.y) * part };
+  };
+  if (points.length < 2) return points;
+  const result = [...points];
+  result[0] = cut(points[0]!, points[1]!, start);
+  result[result.length - 1] = cut(points.at(-1)!, result.at(-2)!, end);
+  return result;
 }
 
 function roundedPath(points: Point[]): string {

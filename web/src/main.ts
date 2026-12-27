@@ -1,4 +1,4 @@
-import { drawMap } from './draw';
+import { drawMap, lineOf, outlineOf } from './draw';
 import { nextBox, type Direction } from './keys';
 import { noteFor, Popup } from './popup';
 import { layoutMap, type Layout, type Rect, type TextStyle } from './layout';
@@ -171,9 +171,13 @@ function raiseLit(): void {
 function markSelected(): void {
   const related = new Set<string>();
   let hasArrows = false;
+  const pointsOf = new Map(layout?.edges.map(({ edge, points }) => [edge.id, points]));
   for (const edge of map.querySelectorAll<SVGGElement>('.edge')) {
     const { from, to } = edge.dataset;
     const on = selected !== undefined && (from === selected || to === selected);
+    if (on || edge.classList.contains('on')) {
+      edge.querySelector('.line')!.setAttribute('d', lineOf(pointsOf.get(edge.dataset['edge']!)!, on ? { from: from === selected, to: to === selected } : undefined));
+    }
     edge.classList.toggle('on', on);
     if (on) {
       hasArrows = true;
@@ -182,9 +186,11 @@ function markSelected(): void {
   }
   raiseLit();
   map.classList.toggle('focused', hasArrows);
+  map.querySelectorAll('.outline, .focus-ring').forEach((e) => e.remove());
   for (const box of map.querySelectorAll<SVGGElement>('[data-id]')) {
     const id = box.dataset['id']!;
     box.classList.toggle('selected', id === selected);
+    if (id === selected) box.querySelector<SVGRectElement>('.box')!.after(...outlineOf(box.querySelector('.box')!));
     box.classList.toggle('related', id !== selected && related.has(id));
   }
 }
@@ -233,7 +239,10 @@ map.addEventListener('pointerleave', () => {
   markIn(undefined);
   pointAt(null);
 });
-map.addEventListener('pointerdown', () => popup.close());
+map.addEventListener('pointerdown', () => {
+  popup.close();
+  map.classList.remove('keys');
+});
 map.addEventListener('scroll', () => popup.close());
 
 /** What a click, or Enter, does to a box as a whole. */
@@ -278,6 +287,7 @@ map.addEventListener('contextmenu', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (zoomButtons.contains(event.target as Node)) return; // They have their own use for Enter and Space.
+  if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) map.classList.add('keys');
   const boxes = [...map.querySelectorAll<SVGGElement>('.nav')];
   const current = selected === undefined ? null : find(selected);
   if (event.key.startsWith('Arrow') && !event.metaKey && !event.ctrlKey && !event.altKey) {
@@ -301,6 +311,9 @@ document.addEventListener('keydown', (event) => {
     else send({ type: 'menu', id: selected!, ...point });
   }
 });
+
+/** The focus ring is hidden while another part of the IDE is in use. The IDE's browser cannot be asked whether it has the focus. */
+for (const type of ['focus', 'blur']) window.addEventListener(type, () => map.classList.toggle('away', type === 'blur'));
 
 const zoomButtons = document.getElementById('zoom')!;
 zoomButtons.addEventListener('click', (event) => {

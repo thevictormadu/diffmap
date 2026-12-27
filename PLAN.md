@@ -618,6 +618,20 @@ Asked for after Phase 11. It changes how the map is drawn, not what is on it.
 - In a half-screen panel, before and after: 100 methods 1699 and 1728 px wide, both opening at 44%. Two groups 872 and 880 px, opening at 87% and 86%. A map where one method calls eleven others 746 and 736 px, both at 100%. Laying out takes at most 4 ms longer.
 - Pictures: [before](docs/arrows/before-light.jpg) and [after](docs/arrows/after-light.jpg), [before in dark](docs/arrows/before-dark.jpg) and [after in dark](docs/arrows/after-dark.jpg), [IntelliJ IDEA 2025.3.1](docs/arrows/idea-2025.3.1-dark.png) and [2026.3.2](docs/arrows/idea-2026.3.2-light.png).
 
+### Selection that does not look like a change
+
+Asked for in a side chat after the C# trial. The blue of a selection was almost the blue of a changed method, so an unchanged method next to a selected one looked changed.
+
+- [x] Draw the selected box with a near-white or near-black outline, outside its own border. Its arrows, plus buttons and explanation star have the same colour
+- [x] Leave the border of connected methods as it is
+- [x] Make a selected method's arrows clearly thicker than the others inside a flow
+- [x] Show a blue ring around the outline while the map is used from the keyboard
+
+**Done when:** pictures in both themes show a selected changed method, a selected new method, an unchanged connected method that does not look changed, and a selection inside a flow.
+
+- Methods are 8 px apart, not 6, so the outline has room. Arrows of a selected box stop at the outline. Maps are as wide as before: 100 methods still open at 44%.
+- Pictures: changed in [dark](docs/selection/changed-dark.jpg) and [light](docs/selection/changed-light.jpg), new in [dark](docs/selection/new-dark.jpg) and [light](docs/selection/new-light.jpg), inside a flow in [dark](docs/selection/flow-dark.jpg) and [light](docs/selection/flow-light.jpg), and [from the keyboard](docs/selection/keyboard-dark.jpg).
+
 ### Phase 12: C# in Rider
 
 - [x] Build only a trial: a small ReSharper component that returns the methods, calls and callers of one file to the map

@@ -64,6 +64,8 @@ const FLAG = 19;
 /** How wide the lines shown when zoomed in may get before they wrap. */
 const NEAR_WIDTH = 300;
 const GAP = 6;
+/** Between the methods of a class. Leaves room for the outline of a selected one. */
+const ROW_GAP = 8;
 const PAD = 12;
 const TAG_GAP = 6;
 const TAG_PAD = 6;
@@ -360,7 +362,7 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
       });
       members.push({ member: m, tags, lines, ...row });
       anchors.set(m.id, row);
-      y += row.height + GAP;
+      y += row.height + ROW_GAP;
     }
     for (const nested of classesIn(c.id)) y = place(nested, x + PAD, y, width - 2 * PAD) + GAP;
     box.height = Math.max(HEADER, y - GAP + PAD - top);
