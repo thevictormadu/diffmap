@@ -1,0 +1,124 @@
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
+import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
+plugins {
+    kotlin("jvm") version "2.4.21"
+    kotlin("plugin.serialization") version "2.4.21"
+    id("org.jetbrains.intellij.platform") version "2.20.1"
+}
+
+group = "dev.codemap"
+version = providers.gradleProperty("pluginVersion").get()
+
+repositories {
+    mavenCentral()
+    intellijPlatform { defaultRepositories() }
+}
+
+dependencies {
+    intellijPlatform {
+        intellijIdea(providers.gradleProperty("platformVersion"))
+        bundledPlugin("com.intellij.modules.jcef")
+        testFramework(TestFrameworkType.Platform)
+        pluginVerifier()
+    }
+    testImplementation("junit:junit:4.13.2")
+}
+
+kotlin {
+    jvmToolchain(21)
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_21
+        // 2025.3 ships Kotlin 2.2, so newer library features would be missing at run time.
+        languageVersion = KotlinVersion.KOTLIN_2_2
+        apiVersion = KotlinVersion.KOTLIN_2_2
+        // Otherwise our classes would override every default method of the IDE interfaces they implement.
+        jvmDefault = JvmDefaultMode.NO_COMPATIBILITY
+    }
+}
+
+// --- The map page ---------------------------------------------------------------------------------
+
+/** Finds Node.js, because an IDE opened from the Dock does not see the PATH a terminal sets up. */
+val nodeBin: Provider<String> = providers.gradleProperty("nodeBin").orElse(provider {
+    val onPath = System.getenv("PATH").orEmpty().split(File.pathSeparator).map(::File)
+    val installed = File(System.getProperty("user.home"), ".nvm/versions/node").listFiles().orEmpty()
+        .sortedByDescending { it.name }.map { it.resolve("bin") }
+    (onPath + installed + File("/opt/homebrew/bin") + File("/usr/local/bin"))
+        .firstOrNull { it.resolve("node").canExecute() }?.path
+        ?: error("Node.js 20 or later is needed to build the map page. Set nodeBin in gradle.properties to its bin folder.")
+})
+
+fun Exec.runInWeb(vararg command: String) {
+    workingDir = file("web")
+    val bin = nodeBin.get()
+    environment("PATH", bin + File.pathSeparator + System.getenv("PATH").orEmpty())
+    commandLine(listOf("$bin/${command.first()}") + command.drop(1))
+}
+
+val installWeb = tasks.register<Exec>("installWeb") {
+    description = "Installs the exact web tool versions from package-lock.json."
+    inputs.files("web/package.json", "web/package-lock.json")
+    outputs.file("web/node_modules/.package-lock.json")
+    runInWeb("npm", "ci", "--no-fund", "--no-audit")
+}
+
+val webOutput = layout.buildDirectory.dir("web")
+val buildWeb = tasks.register<Exec>("buildWeb") {
+    description = "Bundles the map into one self-contained page."
+    dependsOn(installWeb)
+    inputs.files("web/build.mjs", "web/package-lock.json").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir("web/src").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(webOutput)
+    runInWeb("node", "build.mjs", "--out", webOutput.get().asFile.path)
+}
+
+val checkWeb = tasks.register<Exec>("checkWeb") {
+    group = "verification"
+    description = "Checks the types of the map page."
+    dependsOn(installWeb)
+    runInWeb("npm", "run", "check")
+}
+
+val testWeb = tasks.register<Exec>("testWeb") {
+    group = "verification"
+    description = "Runs the layout tests."
+    dependsOn(installWeb)
+    runInWeb("npm", "test")
+}
+
+sourceSets.main { resources.srcDir(files(webOutput).builtBy(buildWeb)) }
+tasks.check { dependsOn(checkWeb, testWeb) }
+
+// --- The plugin -----------------------------------------------------------------------------------
+
+intellijPlatform {
+    pluginConfiguration {
+        ideaVersion {
+            sinceBuild = "253.29346"
+            untilBuild = provider { null }
+        }
+    }
+    pluginVerification {
+        ides {
+            create(IntelliJPlatformType.IntellijIdea, providers.gradleProperty("platformVersion"))
+            providers.gradleProperty("localIde").orNull?.let { local(file(it)) }
+        }
+    }
+}
+
+/** Shows the Swing tree, as if the IDE had no web browser. */
+intellijPlatformTesting.runIde.register("runIdeWithoutBrowser") {
+    task { systemProperty("ide.browser.jcef.enabled", "false") }
+}
+
+/** Runs the plugin in an IDE that is already installed: -PlocalIde="/Applications/IntelliJ IDEA.app". */
+providers.gradleProperty("localIde").orNull?.let { path ->
+    intellijPlatformTesting.runIde.register("runLocalIde") { localPath = file(path) }
+}
+
+// Without this the verifier downloads unrelated Marketplace plugins.
+tasks.verifyPlugin { offline = true }

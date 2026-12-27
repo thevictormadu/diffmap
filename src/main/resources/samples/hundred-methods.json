@@ -1,0 +1,2930 @@
+{
+ "files": [
+  {
+   "id": "src/main/java/shop/OrderController.java",
+   "path": "src/main/java/shop/OrderController.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/OrderService.java",
+   "path": "src/main/java/shop/OrderService.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/OrderRepository.java",
+   "path": "src/main/java/shop/OrderRepository.java",
+   "status": "existing"
+  },
+  {
+   "id": "src/main/java/shop/InvoiceController.java",
+   "path": "src/main/java/shop/InvoiceController.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/InvoiceService.java",
+   "path": "src/main/java/shop/InvoiceService.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/InvoiceRepository.java",
+   "path": "src/main/java/shop/InvoiceRepository.java",
+   "status": "existing"
+  },
+  {
+   "id": "src/main/java/shop/CustomerController.java",
+   "path": "src/main/java/shop/CustomerController.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/CustomerService.java",
+   "path": "src/main/java/shop/CustomerService.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/CustomerRepository.java",
+   "path": "src/main/java/shop/CustomerRepository.java",
+   "status": "existing"
+  },
+  {
+   "id": "src/main/java/shop/ProductController.java",
+   "path": "src/main/java/shop/ProductController.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/ProductService.java",
+   "path": "src/main/java/shop/ProductService.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/ProductRepository.java",
+   "path": "src/main/java/shop/ProductRepository.java",
+   "status": "existing"
+  },
+  {
+   "id": "src/main/java/shop/ShipmentController.java",
+   "path": "src/main/java/shop/ShipmentController.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/ShipmentService.java",
+   "path": "src/main/java/shop/ShipmentService.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/ShipmentRepository.java",
+   "path": "src/main/java/shop/ShipmentRepository.java",
+   "status": "existing"
+  },
+  {
+   "id": "src/main/java/shop/PaymentController.java",
+   "path": "src/main/java/shop/PaymentController.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/PaymentService.java",
+   "path": "src/main/java/shop/PaymentService.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/PaymentRepository.java",
+   "path": "src/main/java/shop/PaymentRepository.java",
+   "status": "existing"
+  },
+  {
+   "id": "src/main/java/shop/ReportController.java",
+   "path": "src/main/java/shop/ReportController.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/ReportService.java",
+   "path": "src/main/java/shop/ReportService.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/ReportRepository.java",
+   "path": "src/main/java/shop/ReportRepository.java",
+   "status": "existing"
+  },
+  {
+   "id": "src/main/java/shop/RefundController.java",
+   "path": "src/main/java/shop/RefundController.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/RefundService.java",
+   "path": "src/main/java/shop/RefundService.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/RefundRepository.java",
+   "path": "src/main/java/shop/RefundRepository.java",
+   "status": "existing"
+  },
+  {
+   "id": "src/main/java/shop/AuditLog.java",
+   "path": "src/main/java/shop/AuditLog.java",
+   "status": "changed"
+  },
+  {
+   "id": "src/main/java/shop/Money.java",
+   "path": "src/main/java/shop/Money.java",
+   "status": "new"
+  },
+  {
+   "id": "src/main/java/shop/EventPublisher.java",
+   "path": "src/main/java/shop/EventPublisher.java",
+   "status": "existing"
+  },
+  {
+   "id": "src/main/java/shop/RetryPolicy.java",
+   "path": "src/main/java/shop/RetryPolicy.java",
+   "status": "new"
+  }
+ ],
+ "classes": [
+  {
+   "id": "shop.OrderController",
+   "fileId": "src/main/java/shop/OrderController.java",
+   "parentClassId": null,
+   "name": "OrderController",
+   "kind": "class"
+  },
+  {
+   "id": "shop.OrderService",
+   "fileId": "src/main/java/shop/OrderService.java",
+   "parentClassId": null,
+   "name": "OrderService",
+   "kind": "class"
+  },
+  {
+   "id": "shop.OrderRules",
+   "fileId": "src/main/java/shop/OrderService.java",
+   "parentClassId": null,
+   "name": "OrderRules",
+   "kind": "class"
+  },
+  {
+   "id": "shop.OrderRepository",
+   "fileId": "src/main/java/shop/OrderRepository.java",
+   "parentClassId": null,
+   "name": "OrderRepository",
+   "kind": "interface"
+  },
+  {
+   "id": "shop.InvoiceController",
+   "fileId": "src/main/java/shop/InvoiceController.java",
+   "parentClassId": null,
+   "name": "InvoiceController",
+   "kind": "class"
+  },
+  {
+   "id": "shop.InvoiceService",
+   "fileId": "src/main/java/shop/InvoiceService.java",
+   "parentClassId": null,
+   "name": "InvoiceService",
+   "kind": "class"
+  },
+  {
+   "id": "shop.InvoiceRules",
+   "fileId": "src/main/java/shop/InvoiceService.java",
+   "parentClassId": null,
+   "name": "InvoiceRules",
+   "kind": "class"
+  },
+  {
+   "id": "shop.InvoiceRepository",
+   "fileId": "src/main/java/shop/InvoiceRepository.java",
+   "parentClassId": null,
+   "name": "InvoiceRepository",
+   "kind": "interface"
+  },
+  {
+   "id": "shop.CustomerController",
+   "fileId": "src/main/java/shop/CustomerController.java",
+   "parentClassId": null,
+   "name": "CustomerController",
+   "kind": "class"
+  },
+  {
+   "id": "shop.CustomerService",
+   "fileId": "src/main/java/shop/CustomerService.java",
+   "parentClassId": null,
+   "name": "CustomerService",
+   "kind": "class"
+  },
+  {
+   "id": "shop.CustomerRules",
+   "fileId": "src/main/java/shop/CustomerService.java",
+   "parentClassId": null,
+   "name": "CustomerRules",
+   "kind": "class"
+  },
+  {
+   "id": "shop.CustomerRepository",
+   "fileId": "src/main/java/shop/CustomerRepository.java",
+   "parentClassId": null,
+   "name": "CustomerRepository",
+   "kind": "interface"
+  },
+  {
+   "id": "shop.ProductController",
+   "fileId": "src/main/java/shop/ProductController.java",
+   "parentClassId": null,
+   "name": "ProductController",
+   "kind": "class"
+  },
+  {
+   "id": "shop.ProductService",
+   "fileId": "src/main/java/shop/ProductService.java",
+   "parentClassId": null,
+   "name": "ProductService",
+   "kind": "class"
+  },
+  {
+   "id": "shop.ProductRules",
+   "fileId": "src/main/java/shop/ProductService.java",
+   "parentClassId": null,
+   "name": "ProductRules",
+   "kind": "class"
+  },
+  {
+   "id": "shop.ProductRepository",
+   "fileId": "src/main/java/shop/ProductRepository.java",
+   "parentClassId": null,
+   "name": "ProductRepository",
+   "kind": "interface"
+  },
+  {
+   "id": "shop.ShipmentController",
+   "fileId": "src/main/java/shop/ShipmentController.java",
+   "parentClassId": null,
+   "name": "ShipmentController",
+   "kind": "class"
+  },
+  {
+   "id": "shop.ShipmentService",
+   "fileId": "src/main/java/shop/ShipmentService.java",
+   "parentClassId": null,
+   "name": "ShipmentService",
+   "kind": "class"
+  },
+  {
+   "id": "shop.ShipmentRules",
+   "fileId": "src/main/java/shop/ShipmentService.java",
+   "parentClassId": null,
+   "name": "ShipmentRules",
+   "kind": "class"
+  },
+  {
+   "id": "shop.ShipmentRepository",
+   "fileId": "src/main/java/shop/ShipmentRepository.java",
+   "parentClassId": null,
+   "name": "ShipmentRepository",
+   "kind": "interface"
+  },
+  {
+   "id": "shop.PaymentController",
+   "fileId": "src/main/java/shop/PaymentController.java",
+   "parentClassId": null,
+   "name": "PaymentController",
+   "kind": "class"
+  },
+  {
+   "id": "shop.PaymentService",
+   "fileId": "src/main/java/shop/PaymentService.java",
+   "parentClassId": null,
+   "name": "PaymentService",
+   "kind": "class"
+  },
+  {
+   "id": "shop.PaymentRules",
+   "fileId": "src/main/java/shop/PaymentService.java",
+   "parentClassId": null,
+   "name": "PaymentRules",
+   "kind": "class"
+  },
+  {
+   "id": "shop.PaymentRepository",
+   "fileId": "src/main/java/shop/PaymentRepository.java",
+   "parentClassId": null,
+   "name": "PaymentRepository",
+   "kind": "interface"
+  },
+  {
+   "id": "shop.ReportController",
+   "fileId": "src/main/java/shop/ReportController.java",
+   "parentClassId": null,
+   "name": "ReportController",
+   "kind": "class"
+  },
+  {
+   "id": "shop.ReportService",
+   "fileId": "src/main/java/shop/ReportService.java",
+   "parentClassId": null,
+   "name": "ReportService",
+   "kind": "class"
+  },
+  {
+   "id": "shop.ReportRules",
+   "fileId": "src/main/java/shop/ReportService.java",
+   "parentClassId": null,
+   "name": "ReportRules",
+   "kind": "class"
+  },
+  {
+   "id": "shop.ReportRepository",
+   "fileId": "src/main/java/shop/ReportRepository.java",
+   "parentClassId": null,
+   "name": "ReportRepository",
+   "kind": "interface"
+  },
+  {
+   "id": "shop.RefundController",
+   "fileId": "src/main/java/shop/RefundController.java",
+   "parentClassId": null,
+   "name": "RefundController",
+   "kind": "class"
+  },
+  {
+   "id": "shop.RefundService",
+   "fileId": "src/main/java/shop/RefundService.java",
+   "parentClassId": null,
+   "name": "RefundService",
+   "kind": "class"
+  },
+  {
+   "id": "shop.RefundRules",
+   "fileId": "src/main/java/shop/RefundService.java",
+   "parentClassId": null,
+   "name": "RefundRules",
+   "kind": "class"
+  },
+  {
+   "id": "shop.RefundRepository",
+   "fileId": "src/main/java/shop/RefundRepository.java",
+   "parentClassId": null,
+   "name": "RefundRepository",
+   "kind": "interface"
+  },
+  {
+   "id": "shop.AuditLog",
+   "fileId": "src/main/java/shop/AuditLog.java",
+   "parentClassId": null,
+   "name": "AuditLog",
+   "kind": "class"
+  },
+  {
+   "id": "shop.Money",
+   "fileId": "src/main/java/shop/Money.java",
+   "parentClassId": null,
+   "name": "Money",
+   "kind": "record"
+  },
+  {
+   "id": "shop.EventPublisher",
+   "fileId": "src/main/java/shop/EventPublisher.java",
+   "parentClassId": null,
+   "name": "EventPublisher",
+   "kind": "class"
+  },
+  {
+   "id": "shop.RetryPolicy",
+   "fileId": "src/main/java/shop/RetryPolicy.java",
+   "parentClassId": null,
+   "name": "RetryPolicy",
+   "kind": "class"
+  },
+  {
+   "id": "shop.RetryPolicy.Backoff",
+   "fileId": "src/main/java/shop/RetryPolicy.java",
+   "parentClassId": "shop.RetryPolicy",
+   "name": "Backoff",
+   "kind": "class"
+  }
+ ],
+ "members": [
+  {
+   "id": "shop.OrderController#createOrder(Request)",
+   "classId": "shop.OrderController",
+   "kind": "method",
+   "signature": "createOrder(Request)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.OrderController#findOrder(long)",
+   "classId": "shop.OrderController",
+   "kind": "method",
+   "signature": "findOrder(long)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.OrderController#cancelOrder(long)",
+   "classId": "shop.OrderController",
+   "kind": "method",
+   "signature": "cancelOrder(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.OrderService#create(Order)",
+   "classId": "shop.OrderService",
+   "kind": "method",
+   "signature": "create(Order)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.OrderService#find(long)",
+   "classId": "shop.OrderService",
+   "kind": "method",
+   "signature": "find(long)",
+   "status": "deleted",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.OrderService#cancel(long)",
+   "classId": "shop.OrderService",
+   "kind": "method",
+   "signature": "cancel(long)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.OrderRules#validate(Order)",
+   "classId": "shop.OrderRules",
+   "kind": "method",
+   "signature": "validate(Order)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.OrderRules#normalise(Order)",
+   "classId": "shop.OrderRules",
+   "kind": "method",
+   "signature": "normalise(Order)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.OrderRepository#save(Order)",
+   "classId": "shop.OrderRepository",
+   "kind": "method",
+   "signature": "save(Order)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.OrderRepository#findById(long)",
+   "classId": "shop.OrderRepository",
+   "kind": "method",
+   "signature": "findById(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.OrderRepository#delete(long)",
+   "classId": "shop.OrderRepository",
+   "kind": "method",
+   "signature": "delete(long)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.InvoiceController#createInvoice(Request)",
+   "classId": "shop.InvoiceController",
+   "kind": "method",
+   "signature": "createInvoice(Request)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.InvoiceController#findInvoice(long)",
+   "classId": "shop.InvoiceController",
+   "kind": "method",
+   "signature": "findInvoice(long)",
+   "status": "deleted",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.InvoiceController#cancelInvoice(long)",
+   "classId": "shop.InvoiceController",
+   "kind": "method",
+   "signature": "cancelInvoice(long)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.InvoiceService#create(Invoice)",
+   "classId": "shop.InvoiceService",
+   "kind": "method",
+   "signature": "create(Invoice)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.InvoiceService#find(long)",
+   "classId": "shop.InvoiceService",
+   "kind": "method",
+   "signature": "find(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.InvoiceService#cancel(long)",
+   "classId": "shop.InvoiceService",
+   "kind": "method",
+   "signature": "cancel(long)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.InvoiceRules#validate(Invoice)",
+   "classId": "shop.InvoiceRules",
+   "kind": "method",
+   "signature": "validate(Invoice)",
+   "status": "deleted",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.InvoiceRules#normalise(Invoice)",
+   "classId": "shop.InvoiceRules",
+   "kind": "method",
+   "signature": "normalise(Invoice)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.InvoiceRepository#save(Invoice)",
+   "classId": "shop.InvoiceRepository",
+   "kind": "method",
+   "signature": "save(Invoice)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.InvoiceRepository#findById(long)",
+   "classId": "shop.InvoiceRepository",
+   "kind": "method",
+   "signature": "findById(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.InvoiceRepository#delete(long)",
+   "classId": "shop.InvoiceRepository",
+   "kind": "method",
+   "signature": "delete(long)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.CustomerController#createCustomer(Request)",
+   "classId": "shop.CustomerController",
+   "kind": "method",
+   "signature": "createCustomer(Request)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.CustomerController#findCustomer(long)",
+   "classId": "shop.CustomerController",
+   "kind": "method",
+   "signature": "findCustomer(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.CustomerController#cancelCustomer(long)",
+   "classId": "shop.CustomerController",
+   "kind": "method",
+   "signature": "cancelCustomer(long)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.CustomerService#create(Customer)",
+   "classId": "shop.CustomerService",
+   "kind": "method",
+   "signature": "create(Customer)",
+   "status": "deleted",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.CustomerService#find(long)",
+   "classId": "shop.CustomerService",
+   "kind": "method",
+   "signature": "find(long)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.CustomerService#cancel(long)",
+   "classId": "shop.CustomerService",
+   "kind": "method",
+   "signature": "cancel(long)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.CustomerRules#validate(Customer)",
+   "classId": "shop.CustomerRules",
+   "kind": "method",
+   "signature": "validate(Customer)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.CustomerRules#normalise(Customer)",
+   "classId": "shop.CustomerRules",
+   "kind": "method",
+   "signature": "normalise(Customer)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.CustomerRepository#save(Customer)",
+   "classId": "shop.CustomerRepository",
+   "kind": "method",
+   "signature": "save(Customer)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.CustomerRepository#findById(long)",
+   "classId": "shop.CustomerRepository",
+   "kind": "method",
+   "signature": "findById(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.CustomerRepository#delete(long)",
+   "classId": "shop.CustomerRepository",
+   "kind": "method",
+   "signature": "delete(long)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ProductController#createProduct(Request)",
+   "classId": "shop.ProductController",
+   "kind": "method",
+   "signature": "createProduct(Request)",
+   "status": "deleted",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ProductController#findProduct(long)",
+   "classId": "shop.ProductController",
+   "kind": "method",
+   "signature": "findProduct(long)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ProductController#cancelProduct(long)",
+   "classId": "shop.ProductController",
+   "kind": "method",
+   "signature": "cancelProduct(long)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ProductService#create(Product)",
+   "classId": "shop.ProductService",
+   "kind": "method",
+   "signature": "create(Product)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ProductService#find(long)",
+   "classId": "shop.ProductService",
+   "kind": "method",
+   "signature": "find(long)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ProductService#cancel(long)",
+   "classId": "shop.ProductService",
+   "kind": "method",
+   "signature": "cancel(long)",
+   "status": "deleted",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ProductRules#validate(Product)",
+   "classId": "shop.ProductRules",
+   "kind": "method",
+   "signature": "validate(Product)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ProductRules#normalise(Product)",
+   "classId": "shop.ProductRules",
+   "kind": "method",
+   "signature": "normalise(Product)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ProductRepository#save(Product)",
+   "classId": "shop.ProductRepository",
+   "kind": "method",
+   "signature": "save(Product)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ProductRepository#findById(long)",
+   "classId": "shop.ProductRepository",
+   "kind": "method",
+   "signature": "findById(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ProductRepository#delete(long)",
+   "classId": "shop.ProductRepository",
+   "kind": "method",
+   "signature": "delete(long)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ShipmentController#createShipment(Request)",
+   "classId": "shop.ShipmentController",
+   "kind": "method",
+   "signature": "createShipment(Request)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ShipmentController#findShipment(long)",
+   "classId": "shop.ShipmentController",
+   "kind": "method",
+   "signature": "findShipment(long)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ShipmentController#cancelShipment(long)",
+   "classId": "shop.ShipmentController",
+   "kind": "method",
+   "signature": "cancelShipment(long)",
+   "status": "deleted",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ShipmentService#create(Shipment)",
+   "classId": "shop.ShipmentService",
+   "kind": "method",
+   "signature": "create(Shipment)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ShipmentService#find(long)",
+   "classId": "shop.ShipmentService",
+   "kind": "method",
+   "signature": "find(long)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ShipmentService#cancel(long)",
+   "classId": "shop.ShipmentService",
+   "kind": "method",
+   "signature": "cancel(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ShipmentRules#validate(Shipment)",
+   "classId": "shop.ShipmentRules",
+   "kind": "method",
+   "signature": "validate(Shipment)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ShipmentRules#normalise(Shipment)",
+   "classId": "shop.ShipmentRules",
+   "kind": "method",
+   "signature": "normalise(Shipment)",
+   "status": "deleted",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ShipmentRepository#save(Shipment)",
+   "classId": "shop.ShipmentRepository",
+   "kind": "method",
+   "signature": "save(Shipment)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ShipmentRepository#findById(long)",
+   "classId": "shop.ShipmentRepository",
+   "kind": "method",
+   "signature": "findById(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ShipmentRepository#delete(long)",
+   "classId": "shop.ShipmentRepository",
+   "kind": "method",
+   "signature": "delete(long)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.PaymentController#createPayment(Request)",
+   "classId": "shop.PaymentController",
+   "kind": "method",
+   "signature": "createPayment(Request)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.PaymentController#findPayment(long)",
+   "classId": "shop.PaymentController",
+   "kind": "method",
+   "signature": "findPayment(long)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.PaymentController#cancelPayment(long)",
+   "classId": "shop.PaymentController",
+   "kind": "method",
+   "signature": "cancelPayment(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.PaymentService#create(Payment)",
+   "classId": "shop.PaymentService",
+   "kind": "method",
+   "signature": "create(Payment)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.PaymentService#find(long)",
+   "classId": "shop.PaymentService",
+   "kind": "method",
+   "signature": "find(long)",
+   "status": "deleted",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.PaymentService#cancel(long)",
+   "classId": "shop.PaymentService",
+   "kind": "method",
+   "signature": "cancel(long)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.PaymentRules#validate(Payment)",
+   "classId": "shop.PaymentRules",
+   "kind": "method",
+   "signature": "validate(Payment)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.PaymentRules#normalise(Payment)",
+   "classId": "shop.PaymentRules",
+   "kind": "method",
+   "signature": "normalise(Payment)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.PaymentRepository#save(Payment)",
+   "classId": "shop.PaymentRepository",
+   "kind": "method",
+   "signature": "save(Payment)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.PaymentRepository#findById(long)",
+   "classId": "shop.PaymentRepository",
+   "kind": "method",
+   "signature": "findById(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.PaymentRepository#delete(long)",
+   "classId": "shop.PaymentRepository",
+   "kind": "method",
+   "signature": "delete(long)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ReportController#createReport(Request)",
+   "classId": "shop.ReportController",
+   "kind": "method",
+   "signature": "createReport(Request)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ReportController#findReport(long)",
+   "classId": "shop.ReportController",
+   "kind": "method",
+   "signature": "findReport(long)",
+   "status": "deleted",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ReportController#cancelReport(long)",
+   "classId": "shop.ReportController",
+   "kind": "method",
+   "signature": "cancelReport(long)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ReportService#create(Report)",
+   "classId": "shop.ReportService",
+   "kind": "method",
+   "signature": "create(Report)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ReportService#find(long)",
+   "classId": "shop.ReportService",
+   "kind": "method",
+   "signature": "find(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ReportService#cancel(long)",
+   "classId": "shop.ReportService",
+   "kind": "method",
+   "signature": "cancel(long)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ReportRules#validate(Report)",
+   "classId": "shop.ReportRules",
+   "kind": "method",
+   "signature": "validate(Report)",
+   "status": "deleted",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ReportRules#normalise(Report)",
+   "classId": "shop.ReportRules",
+   "kind": "method",
+   "signature": "normalise(Report)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ReportRepository#save(Report)",
+   "classId": "shop.ReportRepository",
+   "kind": "method",
+   "signature": "save(Report)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ReportRepository#findById(long)",
+   "classId": "shop.ReportRepository",
+   "kind": "method",
+   "signature": "findById(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.ReportRepository#delete(long)",
+   "classId": "shop.ReportRepository",
+   "kind": "method",
+   "signature": "delete(long)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RefundController#createRefund(Request)",
+   "classId": "shop.RefundController",
+   "kind": "method",
+   "signature": "createRefund(Request)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RefundController#findRefund(long)",
+   "classId": "shop.RefundController",
+   "kind": "method",
+   "signature": "findRefund(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RefundController#cancelRefund(long)",
+   "classId": "shop.RefundController",
+   "kind": "method",
+   "signature": "cancelRefund(long)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RefundService#create(Refund)",
+   "classId": "shop.RefundService",
+   "kind": "method",
+   "signature": "create(Refund)",
+   "status": "deleted",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RefundService#find(long)",
+   "classId": "shop.RefundService",
+   "kind": "method",
+   "signature": "find(long)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RefundService#cancel(long)",
+   "classId": "shop.RefundService",
+   "kind": "method",
+   "signature": "cancel(long)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RefundRules#validate(Refund)",
+   "classId": "shop.RefundRules",
+   "kind": "method",
+   "signature": "validate(Refund)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RefundRules#normalise(Refund)",
+   "classId": "shop.RefundRules",
+   "kind": "method",
+   "signature": "normalise(Refund)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RefundRepository#save(Refund)",
+   "classId": "shop.RefundRepository",
+   "kind": "method",
+   "signature": "save(Refund)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RefundRepository#findById(long)",
+   "classId": "shop.RefundRepository",
+   "kind": "method",
+   "signature": "findById(long)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RefundRepository#delete(long)",
+   "classId": "shop.RefundRepository",
+   "kind": "method",
+   "signature": "delete(long)",
+   "status": "existing",
+   "attention": {
+    "level": "look_hard",
+    "reasons": [
+     "Writes to database"
+    ]
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.AuditLog#record(String)",
+   "classId": "shop.AuditLog",
+   "kind": "method",
+   "signature": "record(String)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.AuditLog#flush()",
+   "classId": "shop.AuditLog",
+   "kind": "method",
+   "signature": "flush()",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.AuditLog#format(String)",
+   "classId": "shop.AuditLog",
+   "kind": "method",
+   "signature": "format(String)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.Money#plus(Money)",
+   "classId": "shop.Money",
+   "kind": "method",
+   "signature": "plus(Money)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.Money#times(int)",
+   "classId": "shop.Money",
+   "kind": "method",
+   "signature": "times(int)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.Money#round()",
+   "classId": "shop.Money",
+   "kind": "method",
+   "signature": "round()",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.EventPublisher#publish(Event)",
+   "classId": "shop.EventPublisher",
+   "kind": "method",
+   "signature": "publish(Event)",
+   "status": "existing",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.EventPublisher#retry(Event)",
+   "classId": "shop.EventPublisher",
+   "kind": "method",
+   "signature": "retry(Event)",
+   "status": "changed",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RetryPolicy#run(Runnable)",
+   "classId": "shop.RetryPolicy",
+   "kind": "method",
+   "signature": "run(Runnable)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RetryPolicy#shouldRetry(int)",
+   "classId": "shop.RetryPolicy",
+   "kind": "method",
+   "signature": "shouldRetry(int)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RetryPolicy.Backoff#next(int)",
+   "classId": "shop.RetryPolicy.Backoff",
+   "kind": "method",
+   "signature": "next(int)",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  },
+  {
+   "id": "shop.RetryPolicy.Backoff#reset()",
+   "classId": "shop.RetryPolicy.Backoff",
+   "kind": "method",
+   "signature": "reset()",
+   "status": "new",
+   "attention": {
+    "level": "normal",
+    "reasons": []
+   },
+   "contentHash": ""
+  }
+ ],
+ "edges": [
+  {
+   "from": "shop.OrderController#createOrder(Request)",
+   "to": "shop.OrderService#create(Order)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.OrderController#findOrder(long)",
+   "to": "shop.OrderService#find(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.OrderController#cancelOrder(long)",
+   "to": "shop.OrderService#cancel(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.OrderService#create(Order)",
+   "to": "shop.OrderRules#validate(Order)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.OrderService#create(Order)",
+   "to": "shop.OrderRepository#save(Order)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.OrderService#create(Order)",
+   "to": "shop.EventPublisher#publish(Event)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 3,
+   "context": null,
+   "callSites": [
+    {
+     "line": 13
+    }
+   ]
+  },
+  {
+   "from": "shop.OrderService#find(long)",
+   "to": "shop.OrderRepository#findById(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.OrderService#cancel(long)",
+   "to": "shop.OrderRepository#delete(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.OrderService#cancel(long)",
+   "to": "shop.AuditLog#record(String)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.OrderRules#validate(Order)",
+   "to": "shop.OrderRules#normalise(Order)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.OrderRules#normalise(Order)",
+   "to": "shop.Money#round()",
+   "kind": "calls",
+   "certainty": "possible",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.OrderService#create(Order)",
+   "to": "shop.InvoiceService#find(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 4,
+   "context": null,
+   "callSites": [
+    {
+     "line": 14
+    }
+   ]
+  },
+  {
+   "from": "shop.InvoiceController#createInvoice(Request)",
+   "to": "shop.InvoiceService#create(Invoice)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.InvoiceController#findInvoice(long)",
+   "to": "shop.InvoiceService#find(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.InvoiceController#cancelInvoice(long)",
+   "to": "shop.InvoiceService#cancel(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.InvoiceService#create(Invoice)",
+   "to": "shop.InvoiceRules#validate(Invoice)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.InvoiceService#create(Invoice)",
+   "to": "shop.InvoiceRepository#save(Invoice)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.InvoiceService#create(Invoice)",
+   "to": "shop.EventPublisher#publish(Event)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 3,
+   "context": null,
+   "callSites": [
+    {
+     "line": 13
+    }
+   ]
+  },
+  {
+   "from": "shop.InvoiceService#find(long)",
+   "to": "shop.InvoiceRepository#findById(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.InvoiceService#cancel(long)",
+   "to": "shop.InvoiceRepository#delete(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.InvoiceService#cancel(long)",
+   "to": "shop.AuditLog#record(String)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.InvoiceRules#validate(Invoice)",
+   "to": "shop.InvoiceRules#normalise(Invoice)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.CustomerController#createCustomer(Request)",
+   "to": "shop.CustomerService#create(Customer)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.CustomerController#findCustomer(long)",
+   "to": "shop.CustomerService#find(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.CustomerController#cancelCustomer(long)",
+   "to": "shop.CustomerService#cancel(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.CustomerService#create(Customer)",
+   "to": "shop.CustomerRules#validate(Customer)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.CustomerService#create(Customer)",
+   "to": "shop.CustomerRepository#save(Customer)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.CustomerService#create(Customer)",
+   "to": "shop.EventPublisher#publish(Event)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 3,
+   "context": null,
+   "callSites": [
+    {
+     "line": 13
+    }
+   ]
+  },
+  {
+   "from": "shop.CustomerService#find(long)",
+   "to": "shop.CustomerRepository#findById(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.CustomerService#cancel(long)",
+   "to": "shop.CustomerRepository#delete(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.CustomerService#cancel(long)",
+   "to": "shop.AuditLog#record(String)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.CustomerRules#validate(Customer)",
+   "to": "shop.CustomerRules#normalise(Customer)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.CustomerRules#normalise(Customer)",
+   "to": "shop.Money#round()",
+   "kind": "calls",
+   "certainty": "possible",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ProductController#createProduct(Request)",
+   "to": "shop.ProductService#create(Product)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ProductController#findProduct(long)",
+   "to": "shop.ProductService#find(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ProductController#cancelProduct(long)",
+   "to": "shop.ProductService#cancel(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ProductService#create(Product)",
+   "to": "shop.ProductRules#validate(Product)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ProductService#create(Product)",
+   "to": "shop.ProductRepository#save(Product)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.ProductService#create(Product)",
+   "to": "shop.EventPublisher#publish(Event)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 3,
+   "context": null,
+   "callSites": [
+    {
+     "line": 13
+    }
+   ]
+  },
+  {
+   "from": "shop.ProductService#find(long)",
+   "to": "shop.ProductRepository#findById(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ProductService#cancel(long)",
+   "to": "shop.ProductRepository#delete(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ProductService#cancel(long)",
+   "to": "shop.AuditLog#record(String)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.ProductRules#validate(Product)",
+   "to": "shop.ProductRules#normalise(Product)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ProductService#create(Product)",
+   "to": "shop.ShipmentService#find(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 4,
+   "context": null,
+   "callSites": [
+    {
+     "line": 14
+    }
+   ]
+  },
+  {
+   "from": "shop.ShipmentController#createShipment(Request)",
+   "to": "shop.ShipmentService#create(Shipment)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ShipmentController#findShipment(long)",
+   "to": "shop.ShipmentService#find(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ShipmentController#cancelShipment(long)",
+   "to": "shop.ShipmentService#cancel(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ShipmentService#create(Shipment)",
+   "to": "shop.ShipmentRules#validate(Shipment)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ShipmentService#create(Shipment)",
+   "to": "shop.ShipmentRepository#save(Shipment)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.ShipmentService#create(Shipment)",
+   "to": "shop.EventPublisher#publish(Event)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 3,
+   "context": null,
+   "callSites": [
+    {
+     "line": 13
+    }
+   ]
+  },
+  {
+   "from": "shop.ShipmentService#find(long)",
+   "to": "shop.ShipmentRepository#findById(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ShipmentService#cancel(long)",
+   "to": "shop.ShipmentRepository#delete(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ShipmentService#cancel(long)",
+   "to": "shop.AuditLog#record(String)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.ShipmentRules#validate(Shipment)",
+   "to": "shop.ShipmentRules#normalise(Shipment)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ShipmentRules#normalise(Shipment)",
+   "to": "shop.Money#round()",
+   "kind": "calls",
+   "certainty": "possible",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.PaymentController#createPayment(Request)",
+   "to": "shop.PaymentService#create(Payment)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.PaymentController#findPayment(long)",
+   "to": "shop.PaymentService#find(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.PaymentController#cancelPayment(long)",
+   "to": "shop.PaymentService#cancel(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.PaymentService#create(Payment)",
+   "to": "shop.PaymentRules#validate(Payment)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.PaymentService#create(Payment)",
+   "to": "shop.PaymentRepository#save(Payment)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.PaymentService#create(Payment)",
+   "to": "shop.EventPublisher#publish(Event)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 3,
+   "context": null,
+   "callSites": [
+    {
+     "line": 13
+    }
+   ]
+  },
+  {
+   "from": "shop.PaymentService#find(long)",
+   "to": "shop.PaymentRepository#findById(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.PaymentService#cancel(long)",
+   "to": "shop.PaymentRepository#delete(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.PaymentService#cancel(long)",
+   "to": "shop.AuditLog#record(String)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.PaymentRules#validate(Payment)",
+   "to": "shop.PaymentRules#normalise(Payment)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ReportController#createReport(Request)",
+   "to": "shop.ReportService#create(Report)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ReportController#findReport(long)",
+   "to": "shop.ReportService#find(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ReportController#cancelReport(long)",
+   "to": "shop.ReportService#cancel(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ReportService#create(Report)",
+   "to": "shop.ReportRules#validate(Report)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ReportService#create(Report)",
+   "to": "shop.ReportRepository#save(Report)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.ReportService#create(Report)",
+   "to": "shop.EventPublisher#publish(Event)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 3,
+   "context": null,
+   "callSites": [
+    {
+     "line": 13
+    }
+   ]
+  },
+  {
+   "from": "shop.ReportService#find(long)",
+   "to": "shop.ReportRepository#findById(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ReportService#cancel(long)",
+   "to": "shop.ReportRepository#delete(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ReportService#cancel(long)",
+   "to": "shop.AuditLog#record(String)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.ReportRules#validate(Report)",
+   "to": "shop.ReportRules#normalise(Report)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ReportRules#normalise(Report)",
+   "to": "shop.Money#round()",
+   "kind": "calls",
+   "certainty": "possible",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.ReportService#create(Report)",
+   "to": "shop.RefundService#find(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 4,
+   "context": null,
+   "callSites": [
+    {
+     "line": 14
+    }
+   ]
+  },
+  {
+   "from": "shop.RefundController#createRefund(Request)",
+   "to": "shop.RefundService#create(Refund)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.RefundController#findRefund(long)",
+   "to": "shop.RefundService#find(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.RefundController#cancelRefund(long)",
+   "to": "shop.RefundService#cancel(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.RefundService#create(Refund)",
+   "to": "shop.RefundRules#validate(Refund)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.RefundService#create(Refund)",
+   "to": "shop.RefundRepository#save(Refund)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.RefundService#create(Refund)",
+   "to": "shop.EventPublisher#publish(Event)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 3,
+   "context": null,
+   "callSites": [
+    {
+     "line": 13
+    }
+   ]
+  },
+  {
+   "from": "shop.RefundService#find(long)",
+   "to": "shop.RefundRepository#findById(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.RefundService#cancel(long)",
+   "to": "shop.RefundRepository#delete(long)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.RefundService#cancel(long)",
+   "to": "shop.AuditLog#record(String)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.RefundRules#validate(Refund)",
+   "to": "shop.RefundRules#normalise(Refund)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.AuditLog#record(String)",
+   "to": "shop.AuditLog#format(String)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.AuditLog#record(String)",
+   "to": "shop.AuditLog#flush()",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.AuditLog#flush()",
+   "to": "shop.EventPublisher#publish(Event)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.EventPublisher#publish(Event)",
+   "to": "shop.RetryPolicy#run(Runnable)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.EventPublisher#retry(Event)",
+   "to": "shop.RetryPolicy#run(Runnable)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.RetryPolicy#run(Runnable)",
+   "to": "shop.RetryPolicy#shouldRetry(int)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.RetryPolicy#run(Runnable)",
+   "to": "shop.RetryPolicy.Backoff#next(int)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 2,
+   "context": null,
+   "callSites": [
+    {
+     "line": 12
+    }
+   ]
+  },
+  {
+   "from": "shop.RetryPolicy#run(Runnable)",
+   "to": "shop.EventPublisher#retry(Event)",
+   "kind": "calls",
+   "certainty": "possible",
+   "order": 3,
+   "context": null,
+   "callSites": [
+    {
+     "line": 13
+    }
+   ]
+  },
+  {
+   "from": "shop.RetryPolicy.Backoff#next(int)",
+   "to": "shop.RetryPolicy.Backoff#next(int)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.RetryPolicy#shouldRetry(int)",
+   "to": "shop.RetryPolicy.Backoff#reset()",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.Money#times(int)",
+   "to": "shop.Money#plus(Money)",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  },
+  {
+   "from": "shop.Money#plus(Money)",
+   "to": "shop.Money#round()",
+   "kind": "calls",
+   "certainty": "exact",
+   "order": 1,
+   "context": null,
+   "callSites": [
+    {
+     "line": 11
+    }
+   ]
+  }
+ ],
+ "flows": [],
+ "unresolved": []
+}

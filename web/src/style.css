@@ -1,0 +1,38 @@
+:root {
+  --background: #f7f8fa; --surface: #ffffff; --foreground: #000000; --muted: #6c707e;
+  --border: #c9ccd6; --selection: #3574f0;
+  --new: #1f7a3d; --changed: #2f5fc4; --deleted: #a8323a; --flag: #8f5400; --edge: #7a7f8f;
+}
+:root[data-theme='dark'] {
+  --new: #6cc287; --changed: #86aaf5; --deleted: #f0868d; --flag: #e8b04f; --edge: #868a96;
+}
+html, body { margin: 0; height: 100%; background: var(--background); color: var(--foreground); }
+/* The IDE's own border colour can be too faint to show a boundary, so it is mixed with the text colour. */
+:root { --line: color-mix(in srgb, var(--foreground) 22%, var(--border)); }
+body { font: 13px var(--font, system-ui, sans-serif); }
+#map { height: 100%; overflow: auto; }
+svg { display: block; }
+svg text { fill: var(--foreground); font-size: 13px; user-select: none; }
+svg text.title { font-size: 12px; font-weight: 600; }
+
+.file > rect { fill: color-mix(in srgb, var(--foreground) 6%, var(--background)); stroke: var(--line); }
+.file > text.title { fill: var(--muted); }
+.class > rect { fill: var(--surface); stroke: var(--line); }
+
+.edge { fill: none; stroke: var(--edge); stroke-width: 1.25; }
+.edge.possible { stroke-dasharray: 5 4; }
+.arrow-head { fill: var(--edge); }
+
+.member { cursor: pointer; --accent: var(--line); }
+.member.status-new { --accent: var(--new); }
+.member.status-changed { --accent: var(--changed); }
+.member.status-deleted { --accent: var(--deleted); }
+.member .box { fill: color-mix(in srgb, var(--accent) 12%, var(--surface)); stroke: var(--accent); }
+.member:hover .box { fill: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
+.member.selected .box { stroke: var(--selection); stroke-width: 2.5; }
+.member.status-deleted .name { text-decoration: line-through; }
+text.tag { font-size: 11px; }
+text.tag.status { fill: var(--accent); }
+rect.tag.status { fill: none; }
+text.tag.flag { fill: var(--flag); }
+rect.tag.flag { fill: none; stroke: var(--flag); }

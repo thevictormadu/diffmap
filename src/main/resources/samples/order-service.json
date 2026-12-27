@@ -1,0 +1,206 @@
+{
+  "files": [
+    {
+      "id": "src/main/java/shop/OrderController.java",
+      "path": "src/main/java/shop/OrderController.java",
+      "status": "new"
+    },
+    {
+      "id": "src/main/java/shop/OrderService.java",
+      "path": "src/main/java/shop/OrderService.java",
+      "status": "new"
+    },
+    {
+      "id": "src/main/java/shop/OrderRepository.java",
+      "path": "src/main/java/shop/OrderRepository.java",
+      "status": "existing"
+    },
+    {
+      "id": "src/main/java/shop/EmailSender.java",
+      "path": "src/main/java/shop/EmailSender.java",
+      "status": "new"
+    }
+  ],
+  "classes": [
+    {
+      "id": "shop.OrderController",
+      "fileId": "src/main/java/shop/OrderController.java",
+      "parentClassId": null,
+      "name": "OrderController",
+      "kind": "class"
+    },
+    {
+      "id": "shop.OrderService",
+      "fileId": "src/main/java/shop/OrderService.java",
+      "parentClassId": null,
+      "name": "OrderService",
+      "kind": "class"
+    },
+    {
+      "id": "shop.PriceCalculator",
+      "fileId": "src/main/java/shop/OrderService.java",
+      "parentClassId": null,
+      "name": "PriceCalculator",
+      "kind": "class"
+    },
+    {
+      "id": "shop.OrderRepository",
+      "fileId": "src/main/java/shop/OrderRepository.java",
+      "parentClassId": null,
+      "name": "OrderRepository",
+      "kind": "interface"
+    },
+    {
+      "id": "shop.EmailSender",
+      "fileId": "src/main/java/shop/EmailSender.java",
+      "parentClassId": null,
+      "name": "EmailSender",
+      "kind": "class"
+    }
+  ],
+  "members": [
+    {
+      "id": "shop.OrderController#createOrder(OrderRequest)",
+      "classId": "shop.OrderController",
+      "kind": "method",
+      "signature": "createOrder(OrderRequest)",
+      "status": "new",
+      "attention": {
+        "level": "normal",
+        "reasons": []
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.OrderService#placeOrder(OrderRequest)",
+      "classId": "shop.OrderService",
+      "kind": "method",
+      "signature": "placeOrder(OrderRequest)",
+      "status": "new",
+      "attention": {
+        "level": "normal",
+        "reasons": []
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.OrderService#validate(OrderRequest)",
+      "classId": "shop.OrderService",
+      "kind": "method",
+      "signature": "validate(OrderRequest)",
+      "status": "new",
+      "attention": {
+        "level": "normal",
+        "reasons": []
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.PriceCalculator#total(OrderRequest)",
+      "classId": "shop.PriceCalculator",
+      "kind": "method",
+      "signature": "total(OrderRequest)",
+      "status": "new",
+      "attention": {
+        "level": "normal",
+        "reasons": []
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.OrderRepository#save(Order)",
+      "classId": "shop.OrderRepository",
+      "kind": "method",
+      "signature": "save(Order)",
+      "status": "existing",
+      "attention": {
+        "level": "look_hard",
+        "reasons": [
+          "Writes to database"
+        ]
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.EmailSender#sendReceipt(Order)",
+      "classId": "shop.EmailSender",
+      "kind": "method",
+      "signature": "sendReceipt(Order)",
+      "status": "new",
+      "attention": {
+        "level": "normal",
+        "reasons": []
+      },
+      "contentHash": ""
+    }
+  ],
+  "edges": [
+    {
+      "from": "shop.OrderController#createOrder(OrderRequest)",
+      "to": "shop.OrderService#placeOrder(OrderRequest)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 1,
+      "context": null,
+      "callSites": [
+        {
+          "line": 11
+        }
+      ]
+    },
+    {
+      "from": "shop.OrderService#placeOrder(OrderRequest)",
+      "to": "shop.OrderService#validate(OrderRequest)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 1,
+      "context": null,
+      "callSites": [
+        {
+          "line": 11
+        }
+      ]
+    },
+    {
+      "from": "shop.OrderService#placeOrder(OrderRequest)",
+      "to": "shop.PriceCalculator#total(OrderRequest)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 2,
+      "context": null,
+      "callSites": [
+        {
+          "line": 12
+        }
+      ]
+    },
+    {
+      "from": "shop.OrderService#placeOrder(OrderRequest)",
+      "to": "shop.OrderRepository#save(Order)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 3,
+      "context": null,
+      "callSites": [
+        {
+          "line": 13
+        }
+      ]
+    },
+    {
+      "from": "shop.OrderService#placeOrder(OrderRequest)",
+      "to": "shop.EmailSender#sendReceipt(Order)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 4,
+      "context": null,
+      "callSites": [
+        {
+          "line": 14
+        }
+      ]
+    }
+  ],
+  "flows": [],
+  "unresolved": []
+}
