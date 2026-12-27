@@ -146,8 +146,8 @@ One action opens the map, and one click reaches any code.
 
 1. The developer clicks **Map changes** in the Commit view, or uses a shortcut. All uncommitted changes appear, with no setup.
 2. The map opens in a tool window on the right, beside the editor (see “The tool window”). A menu switches to staged only or this branch.
-3. A strip at the top lists the flows, for example `POST /orders: create, validate, price, save, email`. Choosing one numbers its steps and dims everything else.
-4. Hovering over a method shows what it does in plain words, when explanations are on.
+3. A **Flow** menu in the toolbar lists the flows, for example `POST /orders`. Choosing one numbers its steps and dims everything else.
+4. **Explain with AI** explains what is on the map now. Resting on a method then shows what it does, and resting on a line shows why one method calls the other, in a small pop-up.
 5. Clicking a method opens its code in the editor and highlights what it calls and what calls it. Its menu also opens the before-and-after diff. The map stays in place.
 6. Methods marked **Look hard** state the reason, such as `Writes to database`.
 7. The developer ticks a method as reviewed. A counter shows `14 of 23 reviewed, 2 look-hard left`.
@@ -171,6 +171,8 @@ Details that must work:
 ### Controls
 
 - **Start from:** all uncommitted, staged only, this branch, or caret.
+- **Flow:** all flows, or one flow from code.
+- **Explain with AI:** one button for the current view: its scope, flow and what is shown. It is off when everything in view is explained.
 - **Show:** constructors, fields, getters and setters, tests, unchanged callers.
 - **Group by:** package, layer, module or none.
 - **Find:** type a name to centre it.
@@ -314,6 +316,8 @@ AI is off until the developer turns it on for that project. At work, use only th
 
 - Show exactly what will be sent before the first request. Skip files that match an exclude list, and mask obvious secrets.
 - Send only the methods being explained, with the names and signatures of what it calls. Do not send the whole project.
+- Explain connections too: why one method calls the other. Only calls that analysis found are sent, each with the code of its caller.
+- Explanations take no room above the map. They appear in a pop-up after a short rest on a method, class or line, and at near zoom.
 - Ask for one plain sentence on what the method does, plus one optional warning. Aim for 20 words and no jargon.
 - Accept only IDs already in the model. Discard anything else, and never let AI add an arrow.
 - Cache by content hash. If the code changes, mark the text `Out of date`.
@@ -343,9 +347,9 @@ Rules for all three:
 
 Tool-specific notes:
 
-- **Copilot:** do not combine `-p` with piped input, because the piped input is then ignored. Its reply needs our own JSON check. Confirm the flags that limit tools in the version used at work.
+- **Copilot:** do not combine `-p` with piped input, because the piped input is then ignored. Its reply needs our own JSON check. Confirm the flags that limit tools in the version used at work. It keeps a copy of each session in `~/.copilot/session-state` on the machine.
 - **Copilot content exclusion:** GitHub says [exclusion policies apply to the CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/administer-copilot-cli-for-your-enterprise) and excluded files are not used as context. Do not assume that covers code this plugin sends as text. Copy the company’s excluded paths into the plugin’s exclude list before using it at work.
-- **Claude Code:** without `--bare`, it runs hooks from the current project, so the empty folder matters. With `--bare`, it needs an API key instead of a subscription login.
+- **Claude Code:** it runs with `--safe-mode`, which leaves out hooks and other customisations and keeps a subscription login. `--bare` would need an API key instead.
 
 ## Phases
 
@@ -409,15 +413,18 @@ Build in seven phases, and stop at the end of each one for the developer to try 
 
 ### Phase 4: plain-English explanations
 
-- [ ] Add consent, preview, exclude list and secret masking
-- [ ] Define `ExplanationProvider` and one shared set of tests that every provider must pass
-- [ ] Add a fake provider, so tests need no AI account
-- [ ] Add the Claude Code provider and try it for real on the MacBook
-- [ ] Add the Copilot CLI provider. Test it on the MacBook with a personal Copilot account if there is one, otherwise against a stand-in program that copies its documented behaviour
-- [ ] Add the custom command provider
-- [ ] Add a settings page: choose the tool, set its path, and **Test connection** using harmless sample code
-- [ ] Show method and flow explanations on hover and at near zoom
-- [ ] Add cache, out-of-date state, cancel and clear error messages
+- [x] Add consent, preview, exclude list and secret masking
+- [x] Define `ExplanationProvider` and one shared set of tests that every provider must pass
+- [x] Add a fake provider, so tests need no AI account
+- [x] Add the Claude Code provider, tested against a stand-in program
+- [ ] Try the Claude Code provider for real on the MacBook, once it is signed in there
+- [x] Add the Copilot CLI provider. Test it on the MacBook with a personal Copilot account if there is one, otherwise against a stand-in program that copies its documented behaviour
+- [x] Add the custom command provider
+- [x] Add a settings page: choose the tool, set its path, and **Test connection** using harmless sample code
+- [x] Show method and flow explanations on hover and at near zoom
+- [x] Move flows into a toolbar menu, and explain the current view with one **Explain with AI** button
+- [x] Explain connections too, and show explanations in a pop-up on methods, classes and lines
+- [x] Add cache, out-of-date state, cancel and clear error messages
 
 **Done when:** nothing is sent before consent, a made-up method ID in a response is rejected, switching between providers needs no other change, and the map still works with none installed.
 
