@@ -492,7 +492,7 @@ The map, flows, reviews and explanations do not depend on Java. About 1,640 of t
 | Language | Where it runs | How its code is read | Main difficulty |
 | --- | --- | --- | --- |
 | Kotlin | IntelliJ IDEA | Kotlin’s own code model and the IDE’s ordinary references. [UAST](https://plugins.jetbrains.com/docs/intellij/uast.html), the shared view of JVM languages, sees nothing in an old version held as text | Functions outside classes, extension functions, properties |
-| Groovy | IntelliJ IDEA | Its own code model. UAST covers its declarations but not its method bodies | Untyped code often cannot be resolved |
+| Groovy | IntelliJ IDEA | Its own code model, whose classes and methods are the same kind of objects as Java’s. UAST covers its declarations but not its method bodies | Untyped code often cannot be resolved |
 | JavaScript, TypeScript | IntelliJ IDEA, WebStorm | The bundled JavaScript plugin | No classes in much code, functions passed as values. In 2025.3.1 the plugin needs a paid subscription |
 | Python | PyCharm, or IntelliJ IDEA with the Python plugin | The free Python plugin, which IntelliJ IDEA does not bundle | Types are often missing, so many calls are only possible |
 | C# | Rider only | Rider’s separate ReSharper process. The IDE side has no C# code model | Needs a second component written in C# |
@@ -546,11 +546,20 @@ What the trial showed, the same in 2025.3.1 and 2026.3.2:
 
 ### Phase 9: Groovy
 
-- [ ] Map Groovy classes and calls, with untyped calls as possible or unresolved
-- [ ] Recognise Spock tests as tests of Java and Kotlin code
-- [ ] Leave out Gradle build scripts, and count them
+- [x] Map Groovy classes and calls, with untyped calls as possible or unresolved
+- [x] Recognise Spock tests as tests of Java and Kotlin code
+- [x] Leave out Gradle build scripts, and count them
 
 **Done when:** a Spock test clears `No test found calling this` on the Java method it calls, and the Groovy sample matches.
+
+- The rules for annotations, callers and implementations are shared with Java. Calls, declarations and the other look-hard rules are Groovy’s own.
+- A call that fits several methods gives a possible arrow to each. A call, or a property that is read, on a value without a type is counted as unresolved.
+- A field without `private` is a property, because Groovy adds its getter and setter. A property used from Java or Groovy leads to the same row.
+- What stands outside the methods of a script is one row, `run()`, in a box named after the file.
+- A Spock test counts because it is in a test folder, like any other test. Its methods keep their names as sentences.
+- Languages are always named in the same order, whichever plugin the IDE loads first.
+- Picture: [Groovy with Java and Kotlin](docs/phase-9/groovy-2026.3.2.png). That project has no JDK set, so calls to the JDK count as unresolved.
+- Left out: closures given in place of an interface, and anything added while the program runs.
 
 ### Phase 10: JavaScript and TypeScript
 

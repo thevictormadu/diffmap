@@ -63,7 +63,7 @@ internal val LANGUAGES = ExtensionPointName.create<LanguageAnalyzer>("dev.codema
 
 /** What Code Map can map when the IDE has the plugins for it. */
 internal const val NO_LANGUAGES =
-    "Code Map can map Java and Kotlin, which need the IDE's own plugins for them. This IDE does not have those plugins, or they are turned off, so there is nothing to map."
+    "Code Map can map Java, Kotlin and Groovy, which need the IDE's own plugins for them. This IDE does not have those plugins, or they are turned off, so there is nothing to map."
 
 /** The languages this IDE can map, by name. */
 fun languageNames(): List<String> = LANGUAGES.extensionList.map { it.name }

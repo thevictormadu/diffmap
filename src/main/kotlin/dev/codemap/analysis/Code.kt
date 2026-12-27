@@ -6,6 +6,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiWhiteSpace
 import dev.codemap.model.CallSite
+import dev.codemap.model.Certainty
 import dev.codemap.model.ClassKind
 import dev.codemap.model.EdgeKind
 import dev.codemap.model.MemberKind
@@ -39,8 +40,11 @@ internal abstract class CodeMember(
 ) {
     abstract val owner: CodeClass
 
+    /** What is written for this row, where that is more than the [elements]. */
+    open val written: List<PsiElement> get() = elements
+
     /** The code without its whitespace, so reformatting is not a change. */
-    val tokens: List<String> by lazy { elements.flatMap { tokensOf(it) } }
+    val tokens: List<String> by lazy { written.flatMap { tokensOf(it) } }
     abstract val bodyTokens: List<String>
     val hash: String by lazy { hashOf(tokens) }
     val name: String get() = signature.substringBefore('(')
@@ -52,7 +56,7 @@ internal abstract class CodeMember(
     open val declared: List<String> get() = listOf(signature)
 
     /** The code as written, without the spaces that only place it inside its class. */
-    val code: String get() = elements.joinToString("\n\n") { element ->
+    val code: String get() = written.joinToString("\n\n") { element ->
         val before = element.prevSibling as? PsiWhiteSpace
         (before?.text?.substringAfterLast('\n').orEmpty() + element.text).trimIndent()
     }
@@ -61,6 +65,8 @@ internal abstract class CodeMember(
 /** An arrow leaving a member. [target] is a member or, for a constructor nobody wrote, a class. */
 internal class OutgoingEdge(
     val target: Target, val kind: EdgeKind, val order: Int, val context: String?, val callSites: List<CallSite>,
+    /** Possible when the code alone leaves several targets open. */
+    val certainty: Certainty = Certainty.EXACT,
 )
 
 /** The id is read up front, because it is also needed outside the read action. */

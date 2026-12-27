@@ -5,6 +5,7 @@ import com.intellij.psi.JavaTokenType
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiArrayInitializerMemberValue
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassOwner
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiField
@@ -20,6 +21,37 @@ import com.intellij.psi.PsiReferenceExpression
  * version held as text, and when a library is missing. A star import gives one possible name for each package.
  */
 
+/**
+ * What a language has to add when its classes and annotations are the same objects as Java's in the IDE, so that the rules
+ * for Java can read them too.
+ */
+internal interface SharesJavaModel {
+    fun importsOf(file: PsiFile): Imports?
+
+    /** The name of an annotation as written. */
+    fun nameOf(annotation: PsiAnnotation): String?
+
+    /** The values written in an annotation, one for each part of a list. */
+    fun texts(value: PsiElement): List<String>
+
+    /** The parents of a class, each found or by its possible names. */
+    fun parentsOf(cls: PsiClass): List<Pair<PsiClass?, Set<String>>>
+}
+
+/** [named] goes from the name used in the file to the full one. [declared] holds the classes of the file itself. */
+internal class Imports(val packageName: String, val named: Map<String, String>, val packages: List<String>, val declared: Set<String>)
+
+private fun sharing(element: PsiElement) = languageOf(element) as? SharesJavaModel
+
+private fun importsOf(file: PsiFile?): Imports? {
+    val java = file as? PsiJavaFile ?: return file?.let { sharing(it)?.importsOf(it) }
+    val (all, single) = java.importList?.importStatements.orEmpty().filter { it.qualifiedName != null }.partition { it.isOnDemand }
+    return Imports(
+        java.packageName, single.reversed().associate { it.qualifiedName!!.substringAfterLast('.') to it.qualifiedName!! },
+        all.map { it.qualifiedName!! } + "java.lang", java.classes.mapNotNull { it.name }.toSet(),
+    )
+}
+
 internal fun PsiJavaCodeReferenceElement.fullNames(): Set<String> {
     (resolve() as? PsiClass)?.qualifiedName?.let { return setOf(it) }
     val written = generateSequence(this) { it.qualifier as? PsiJavaCodeReferenceElement }.mapNotNull { it.referenceName }.toList().reversed()
@@ -30,19 +62,30 @@ internal fun fullNamesOf(written: String, file: PsiFile?): Set<String> {
     val head = written.substringBefore('.')
     if (head.firstOrNull()?.isUpperCase() != true) return setOf(written)
     val rest = written.removePrefix(head)
-    val java = file as? PsiJavaFile ?: return setOf(written)
-    val imports = java.importList?.importStatements.orEmpty()
-    imports.firstOrNull { !it.isOnDemand && it.qualifiedName?.substringAfterLast('.') == head }?.let { return setOf(it.qualifiedName + rest) }
-    if (java.classes.any { it.name == head }) return setOf(listOf(java.packageName, written).filter { it.isNotEmpty() }.joinToString("."))
-    return imports.filter { it.isOnDemand }.map { "${it.qualifiedName}.$written" }.toSet() + "java.lang.$written"
+    val imports = importsOf(file) ?: return setOf(written)
+    imports.named[head]?.let { return setOf(it + rest) }
+    if (head in imports.declared) return setOf(listOf(imports.packageName, written).filter { it.isNotEmpty() }.joinToString("."))
+    return imports.packages.map { "$it.$written" }.toSet()
 }
 
+internal fun PsiAnnotation.fullNames(): Set<String> =
+    sharing(this)?.nameOf(this)?.let { name -> qualifiedName?.takeIf { '.' in it }?.let(::setOf) ?: fullNamesOf(name, containingFile) }
+        ?: nameReferenceElement?.fullNames().orEmpty()
+
+/** The parents of a class, each found or by its possible names. */
+internal fun parentsOf(cls: PsiClass): List<Pair<PsiClass?, Set<String>>> = sharing(cls)?.parentsOf(cls)
+    ?: (cls.extendsList?.referenceElements.orEmpty().toList() + cls.implementsList?.referenceElements.orEmpty()).map { parent ->
+        val found = parent.resolve() as? PsiClass
+        found to if (found == null) parent.fullNames() else emptySet()
+    }
+
 internal fun PsiModifierListOwner.annotations(names: Set<String>): List<PsiAnnotation> =
-    modifierList?.annotations.orEmpty().filter { annotation -> annotation.nameReferenceElement?.fullNames().orEmpty().any { it in names } }
+    modifierList?.annotations.orEmpty().filter { annotation -> annotation.fullNames().any { it in names } }
 
 /** The values written for an attribute, with constants worked out where that is possible. */
 internal fun PsiAnnotation.texts(attribute: String): List<String> {
     val value = findDeclaredAttributeValue(attribute) ?: return emptyList()
+    sharing(this)?.let { return it.texts(value) }
     val parts: List<PsiElement> = if (value is PsiArrayInitializerMemberValue) value.initializers.toList() else listOf(value)
     return parts.map { (it as? PsiExpression)?.let(::constantText) ?: it.text }
 }
@@ -66,6 +109,6 @@ internal val LAYERS = linkedMapOf(
 )
 
 /** The layer a Spring annotation in this file names. Null when none does, because the layer is never guessed. */
-internal fun PsiJavaFile.springLayer(): String? = classes.firstNotNullOfOrNull { cls ->
+internal fun PsiClassOwner.springLayer(): String? = classes.firstNotNullOfOrNull { cls ->
     LAYERS.entries.firstOrNull { (_, names) -> cls.annotations(names).isNotEmpty() }?.key
 }

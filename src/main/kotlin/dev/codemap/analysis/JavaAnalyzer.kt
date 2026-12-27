@@ -58,11 +58,11 @@ internal class JavaAnalyzer : LanguageAnalyzer {
     override fun reasonsInChange(old: CodeMember, new: CodeMember) = dev.codemap.attention.reasonsInChange(old, new)
     override fun reasonsInChange(old: CodeClass, new: CodeClass) =
         dev.codemap.attention.reasonsInChange((old as JavaClass).cls, (new as JavaClass).cls)
-
-    /** Generated members are not always in a file themselves, but the class around them is. */
-    private fun ofOwner(inProject: (PsiElement) -> Boolean): (PsiElement) -> Boolean =
-        { element -> inProject(generateSequence(element) { (it as? PsiMember)?.containingClass }.last()) }
 }
+
+/** Generated members are not always in a file themselves, but the class around them is. */
+internal fun ofOwner(inProject: (PsiElement) -> Boolean): (PsiElement) -> Boolean =
+    { element -> inProject(generateSequence(element) { (it as? PsiMember)?.containingClass }.last()) }
 
 /** Finds what differs between two versions of a file. */
 internal fun compareJava(old: PsiJavaFile?, new: PsiJavaFile?): Comparison {

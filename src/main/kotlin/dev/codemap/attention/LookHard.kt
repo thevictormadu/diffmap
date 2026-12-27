@@ -13,7 +13,6 @@ import com.intellij.psi.PsiConditionalLoopStatement
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiIfStatement
-import com.intellij.psi.PsiJavaCodeReferenceElement
 import com.intellij.psi.PsiLambdaExpression
 import com.intellij.psi.PsiLiteralExpression
 import com.intellij.psi.PsiMethod
@@ -31,6 +30,7 @@ import dev.codemap.analysis.CodeMember
 import dev.codemap.analysis.annotations
 import dev.codemap.analysis.constantText
 import dev.codemap.analysis.fullNames
+import dev.codemap.analysis.parentsOf
 import dev.codemap.analysis.fullNamesOf
 import dev.codemap.analysis.tokensOf
 import dev.codemap.flow.Mapping
@@ -164,9 +164,7 @@ private fun typesOf(expression: PsiExpression): Set<String> {
 
 internal fun addWithParents(cls: PsiClass, to: MutableSet<String>) {
     if (!to.add(cls.qualifiedName ?: return)) return
-    val parents: List<PsiJavaCodeReferenceElement> =
-        cls.extendsList?.referenceElements.orEmpty().toList() + cls.implementsList?.referenceElements.orEmpty()
-    for (parent in parents) (parent.resolve() as? PsiClass)?.let { addWithParents(it, to) } ?: to.addAll(parent.fullNames())
+    for ((parent, names) in parentsOf(cls)) if (parent != null) addWithParents(parent, to) else to += names
 }
 
 // Rules that compare two versions
@@ -199,7 +197,7 @@ internal fun reasonsInChange(old: CodeMember, new: CodeMember): List<String> {
 
 internal fun reasonsInChange(old: PsiClass, new: PsiClass): List<String> = ordered(annotationReasons(old, new))
 
-private fun annotationReasons(old: PsiModifierListOwner, new: PsiModifierListOwner): List<String> = buildList {
+internal fun annotationReasons(old: PsiModifierListOwner, new: PsiModifierListOwner): List<String> = buildList {
     fun differ(names: Set<String>) = written(old.annotations(names)) != written(new.annotations(names))
     if (differ(TRANSACTIONAL)) add(TRANSACTION)
     if (differ(ACCESS_ANNOTATIONS)) add(ACCESS)
@@ -222,7 +220,7 @@ internal fun mappingReasons(was: Mapping?, now: Mapping?, onClass: Boolean): Lis
 
 private fun written(annotations: List<PsiAnnotation>) = annotations.map { tokensOf(it) }.toSet()
 
-private fun isPublic(method: PsiMethod) =
+internal fun isPublic(method: PsiMethod) =
     method.hasModifierProperty("public") && generateSequence(method.containingClass) { it.containingClass }.all { it.hasModifierProperty("public") }
 
 private fun signature(method: PsiMethod): List<Any> = listOf(
@@ -232,6 +230,9 @@ private fun signature(method: PsiMethod): List<Any> = listOf(
 )
 
 private fun typeTokens(type: PsiElement) = tokensOf(type)
+
+internal fun validationAnnotations(owner: PsiModifierListOwner) =
+    owner.modifierList?.annotations.orEmpty().count { it.fullNames().any(VALIDATION_PACKAGES::matches) }
 
 /** How many checks a method makes. Each side of `&&` and `||` counts, so dropping one is noticed. */
 private class Checks(val validations: Int, val conditions: Int) {
@@ -272,7 +273,7 @@ private class Checks(val validations: Int, val conditions: Int) {
         }
 
         private fun countAnnotations(owner: PsiModifierListOwner) =
-            owner.modifierList?.annotations.orEmpty().count { a -> a.nameReferenceElement?.fullNames().orEmpty().any(VALIDATION_PACKAGES::matches) }
+            validationAnnotations(owner)
 
         private fun parts(condition: PsiExpression?): Int = when (condition) {
             null -> 0

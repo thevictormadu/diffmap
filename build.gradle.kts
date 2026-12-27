@@ -24,6 +24,7 @@ dependencies {
         bundledPlugin("com.intellij.modules.jcef")
         bundledPlugin("com.intellij.java")
         bundledPlugin("org.jetbrains.kotlin")
+        bundledPlugin("org.intellij.groovy")
         bundledPlugin("Git4Idea")
         testFramework(TestFrameworkType.Platform)
         testFramework(TestFrameworkType.Plugin.Java)

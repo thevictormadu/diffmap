@@ -84,6 +84,7 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         open(
             when {
                 "arranged by layer" in name -> "by-layer"
+                "Groovy" in name -> "groovy"
                 "in Kotlin" in name -> "kotlin"
                 "Java and Kotlin" in name -> "mixed"
                 else -> "by-feature"
@@ -96,6 +97,39 @@ class SampleProjectTest : HeavyPlatformTestCase() {
     fun `test changes in Kotlin`() = check("kotlin", changes(Scope.Uncommitted))
 
     fun `test changes in Java and Kotlin`() = check("mixed", changes(Scope.Uncommitted))
+
+    fun `test changes in Groovy`() {
+        val changes = background { git.read(Scope.Uncommitted, analyzer::handles) }
+        assertEquals("build.gradle is counted, not mapped", 1, changes.otherFiles)
+        check("groovy", background { analyzer.mapChanges(changes) }.model)
+    }
+
+    fun `test staged changes in Groovy give the same map`() {
+        assertEquals(0, ProcessBuilder("git", "add", "-A").directory(File(root.path)).start().waitFor())
+        check("groovy", changes(Scope.Staged))
+    }
+
+    fun `test a Spock test in Groovy counts as a test of Java and Kotlin`() {
+        val map = openChanges(Scope.Uncommitted)
+        background { map.findFlows() }
+        val untested = map.model.members.filter { "No test found calling this" in it.attention?.reasons.orEmpty() }.map { it.id }.toSet()
+        val own = setOf("cinema.Till#charge(long)", "cinema.Seats#free(Int)")
+        assertEquals(emptySet<String>(), untested intersect own)
+        // Nothing in the specification reaches these.
+        assertTrue(untested.toString(), setOf("cinema.Till#giveBack(String)", "cinema.BoxOffice#refund(def)").all { it in untested })
+        val labels = map.model.flows.map { it.label }
+        assertTrue(labels.toString(), "POST /shows/{title}" in labels && "main: report.groovy" in labels)
+    }
+
+    fun `test caret in Groovy`() {
+        val office = file("src/main/groovy/cinema/BoxOffice.groovy")
+        fun startAt(text: String) = background { analyzer.startAt(office, VfsUtil.loadText(office).indexOf(text)) }
+        assertEquals(CaretStart.Member("cinema.BoxOffice#refundAll(List<Show>)"), startAt("show.label"))
+        assertTrue(startAt("Till till\n") is CaretStart.Choose)
+        // The caret on a Java method finds what calls it from Groovy, and one untyped call that may.
+        val back = mapAt("src/main/java/cinema/Till.java", "total -= price")
+        assertEquals(listOf(Certainty.POSSIBLE), back.edges.filter { it.to == back.start }.map { it.certainty })
+    }
 
     fun `test staged changes in Kotlin give the same map`() {
         assertEquals(0, ProcessBuilder("git", "add", "-A").directory(File(root.path)).start().waitFor())
@@ -763,7 +797,7 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         root = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(folder)!!
         VfsUtil.markDirtyAndRefresh(false, true, true, root)
         PsiTestUtil.addContentRoot(module, root)
-        for (language in listOf("java", "kotlin")) {
+        for (language in listOf("java", "kotlin", "groovy")) {
             root.findFileByRelativePath("src/main/$language")?.let { PsiTestUtil.addSourceRoot(module, it) }
             root.findFileByRelativePath("src/test/$language")?.let { PsiTestUtil.addSourceRoot(module, it, true) }
         }
@@ -775,6 +809,12 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         if (root.findFileByRelativePath("src/main/kotlin") != null) {
             // The IDE's own copy of Kotlin's standard library.
             val library = PathManager.getJarPathForClass(Unit::class.java)!!
+            VfsRootAccess.allowRootAccess(testRootDisposable, library)
+            ModuleRootModificationUtil.addModuleLibrary(module, VfsUtil.getUrlForLibraryRoot(File(library)))
+        }
+        if (root.findFileByRelativePath("src/main/groovy") != null) {
+            // The IDE's own copy of Groovy.
+            val library = PathManager.getJarPathForClass(Class.forName("groovy.lang.GroovyObject"))!!
             VfsRootAccess.allowRootAccess(testRootDisposable, library)
             ModuleRootModificationUtil.addModuleLibrary(module, VfsUtil.getUrlForLibraryRoot(File(library)))
         }

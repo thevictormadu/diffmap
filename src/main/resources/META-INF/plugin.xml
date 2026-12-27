@@ -4,7 +4,7 @@
   <name>Code Map</name>
   <vendor>Code Map</vendor>
   <description><![CDATA[
-    Shows a set of Java and Kotlin changes as a clickable map of files, classes and methods,
+    Shows a set of Java, Kotlin and Groovy changes as a clickable map of files, classes and methods,
     so you can see what the code does and where to look hard.
   ]]></description>
 
@@ -12,6 +12,7 @@
   <!-- Each language comes with the plugin that reads it, so Code Map also loads in an IDE without that plugin. -->
   <depends optional="true" config-file="codemap-java.xml">com.intellij.java</depends>
   <depends optional="true" config-file="codemap-kotlin.xml">org.jetbrains.kotlin</depends>
+  <depends optional="true" config-file="codemap-groovy.xml">org.intellij.groovy</depends>
   <!-- A separate bundled plugin since 2026.2. Part of the platform before that. -->
   <depends>com.intellij.modules.vcs</depends>
   <depends>Git4Idea</depends>

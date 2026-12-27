@@ -19,7 +19,11 @@ import com.intellij.util.Processor
 import java.util.Collections
 
 /** One step of callers, from the IDE's own reference search. Needs a read action. */
-internal fun findCallers(member: CodeMember, scope: GlobalSearchScope, limit: Int, inProject: (PsiElement) -> Boolean): CallerSearch {
+internal fun findCallers(member: CodeMember, scope: GlobalSearchScope, limit: Int, inProject: (PsiElement) -> Boolean): CallerSearch =
+    findCallers(member.elements, scope, limit, inProject)
+
+/** The same for one member that stands for several [declarations]. */
+internal fun findCallers(declarations: List<PsiElement>, scope: GlobalSearchScope, limit: Int, inProject: (PsiElement) -> Boolean): CallerSearch {
     val callers = LinkedHashMap<String, CodeMember>()
     val viaParent = mutableSetOf<String>()
     var seen = 0
@@ -35,7 +39,7 @@ internal fun findCallers(member: CodeMember, scope: GlobalSearchScope, limit: In
             true
         }
     }
-    for (element in member.elements) {
+    for (element in declarations) {
         if (!complete) break
         when (element) {
             is PsiMethod -> {

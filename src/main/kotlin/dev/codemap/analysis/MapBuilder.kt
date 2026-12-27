@@ -357,7 +357,7 @@ class MapBuilder(private val project: Project) {
                 val calls = part.calls ?: read {
                     val member = part.pointer.find() ?: return@read null
                     val called = outgoingFrom(member).edges.mapNotNull { edge ->
-                        (edge.target as? Target.Member)?.let { it.member to edge.from(id, it.id, Certainty.EXACT) }
+                        (edge.target as? Target.Member)?.let { it.member to edge.from(id, it.id, edge.certainty) }
                     }
                     val implementing = implementationsOf(member, scope).members
                         .map { it to MapEdge(id, it.id, EdgeKind.CALLS, Certainty.POSSIBLE) }
@@ -459,7 +459,7 @@ class MapBuilder(private val project: Project) {
             pointers.putIfAbsent(from.id, from)
             val (outgoing, boxes) = found ?: return emptyList()
             boxes.forEach(::add)
-            outgoing.edges.forEach { add(it.from(from.id, it.target.id, Certainty.EXACT)) }
+            outgoing.edges.forEach { add(it.from(from.id, it.target.id, it.certainty)) }
             unresolved += outgoing.unresolved
             update(from.id) { it.copy(libraryCalls = outgoing.libraryCalls, calleesShown = true) }
             return boxes.mapNotNull { it.pointer }.distinctBy { it.id }
@@ -509,7 +509,7 @@ class MapBuilder(private val project: Project) {
                 read {
                     val member = caller.find() ?: return@read null
                     val outgoing = outgoingFrom(member).edges
-                    val exact = outgoing.filter { it.target.id == to.id }.map { it.from(caller.id, to.id, Certainty.EXACT) }
+                    val exact = outgoing.filter { it.target.id == to.id }.map { it.from(caller.id, to.id, it.certainty) }
                     val possible = outgoing.filter { it.target.id in found.viaParent }
                         .map { it.from(caller.id, to.id, Certainty.POSSIBLE) }
                     (exact.ifEmpty { possible }).takeIf { it.isNotEmpty() }?.let { box(member) to it }
