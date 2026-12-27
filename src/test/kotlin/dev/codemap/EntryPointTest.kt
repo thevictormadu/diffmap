@@ -3,7 +3,10 @@ package dev.codemap
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.impl.PsiManagerEx
+import com.intellij.psi.impl.source.PsiFileImpl
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import dev.codemap.analysis.JavaAnalyzer
 import dev.codemap.flow.entryLabel
 
 class EntryPointTest : BasePlatformTestCase() {
@@ -29,6 +32,19 @@ class EntryPointTest : BasePlatformTestCase() {
         check("@Override void f() { }", null)
         check("void main(String[] args) { }", null)
         check("@GetMapping void f() { }", null, imports = "import my.own.GetMapping;")
+    }
+
+    fun `test annotations are recognised before a file is parsed`() {
+        fun fresh(name: String, text: String): PsiJavaFile {
+            val file = myFixture.addFileToProject(name, text).virtualFile
+            // Reading it again leaves the IDE with only its outline.
+            (psiManager as PsiManagerEx).dropPsiCaches()
+            (psiManager as PsiManagerEx).fileManager.setViewProvider(file, null)
+            return (psiManager.findFile(file) as PsiJavaFile).also { assertFalse((it as PsiFileImpl).isContentsLoaded) }
+        }
+        assertEquals("Service", JavaAnalyzer().layerOf(fresh("B.java", "import org.springframework.stereotype.Service; @Service class B { }")))
+        val mapped = fresh("C.java", "import org.springframework.web.bind.annotation.*; @RequestMapping(\"/c\") class C { @GetMapping(\"/x\") void f() { } }")
+        assertEquals("GET /c/x", entryLabel(mapped.classes.single().methods.single()))
     }
 
     private fun check(

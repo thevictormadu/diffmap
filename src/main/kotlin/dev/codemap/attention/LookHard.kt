@@ -94,7 +94,7 @@ internal fun reasonsInCode(member: CodeMember): List<String> {
 
         override fun visitNewExpression(expression: PsiNewExpression) {
             super.visitNewExpression(expression)
-            if (expression.classReference?.fullNames().orEmpty().any { it in FILE_STREAMS }) reasons += FILES
+            if (expression.classReference?.fullNames(expression.containingFile).orEmpty().any { it in FILE_STREAMS }) reasons += FILES
         }
 
         override fun visitMethodCallExpression(call: PsiMethodCallExpression) {
@@ -146,10 +146,10 @@ private fun typesOf(expression: PsiExpression): Set<String> {
     when (expression) {
         is PsiReferenceExpression -> when (val target = expression.resolve()) {
             is PsiClass -> addWithParents(target, types)
-            is PsiVariable -> target.typeElement?.innermostComponentReferenceElement?.let { types += it.fullNames() }
+            is PsiVariable -> target.typeElement?.innermostComponentReferenceElement?.let { types += it.fullNames(target.containingFile) }
             else -> expression.referenceName?.takeIf { it.first().isUpperCase() }?.let { types += fullNamesOf(expression.text, expression.containingFile) }
         }
-        is PsiNewExpression -> expression.classReference?.let { types += it.fullNames() }
+        is PsiNewExpression -> expression.classReference?.let { types += it.fullNames(expression.containingFile) }
         // With the library missing, all that is known about a chain of calls is what it starts from.
         is PsiMethodCallExpression -> if (type == null) expression.methodExpression.qualifierExpression?.let { types += typesOf(it) }
     }

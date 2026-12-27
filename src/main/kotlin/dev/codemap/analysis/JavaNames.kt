@@ -52,10 +52,11 @@ private fun importsOf(file: PsiFile?): Imports? {
     )
 }
 
-internal fun PsiJavaCodeReferenceElement.fullNames(): Set<String> {
+/** [file] is where it is written. It cannot say so itself while the IDE has only the outline of that file. */
+internal fun PsiJavaCodeReferenceElement.fullNames(file: PsiFile?): Set<String> {
     (resolve() as? PsiClass)?.qualifiedName?.let { return setOf(it) }
     val written = generateSequence(this) { it.qualifier as? PsiJavaCodeReferenceElement }.mapNotNull { it.referenceName }.toList().reversed()
-    return fullNamesOf(written.joinToString("."), containingFile)
+    return fullNamesOf(written.joinToString("."), file)
 }
 
 internal fun fullNamesOf(written: String, file: PsiFile?): Set<String> {
@@ -70,13 +71,13 @@ internal fun fullNamesOf(written: String, file: PsiFile?): Set<String> {
 
 internal fun PsiAnnotation.fullNames(): Set<String> =
     sharing(this)?.nameOf(this)?.let { name -> qualifiedName?.takeIf { '.' in it }?.let(::setOf) ?: fullNamesOf(name, containingFile) }
-        ?: nameReferenceElement?.fullNames().orEmpty()
+        ?: nameReferenceElement?.fullNames(containingFile).orEmpty()
 
 /** The parents of a class, each found or by its possible names. */
 internal fun parentsOf(cls: PsiClass): List<Pair<PsiClass?, Set<String>>> = sharing(cls)?.parentsOf(cls)
     ?: (cls.extendsList?.referenceElements.orEmpty().toList() + cls.implementsList?.referenceElements.orEmpty()).map { parent ->
         val found = parent.resolve() as? PsiClass
-        found to if (found == null) parent.fullNames() else emptySet()
+        found to if (found == null) parent.fullNames(cls.containingFile) else emptySet()
     }
 
 internal fun PsiModifierListOwner.annotations(names: Set<String>): List<PsiAnnotation> =
