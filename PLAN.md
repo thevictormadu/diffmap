@@ -643,7 +643,7 @@ Asked for in a side chat after the C# trial. The blue of a selection was almost 
 - [x] Step 2: build the C# half with Gradle, wait until Rider has loaded the solution, retry interrupted searches, and say so when the C# half cannot start
 - [x] Step 3: map classes, records, properties and partial classes, with calls, callers, implementations and starting from the caret
 - [x] Step 4: add ASP.NET entry points, xUnit, NUnit and MSTest tests, and the look-hard rules
-- [ ] Step 5: test larger projects and more than one Rider version, and package it
+- [x] Step 5: test larger projects and more than one Rider version, and package it
 
 **Done when:** the trial has a clear yes or no, with its cost. The full version gets its own checks after a yes.
 
@@ -693,6 +693,17 @@ look-hard rules work, for uncommitted, staged and branch changes. The results fo
 - Transactions have no attribute in .NET. The rule goes by `BeginTransaction`, `UseTransaction` and `TransactionScope`.
 - Entity Framework, NUnit and MSTest were tried with small stand-ins, not the real packages.
 - A picture is in [docs/phase-12](docs/phase-12/web-map-in-rider.png).
+
+**Step 5.** One ZIP works in Rider 2026.2.6, 2026.3.1 and 2026.3.2. All three hand-worked results are the same in each, and the C# half
+also compiles against the libraries of each. So a rebuild for every Rider release was not needed for these three.
+- A generated solution of 4,000 files with 300 changed methods takes about 36 seconds for its first map after opening, and 10 to 15 seconds after
+  that. On a computer busy with other work, the first map took up to a minute.
+- Before this step, repeated maps of it took 45 to 90 seconds. Nearly all of that was the search for callers, which ran on one processor.
+  A long search is now asked in four parts at the same time. The map was compared with the one from before, and nothing differs.
+- The first map is slower because Rider reads each file for the first time. Finding the flows takes 19 seconds more, after the map is shown.
+- That solution is harder than most: its 4,000 classes share 480 method names, so each search has many wrong places to rule out.
+- Not tried: Rider older than 2026.2, Rider on Windows or Linux, and a real large solution.
+- The ZIP is 2.3 MB and holds the C# half, with no path from the computer that built it.
 
 ## Moving around, large changes and readable names
 

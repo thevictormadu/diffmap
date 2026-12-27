@@ -62,6 +62,7 @@ Without explanations, the plugin makes no network requests.
 - Routes are found for FastAPI, Flask and Django, but not Django REST viewsets, or a prefix given where a router or a list of paths is included. Rules for network, files, processes and databases go by a short list of packages.
 - In a JetBrains IDE without Java, only the languages it supports are mapped: JavaScript and TypeScript in WebStorm and Rider, Python in PyCharm, and C# in Rider.
 - In C#, open the solution or project, not just its folder. Calling a delegate, or a method of a `dynamic` value, is listed as unresolved. Library calls made by `foreach` and `await`, and generated code, are not shown. An implicit conversion’s callers cannot be counted, so its count says "or more". A class in several files has one box per file. Rules for databases, HTTP, messages, files and processes go by a short list of .NET types and packages.
+- C# was tried in Rider 2026.2.6, 2026.3.1 and 2026.3.2 on a Mac. In a solution of 4,000 files, the first map of 300 changed methods took about 36 seconds.
 - In C#, flows start at ASP.NET controllers, minimal API routes, Razor pages, SignalR hubs, background services and `Main`. A group’s path is not added when the group is passed to another method. A local function given to a route counts as part of the code around it. Tests are found by the attributes of xUnit, NUnit and MSTest.
 - Calls made through reflection, or from one service to another, are not found.
 - A method moved to another file shows as deleted and new.
