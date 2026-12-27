@@ -99,6 +99,7 @@ Rules for groups:
 - A group can collapse into one box, such as `payment, 6 changed methods`.
 - Arrows that cross groups look slightly stronger, but are never called wrong.
 - Expanding a method must not regroup files already shown. Regroup on Refresh.
+- Stack groups from top to bottom, callers first, and run left to right inside each one. Side by side, two groups were too wide for half a MacBook screen.
 
 ### Show or hide class members
 
@@ -355,10 +356,10 @@ Build in seven phases, and stop at the end of each one for the developer to try 
 - [x] Lay out a fixed sample model with nested files, classes and methods
 - [x] Match the IDE’s light and dark themes
 - [x] Show the Swing fallback when JCEF is unavailable
-- [ ] Add groups to the data model, and a `groupId` to each file
-- [ ] Add a second sample with two group boxes
-- [ ] Dock the tool window on the right at about half the IDE width, and fit the map to a narrow panel
-- [ ] Test the window on the right at half the width of a MacBook screen
+- [x] Add groups to the data model, and a `groupId` to each file
+- [x] Add a second sample with two group boxes
+- [x] Dock the tool window on the right at about half the IDE width, and fit the map to a narrow panel
+- [x] Test the window on the right at half the width of a MacBook screen
 
 **Done when:** the sample in “How the map looks” renders with both boundaries, no arrow crosses a method box, and clicking a method sends its ID to Kotlin. Also try 100 methods. If the layout is unreadable, fix that before going on. The sample with two groups must also be readable at half the width of a MacBook screen. If only the group boxes make the map hard to read, stop and suggest a simpler way to show groups.
 
