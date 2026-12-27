@@ -3,11 +3,12 @@ package dev.codemap.ui
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.DocumentAdapter
-import com.intellij.ui.GotItTooltip
 import com.intellij.ui.EditorNotificationPanel
+import com.intellij.ui.GotItTooltip
 import com.intellij.ui.SearchTextField
-import com.intellij.ui.components.JBPanelWithEmptyText
+import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import dev.codemap.view.Projection
@@ -16,6 +17,7 @@ import java.awt.CardLayout
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
 import javax.swing.JPanel
+import javax.swing.SwingConstants
 import javax.swing.event.DocumentEvent
 
 /** The tool window: controls above, the map in the middle, and below it a count of everything that is not shown. */
@@ -25,7 +27,11 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
     private val search = SearchTextField(false)
     private val cards = CardLayout()
     private val center = JPanel(cards)
-    private val message = JBPanelWithEmptyText()
+    /** Fills the window, so that a long message wraps instead of being cut off. */
+    private val message = JBLabel("", SwingConstants.CENTER).apply {
+        foreground = UIUtil.getContextHelpForeground()
+        border = JBUI.Borders.empty(24)
+    }
     private val staleBar = EditorNotificationPanel(EditorNotificationPanel.Status.Warning).apply {
         text = "Code has changed."
         createActionLabel("Refresh") { service.refresh() }
@@ -108,7 +114,7 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
     override fun select(id: String) = view.select(id)
 
     override fun messageShown(text: String) {
-        message.emptyText.text = text
+        message.text = "<html><div style='text-align: center'>${StringUtil.escapeXmlEntities(text)}</div></html>"
         summary.text = ""
         cards.show(center, "message")
     }
