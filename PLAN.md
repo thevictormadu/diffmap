@@ -637,7 +637,7 @@ Asked for in a side chat after the C# trial. The blue of a selection was almost 
 - [x] Build only a trial: a small ReSharper component that returns the methods, calls and callers of one file to the map
 - [x] Decide from the trial whether to go on. It adds a second language, a .NET build and a rebuild for each Rider release
 - [x] Step 1: let the map builder take finished results from another program, with every existing map unchanged
-- [ ] Step 2: build the C# half with Gradle, wait until Rider has loaded the solution, retry interrupted searches, and say so when the C# half cannot start
+- [x] Step 2: build the C# half with Gradle, wait until Rider has loaded the solution, retry interrupted searches, and say so when the C# half cannot start
 - [ ] Step 3: map classes, records, properties and partial classes, with calls, callers, implementations and starting from the caret
 - [ ] Step 4: add ASP.NET entry points, xUnit, NUnit and MSTest tests, and the look-hard rules
 - [ ] Step 5: test larger projects and more than one Rider version, and package it
@@ -647,14 +647,63 @@ Asked for in a side chat after the C# trial. The blue of a selection was almost 
 **Trial result: yes, it works, but it costs more than any language so far.** Tried in Rider 2026.3.1. Every call, caller and
 implementation in the hand-worked sample was found, and the real map window drew them. The main costs are a second build, a change
 to the core that every language uses, and a rebuild for each Rider release. Details are in [docs/phase-12](docs/phase-12/trial.md).
-It was decided to go
-on, in five steps with approval after each.
+It was decided to go on, in five steps with approval after each.
 
 **Step 1.** A language now comes in one of two ways. `LanguageAnalyzer` reads the IDE's own code, as before. `RemoteLanguage` asks another
 program, which answers with finished data. `MapBuilder` no longer reads code itself: it asks a `CodeSource`, which is one or the other.
 Complete maps of all seven sample projects were recorded before and after, with every flow and step, and they are the same. A made-up
 language without any IDE code tests the new way in. The work also turned up two older faults, now fixed: a Python caller could go missing
 in a large project, and an annotation could go unrecognised in a file the IDE had not parsed yet.
+
+**Step 2.** The plugin's one ZIP now also holds the C# half: `rider` (C#) becomes a DLL in the `dotnet` folder, which only Rider reads, and
+`src/rider` (Kotlin) becomes a small jar that is only used when Rider is there. Both are compiled against an installed Rider 2026.3, with the
+.NET 10 SDK. Rider's build kit was not needed, and would have been more than 800 MB in 392 packages. `-PwithoutRider` builds without C#.
+- A question waits until Rider has loaded the solution and its code index is idle. Asked at a cold start, it waited 18 seconds and was right.
+- Rider stops a read when something has to change. The question then starts again. Tried with a slow question while files were being added:
+  two of five were stopped, and both came back complete.
+- When the C# half is missing or does not fit the Rider version, a message says so 20 seconds after Rider itself is ready, and at once after that.
+  Tried with the DLL removed, and with one that needs a library Rider does not have. Rider then also shows its own error report, and the
+  solution still opens. A folder without a solution gets its own message.
+- Nothing asks about C# yet except the tests, so C# files are still only counted. Step 3 adds the maps.
+- Automatic tests cover the waiting and the messages. The connection itself was tried by hand in Rider 2026.3.1 only. Tests that start Rider
+  would need the build kit.
+
+## Moving around, large changes and readable names
+
+Asked for after trying the map on a real branch with about 290 things to review: it opened too small to read, and no arrow could be
+followed. That project is work code, so nothing from it belongs here. The case is reproduced with a generated sample. Each step is shown
+before the next one starts.
+
+**Step 1: moving around**
+
+- [ ] Find out whether the IDE's browser passes on a real trackpad pinch, and zoom around the pointer. Use public APIs only. A person has to try the pinch
+- [ ] Hold Space and drag to move the map, without clicking or selecting. A quick tap of Space still opens the note. Let go when the window loses focus
+- [ ] Hold Shift and drag to zoom to an area, with a button that does it once. Escape cancels, and a tiny drag does nothing
+- [ ] Let very large maps zoom out below 0.2, with Fit still working
+- [ ] Fix the white scrollbar in the dark theme
+
+**Step 2: large changes**
+
+- [ ] Above a limit, show a count at the box instead of long arrows, and draw them on hover, on selection or in a chosen flow
+- [ ] Open large changes as an overview: files collapsed, and one counted arrow per pair of boxes. Count arrows for the limit, not only methods
+- [ ] Split a group that holds nearly every file by the next part of the package name
+- [ ] Choose the limits by measuring, and keep small maps exactly as they are
+
+**Step 3: readable names**
+
+- [ ] Keep folder, module, layer and class names the same size on screen at every zoom. Methods scale as now
+- [ ] Shorten names that do not fit, with the full name on hover. Class names may use the space of unreadable methods, and give way to folder names
+- [ ] Never let names overlap, never move boxes while zooming, and never lay out again on a zoom step
+
+**Step 4: less to read**
+
+- [ ] Fold a class's deleted methods into one row with a count that opens on click. They still count for review and look hard
+- [ ] Suggest where to start: the flows with the most to look hard at
+
+The tree view gets an equivalent wherever that makes sense.
+
+**Done when:** a generated sample of about 290 changed methods opens readable in a half-screen panel, any one arrow in it can be followed,
+layout time is measured before and after, the small samples look unchanged, and there are screenshots in both themes at far, middle and near zoom.
 
 ## Testing, risks and open decisions
 

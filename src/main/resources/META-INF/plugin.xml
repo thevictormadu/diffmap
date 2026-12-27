@@ -15,6 +15,7 @@
   <depends optional="true" config-file="codemap-groovy.xml">org.intellij.groovy</depends>
   <depends optional="true" config-file="codemap-javascript.xml">JavaScript</depends>
   <depends optional="true" config-file="codemap-python.xml">PythonCore</depends>
+  <depends optional="true" config-file="codemap-rider.xml">com.intellij.modules.rider</depends>
   <!-- A separate bundled plugin since 2026.2. Part of the platform before that. -->
   <depends>com.intellij.modules.vcs</depends>
   <depends>Git4Idea</depends>

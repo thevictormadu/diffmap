@@ -9,7 +9,7 @@ It shows what changed, what calls it, what it calls, and where to look hard.
 
 You need IntelliJ IDEA 2025.3.1 or later, with its own Java, Git and browser plugins switched on, and its Kotlin, Groovy and JavaScript plugins to map those languages. In 2025.3.1 the JavaScript plugin needs a paid subscription. To map Python, install JetBrains’ free Python plugin from **Settings > Plugins > Marketplace**. PyCharm already has it.
 
-1. Build the plugin with `./gradlew buildPlugin`. This needs Node.js 20 or later.
+1. Build the plugin with `./gradlew buildPlugin`. This needs Node.js 20 or later, and for the C# part an installed Rider 2026.3 and the .NET 10 SDK. Without those, add `-PwithoutRider`. C# is not mapped yet.
 2. In the IDE, open **Settings > Plugins**, click the gear icon and choose **Install Plugin from Disk**.
 3. Choose the ZIP in `build/distributions`, then restart if the IDE asks.
 

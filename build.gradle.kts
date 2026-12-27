@@ -49,6 +49,60 @@ kotlin {
     }
 }
 
+// --- C# in Rider ----------------------------------------------------------------------------------
+
+/**
+ * Rider reads C# in a .NET program, so C# has two halves: `src/rider` for the IDE and `rider` for that program. Both are
+ * compiled against an installed Rider. Its build kit would be a download of more than 800 MB.
+ */
+val withRider = !providers.gradleProperty("withoutRider").isPresent
+val riderHome = providers.gradleProperty("riderHome").getOrElse("/Applications/Rider.app/Contents")
+
+val rider: SourceSet = sourceSets.create("rider") { java.setSrcDirs(emptyList<File>()) }
+kotlin.target.compilations.named("rider") { associateWith(kotlin.target.compilations["main"]) }
+dependencies {
+    "riderCompileOnly"(fileTree("$riderHome/lib") { include("*.jar") })
+}
+
+val checkRider = tasks.register("checkRider") {
+    val home = file(riderHome)
+    val needed = providers.gradleProperty("riderVersion").get()
+    doLast {
+        val info = home.walkTopDown().maxDepth(2).firstOrNull { it.name == "product-info.json" }?.readText().orEmpty()
+        val found = Regex("\"version\": \"([^\"]+)\"").find(info)?.groupValues?.get(1)
+        check(found != null && (found == needed || found.startsWith("$needed."))) {
+            "Rider $needed is needed to build the C# part of Code Map, and ${found?.let { "$it is" } ?: "none is"} in $home. " +
+                "Set riderHome in gradle.properties, or add -PwithoutRider to leave out C#."
+        }
+    }
+}
+
+val buildCSharp = tasks.register<Exec>("buildCSharp") {
+    description = "Compiles the half of the C# support that runs in Rider's own program."
+    dependsOn(checkRider)
+    inputs.files(fileTree("rider") { exclude("bin", "obj") }).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files("$riderHome/Resources/product-info.json", "$riderHome/product-info.json").optional()
+    outputs.dir(layout.buildDirectory.dir("rider/out"))
+    environment("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
+    environment("DOTNET_NOLOGO", "1")
+    environment("PATH", System.getenv("PATH").orEmpty() + File.pathSeparator + "/usr/local/share/dotnet")
+    commandLine("dotnet", "build", "rider/CodeMap.CSharp.csproj", "-c", "Release", "-v", "quiet", "-p:RiderLibraries=$riderHome/lib/ReSharperHost")
+}
+
+if (withRider) {
+    tasks.named("compileRiderKotlin") { dependsOn(checkRider) }
+    val riderJar = tasks.register<Jar>("riderJar") {
+        archiveClassifier = "rider"
+        from(rider.output)
+        // The IntelliJ plugin adds it to every jar, and a ZIP may hold only one.
+        exclude("META-INF/plugin.xml")
+    }
+    tasks.prepareSandbox {
+        from(riderJar) { into("${pluginName.get()}/lib") }
+        from(buildCSharp) { into("${pluginName.get()}/dotnet") }
+    }
+}
+
 // --- The map page ---------------------------------------------------------------------------------
 
 /** Finds Node.js, because an IDE opened from the Dock does not see the PATH a terminal sets up. */
