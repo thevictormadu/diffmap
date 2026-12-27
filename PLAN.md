@@ -8,7 +8,7 @@ An IntelliJ IDEA plugin that turns a set of Java changes, or the method under th
 
 It works the same whoever wrote the code. The plugin never tries to detect or label AI-written code. AI-assisted development simply makes the need bigger, because there is more unfamiliar code to read.
 
-“Code Map” is a working name. Version 1 covers Java only. The map must answer four questions, in this order:
+“Code Map” is a working name. The plugin’s ID is `codemap.change-map`, because `dev.codemap` belongs to another plugin on JetBrains Marketplace. Version 1 covers Java only. The map must answer four questions, in this order:
 
 1. What does this code do, from the request coming in to the data going out?
 2. Which files, classes and methods are involved, and what calls what?

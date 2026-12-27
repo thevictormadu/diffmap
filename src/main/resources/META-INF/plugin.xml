@@ -1,5 +1,6 @@
 <idea-plugin>
-  <id>dev.codemap</id>
+  <!-- Not dev.codemap, which belongs to another plugin on JetBrains Marketplace. IDEs match updates by this alone. -->
+  <id>codemap.change-map</id>
   <name>Code Map</name>
   <vendor>Code Map</vendor>
   <description><![CDATA[

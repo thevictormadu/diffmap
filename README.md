@@ -13,6 +13,8 @@ You need IntelliJ IDEA 2025.3.1 or later, with its own Java, Git and browser plu
 2. In the IDE, open **Settings > Plugins**, click the gear icon and choose **Install Plugin from Disk**.
 3. Choose the ZIP in `build/distributions`, then restart if the IDE asks.
 
+If you installed a copy from before 27 December 2026, uninstall it first. The plugin’s ID has changed, so the IDE sees the new one as a different plugin. Your settings and review ticks are kept.
+
 ## Use
 
 | To | Do this |

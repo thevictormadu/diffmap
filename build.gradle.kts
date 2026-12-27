@@ -149,7 +149,8 @@ providers.gradleProperty("localIde").orNull?.let { path ->
 tasks.verifyPlugin {
     offline = true
     // Verifier 1.411 does not see all of the Version Control plugin that 2026.2 split off, so it cannot find the parent of
-    // the Git plugin's own GitRepository class. Only that package is ignored, and Code Map must not use it directly.
+    // the Git plugin's own GitRepository class. Only that package is ignored. Code Map uses one listener from it, which
+    // the check for 2025.3.1 does see. The lines in the file start with the plugin's id.
     // `testLocalIde` runs the same code inside the real IDE.
     ignoredProblemsFile = file("gradle/verifier-ignored.txt")
 }
