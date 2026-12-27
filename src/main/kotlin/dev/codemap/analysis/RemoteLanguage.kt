@@ -3,6 +3,7 @@ package dev.codemap.analysis
 import com.intellij.openapi.extensions.ExtensionPointName
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
+import dev.codemap.attention.remoteReasonsInChange
 import dev.codemap.model.CallSite
 import dev.codemap.model.Certainty
 import dev.codemap.model.ClassKind
@@ -22,6 +23,9 @@ import kotlinx.serialization.Serializable
 internal interface RemoteLanguage : ChangeRules<RemoteClass, RemoteMember> {
     /** As in "No uncommitted Java changes". */
     val name: String
+
+    override fun reasonsInChange(old: RemoteMember, new: RemoteMember) = remoteReasonsInChange(old.facts, new.facts, onClass = false)
+    override fun reasonsInChange(old: RemoteClass, new: RemoteClass) = remoteReasonsInChange(old.facts, new.facts, onClass = true)
 
     fun handles(path: String): Boolean
 
@@ -62,16 +66,16 @@ internal class RemoteFile(
     val classes: List<RemoteClass> = emptyList(), val onlyClass: String? = null,
 )
 
-/** [header] and [members] are only filled in by [RemoteLanguage.read]. */
+/** [header], [facts] and [members] are only filled in by [RemoteLanguage.read]. */
 @Serializable
 internal class RemoteClass(
     override val id: String, override val parentId: String?, override val name: String, override val kind: ClassKind,
-    override val nameInFile: String = name, override val isAbstract: Boolean = false,
+    override val nameInFile: String = name, override val isAbstract: Boolean = false, val facts: RemoteFacts? = null,
     override val header: List<String> = emptyList(), override val members: List<RemoteMember> = emptyList(),
 ) : ClassVersion<RemoteMember>
 
 /**
- * [tokens], [bodyTokens] and [code] are only filled in by [RemoteLanguage.read]. The [hash] is always there and is the same
+ * [tokens], [bodyTokens], [facts] and [code] are only filled in by [RemoteLanguage.read]. The [hash] is always there and is the same
  * whichever question it answers. [reasons] say why to look hard at the code itself, and [entryLabel] what a flow that
  * starts here is called.
  */
@@ -79,9 +83,21 @@ internal class RemoteClass(
 internal class RemoteMember(
     override val id: String, override val classId: String, override val kind: MemberKind, override val signature: String,
     override val hash: String, override val returns: String? = null, val reasons: List<String> = emptyList(), val entryLabel: String? = null,
+    val facts: RemoteFacts? = null,
     override val tokens: List<String> = emptyList(), override val bodyTokens: List<String> = emptyList(), val code: String = "",
     override val declared: List<String> = listOf(signature),
 ) : MemberVersion
+
+/**
+ * What the rules that compare two versions need to know about one of them. [verb] and [paths] are the web mapping, if there
+ * is one. [access] and [transactions] hold what is written about each, and [contract] what other code counts on, or null
+ * when no other code can use it.
+ */
+@Serializable
+internal class RemoteFacts(
+    val verb: String? = null, val paths: List<String>? = null, val access: List<String> = emptyList(), val transactions: List<String> = emptyList(),
+    val validations: Int = 0, val conditions: Int = 0, val contract: String? = null,
+)
 
 /** A member with everything around it. [classes] starts with its own class. Without a [member], it is about that class. */
 @Serializable

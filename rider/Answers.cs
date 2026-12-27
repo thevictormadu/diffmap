@@ -19,6 +19,7 @@ public class Answers
 {
   private readonly Code _code;
   private readonly Searches _searches;
+  private readonly LookHard _lookHard = new();
 
   private Answers(ISolution solution) => _searches = new Searches(_code = new Code(solution));
 
@@ -59,18 +60,19 @@ public class Answers
 
   private object Place(CodeFile file, List<object>? classes = null) => new
   {
-    path = file.Path, packageName = file.Namespace, module = file.Module, test = file.IsTest, onlyClass = file.OnlyClass(_code), classes = classes ?? [],
+    path = file.Path, packageName = file.Namespace, module = file.Module, test = file.IsTest, layer = file.LayerIn(_code), onlyClass = file.OnlyClass(_code), classes = classes ?? [],
   };
 
-  private static object Class(CodeClass it, bool whole = false) => new
+  private object Class(CodeClass it, bool whole = false) => new
   {
     id = it.Id, parentId = it.Parent?.Id, name = it.Name, kind = it.Kind, nameInFile = it.NameInFile, isAbstract = it.IsAbstract,
-    header = whole ? it.Header.ToList() : [], members = whole ? it.Members.Select(member => Member(member, whole: true)).ToList() : [],
+    facts = whole ? Facts.Of(it) : null, header = whole ? it.Header.ToList() : [], members = whole ? it.Members.Select(member => Member(member, whole: true)).ToList() : [],
   };
 
-  private static object Member(CodeMember it, bool whole = false) => new
+  private object Member(CodeMember it, bool whole = false) => new
   {
     id = it.Id, classId = it.Owner.Id, kind = it.Kind, signature = it.Signature, hash = it.Hash, returns = it.Returns,
+    reasons = it.Owner.File.IsTest ? [] : _lookHard.ReasonsIn(it), entryLabel = Web.EntryLabel(it), facts = whole ? Facts.Of(it) : null,
     tokens = whole ? it.Tokens : [], bodyTokens = whole ? it.BodyTokens : [], code = whole ? it.Code : "",
   };
 

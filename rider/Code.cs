@@ -14,6 +14,7 @@ using JetBrains.ReSharper.Psi.ExtensionsAPI.Tree;
 using JetBrains.ReSharper.Psi.Files;
 using JetBrains.ReSharper.Psi.Modules;
 using JetBrains.ReSharper.Psi.Tree;
+using JetBrains.ReSharper.Psi.Util;
 using JetBrains.Text;
 using JetBrains.Util;
 
@@ -22,8 +23,8 @@ namespace CodeMap.CSharp;
 /// <summary>One C# file in one version. The working version comes from a project, an old one only from its text.</summary>
 public class CodeFile(string path, ICSharpFile tree, IPsiSourceFile? source)
 {
-  private static readonly HashSet<string> TestAttributes =
-    ["Fact", "Theory", "Test", "TestCase", "TestCaseSource", "TestMethod", "DataTestMethod", "TestFixture", "TestClass"];
+  /// <summary>Those of xUnit, NUnit and MSTest, and their usual variants, such as `StaFact`.</summary>
+  private static readonly Regex TestAttribute = new("^(\\w*Fact|\\w*Theory|Test|TestCase|TestCaseSource|TestFixture|SetUpFixture|\\w*TestMethod|TestClass)$");
 
   private List<CodeClass>? _classes;
   private int[]? _lines;
@@ -36,7 +37,13 @@ public class CodeFile(string path, ICSharpFile tree, IPsiSourceFile? source)
 
   /// <summary>Only what the file itself says. A wrong "no" would claim that nothing tests a method.</summary>
   public bool IsTest { get; } = tree.Descendants<IAttribute>().ToEnumerable()
-    .Any(it => TestAttributes.Contains(Written(it.Name).Split('.')[^1].Replace("Attribute", "")));
+    .Any(it => TestAttribute.IsMatch(Web.NameOf(it)));
+
+  /// <summary>The layer that ASP.NET names. Anything else is not guessed.</summary>
+  public string? LayerIn(Code code) => Classes(code).Any(Web.IsController) ? "Controller" : null;
+
+  /// <summary>Most files have no routes, and then nobody has to look for them.</summary>
+  public bool MayHaveRoutes { get; } = tree.GetText().Contains(".Map");
 
   /// <summary>With nested classes, outer ones first. The code of a file outside any class is a class of its own.</summary>
   public List<CodeClass> Classes(Code code) => _classes ??= Find(code);
@@ -120,6 +127,17 @@ public class CodeClass
     _ => "class",
   };
 
+  private HashSet<string>? _parents;
+
+  /// <summary>The names of everything it extends and implements, as far as can be known.</summary>
+  public HashSet<string> Parents => _parents ??= (Type?.Children().OfType<IExtendsList>().SelectMany(it => it.ExtendedTypes)
+      .Select(it => Regex.Replace(CodeFile.Written(it.TypeUsage), "<.*", "").Split('.', ':')[^1]) ?? [])
+    .Concat(Type?.DeclaredElement?.GetAllSuperTypes().Select(it => it.GetClrName().ShortName.Split('`')[0]) ?? []).ToHashSet();
+
+  /// <summary>The classes in the project that it extends, the closest first.</summary>
+  public IEnumerable<CodeClass> ProjectParents =>
+    (Type?.DeclaredElement as IClass)?.GetAllSuperClasses().Select(it => it.GetTypeElement()).Where(it => it != null).Select(it => _code.ClassOf(it!)).OfType<CodeClass>() ?? [];
+
   public bool IsAbstract => Type != null && Has(Type, "abstract");
 
   /// <summary>What is written before the opening brace, apart from constructor parameters, which are members.</summary>
@@ -134,6 +152,7 @@ public class CodeClass
     var found = new List<CodeMember>();
     if (_top != null) found.Add(new CodeMember(this, _top, "method", "top-level code"));
     if (Type != null) Collect(Type, found);
+    if (File.MayHaveRoutes) found.AddRange(found.ToList().SelectMany(it => it.Routes));
     // The two halves of a partial method can be in one class. A record can also write out the property of a parameter itself.
     return found.GroupBy(it => it.Id).Select(same => same.FirstOrDefault(it => it.BodyTokens.Count > 0) ?? same.Last()).ToList();
   }
@@ -183,13 +202,28 @@ public class CodeMember(CodeClass owner, ITreeNode node, string kind, string key
   public string Id { get; } = owner.Id + "#" + key;
 
   /// <summary>`int a, b;` is two fields with one type.</summary>
-  private ITreeNode Whole => node.Parent is IMultipleDeclaration all ? all : node;
+  public ITreeNode Whole => node.Parent is IMultipleDeclaration all ? all : node;
 
   private IReadOnlyList<string>? _tokens;
-  public IReadOnlyList<string> Tokens => _tokens ??= CodeClass.Tokens(Whole, it => it != node && it is IMultipleDeclarationMember).ToList();
+  public IReadOnlyList<string> Tokens => _tokens ??= CodeClass.Tokens(Whole, it => it != node && it is IMultipleDeclarationMember && it.Parent == Whole || LeavesOut(it)).ToList();
 
   private IReadOnlyList<string>? _body;
-  public IReadOnlyList<string> BodyTokens => _body ??= Bodies(node).SelectMany(it => CodeClass.Tokens(it)).ToList();
+  public IReadOnlyList<string> BodyTokens => _body ??= Bodies(node).SelectMany(it => CodeClass.Tokens(it, LeavesOut)).ToList();
+
+  /// <summary>Set when this is a route that is written as a call.</summary>
+  public Route? Route { get; init; }
+
+  public string Name => Route != null ? Signature : Signature.Split('(')[0].TrimEnd();
+
+  /// <summary>A route is a row of its own, so it is not part of the method it is written in.</summary>
+  public bool LeavesOut(ITreeNode it) => it != node && owner.File.MayHaveRoutes && CodeMap.CSharp.Route.IsRow(it);
+
+  /// <summary>Everything in it, in the order it is written.</summary>
+  public IEnumerable<ITreeNode> Inside => CodeMap.CSharp.Code.Within(Whole, LeavesOut);
+
+  /// <summary>The routes written in it, as rows.</summary>
+  public IEnumerable<CodeMember> Routes => CodeMap.CSharp.Code.Within(node).Where(it => it != node)
+    .Select(it => CodeMap.CSharp.Route.Of(it) is { } route ? new CodeMember(owner, it, "method", route.Label) { Route = route } : null).OfType<CodeMember>();
 
   public string Code => Whole.GetText().Trim();
   public string Hash => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\0', Tokens))), 0, 8).ToLowerInvariant();
@@ -215,7 +249,7 @@ public class CodeMember(CodeClass owner, ITreeNode node, string kind, string key
         foreach (var body in Bodies(accessor)) yield return body;
     if (node is ICSharpFunctionDeclaration { Body: { } block }) yield return block;
     if (node is IExpressionBodyOwnerDeclaration { ArrowClause: { } arrow }) yield return arrow;
-    if (node is ITopLevelCode) yield return node;
+    if (node is ITopLevelCode or IInvocationExpression) yield return node;
   }
 
   public static CodeMember Of(CodeClass owner, ICSharpDeclaration node)
@@ -359,6 +393,15 @@ public class Code(ISolution solution)
       .Select(it => it.GetSourceFile() is { } source && FileOf(source) is { } file ? ClassOf(file, it) : null).FirstOrDefault(it => it?.Id == id);
   }
 
+  /// <summary>A node and everything in it, without what <paramref name="leaveOut"/> names.</summary>
+  public static IEnumerable<ITreeNode> Within(ITreeNode node, Func<ITreeNode, bool>? leaveOut = null)
+  {
+    if (leaveOut?.Invoke(node) == true) yield break;
+    yield return node;
+    foreach (var child in node.Children())
+      foreach (var inner in Within(child, leaveOut)) yield return inner;
+  }
+
   // Members
 
   public CodeMember? Member(string id) => id.LastIndexOf('#') is > 0 and var at ? Class(id[..at])?.Members.FirstOrDefault(it => it.Id == id) : null;
@@ -369,6 +412,7 @@ public class Code(ISolution solution)
     for (var it = node; it != null; it = it.Parent)
     {
       if (it is ICSharpTypeDeclaration and not IExtensionDeclaration) return null;
+      if (Route.IsRow(it)) return MemberOf(it);
       if (it is IExtendedType { ArgumentList: not null } && TypeAround(it) is IClassLikeDeclaration { PrimaryConstructorDeclaration: { } primary }) return MemberOf(primary);
       if (it is ICSharpTypeMemberDeclaration and not IExtensionDeclaration or IPrimaryConstructorDeclaration or ITopLevelCode) return MemberOf(it);
     }
@@ -378,7 +422,7 @@ public class Code(ISolution solution)
   private CodeMember? MemberOf(ITreeNode declaration)
   {
     if (declaration.GetSourceFile() is not { } source || FileOf(source) is not { } file) return null;
-    var owner = declaration is ITopLevelCode ? file.Classes(this).FirstOrDefault(it => it.Type == null) : TypeAround(declaration) is { } type ? ClassOf(file, type) : null;
+    var owner = TypeAround(declaration) is { } type ? ClassOf(file, type) : file.Classes(this).FirstOrDefault(it => it.Type == null);
     return owner?.Members.FirstOrDefault(it => it.Node == declaration);
   }
 

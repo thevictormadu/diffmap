@@ -47,7 +47,7 @@ public class Calls
   /// <summary>A call comes after its arguments, which is the order the code runs in.</summary>
   private void Visit(ITreeNode node)
   {
-    if (IsOnlyNamed(node)) return;
+    if (IsOnlyNamed(node) || _member.LeavesOut(node)) return;
     Interruption.Current.CheckAndThrow();
     switch (node)
     {
@@ -183,6 +183,8 @@ public class Calls
     {
       switch (parent)
       {
+        // The handler of a route is what the row is about.
+        case IAnonymousFunctionExpression when parent == _member.Route?.Handler: return null;
         case IAnonymousFunctionExpression: return "lambda";
         case ILocalFunctionDeclaration: return "local function";
         case ICatchClause: return "catch";

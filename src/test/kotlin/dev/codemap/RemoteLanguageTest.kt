@@ -74,7 +74,7 @@ private class Program(private val root: () -> VirtualFile) : RemoteLanguage {
         return RemoteMember(
             "${line.cls}#${line.name}()", line.cls, MemberKind.METHOD, "${line.name}()", hashOf(tokens), "Money",
             if ("lib:Http" in line.body) listOf("Calls over HTTP") else emptyList(), line.entry,
-            if (whole) tokens else emptyList(), if (whole) line.body else emptyList(), if (whole) line.text else "",
+            tokens = if (whole) tokens else emptyList(), bodyTokens = if (whole) line.body else emptyList(), code = if (whole) line.text else "",
         )
     }
 

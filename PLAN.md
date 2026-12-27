@@ -642,7 +642,7 @@ Asked for in a side chat after the C# trial. The blue of a selection was almost 
 - [x] Step 1: let the map builder take finished results from another program, with every existing map unchanged
 - [x] Step 2: build the C# half with Gradle, wait until Rider has loaded the solution, retry interrupted searches, and say so when the C# half cannot start
 - [x] Step 3: map classes, records, properties and partial classes, with calls, callers, implementations and starting from the caret
-- [ ] Step 4: add ASP.NET entry points, xUnit, NUnit and MSTest tests, and the look-hard rules
+- [x] Step 4: add ASP.NET entry points, xUnit, NUnit and MSTest tests, and the look-hard rules
 - [ ] Step 5: test larger projects and more than one Rider version, and package it
 
 **Done when:** the trial has a clear yes or no, with its cost. The full version gets its own checks after a yes.
@@ -682,6 +682,17 @@ callers, implementations, staged changes and starting from the caret. The two ma
 - A deleted method of a renamed class is now drawn in the renamed class, in every language.
 - A generated solution of 800 files with 300 changed methods took 42 seconds for its first map and 13 seconds after that. Step 5 looks at that.
 - A picture is in [docs/phase-12](docs/phase-12/map-in-rider.png). Checked by hand in Rider 2026.3.1 only. The automatic tests use the made-up language, because tests that start Rider need the build kit.
+
+**Step 4.** Flows in C# now start at ASP.NET controllers, minimal API routes, Razor pages, SignalR hubs, background services and `Main`. A route
+such as `app.MapGet("/menu", ...)` is a row of its own, as in Express. xUnit, NUnit and MSTest tests are found by their attributes. All the
+look-hard rules work, for uncommitted, staged and branch changes. The results for `samples/csharp-web` were worked out by hand in
+[docs/phase-12/expected/web.txt](docs/phase-12/expected/web.txt), and Rider 2026.3.1 gives the same ones.
+- The hand-worked file was corrected once, for two rules that all languages share and it had missed. The reason is written in the file.
+- A fault from step 3 is fixed: a change to nothing but the value of a local variable was not noticed. The sample now has such a change.
+- The C# half sends facts about both versions, and the shared Kotlin code compares them, so those rules have automatic tests.
+- Transactions have no attribute in .NET. The rule goes by `BeginTransaction`, `UseTransaction` and `TransactionScope`.
+- Entity Framework, NUnit and MSTest were tried with small stand-ins, not the real packages.
+- A picture is in [docs/phase-12](docs/phase-12/web-map-in-rider.png).
 
 ## Moving around, large changes and readable names
 

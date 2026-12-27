@@ -1,0 +1,22 @@
+# Worked out by hand from samples/csharp-web before the rules were written. Map: all uncommitted, with flows.
+# Corrected once after the first run, for two rules that all languages share: a flow also holds what a changed method calls
+# directly (Command, Today), and unchanged methods on the map show their reasons too (Today).
+
+Look hard
+OrdersController Find(int): Endpoint path changed, No test found calling this
+OrdersController Place(Order): Access rule changed, Validation removed, Endpoint method changed, No test found calling this
+OrderStore Find(int): Error turned into null, No test found calling this
+OrderStore Save(Order): Writes to database, Transaction rule changed, No test found calling this
+OrderStore Remove(int): Writes to database, Condition removed, Public signature changed
+Menu Today(): Uses files
+Oven Heat(): Empty catch block, Calls over HTTP, No test found calling this
+Program.cs top-level code: Access rule changed, No test found calling this
+Program.cs GET /menu/today: Access rule changed, No test found calling this
+
+Flows
+Background: Oven.ExecuteAsync(): Oven.ExecuteAsync, Oven.Heat
+DELETE /api/Orders/{id}: OrdersController.Cancel, OrderStore.Remove, OrderStore.Command
+GET /api/Orders/{id:int}: OrdersController.Find, OrderStore.Find, OrderStore.Command
+GET /menu/today: GET /menu/today, Menu.Today
+main: Program.cs: top-level code
+PUT /api/Orders: OrdersController.Place, OrderStore.Save, OrderStore.Command
