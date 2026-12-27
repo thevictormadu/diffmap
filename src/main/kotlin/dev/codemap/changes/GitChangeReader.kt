@@ -1,20 +1,39 @@
 package dev.codemap.changes
 
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.text.StringUtil
+import com.intellij.openapi.vcs.VcsException
 import com.intellij.openapi.vfs.VirtualFile
 import dev.codemap.lookUp
 import git4idea.commands.Git
+import git4idea.commands.GitBinaryHandler
 import git4idea.commands.GitCommand
 import git4idea.commands.GitCommandResult
+import git4idea.commands.GitHandlerInputProcessorUtil
 import git4idea.commands.GitLineHandler
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** The tree with nothing in it, which stands in for the last commit before there is one. */
 private const val EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 private val BASE_CANDIDATES = listOf("origin/main", "origin/master", "origin/develop", "main", "master", "develop")
+
+/** Few enough that the whole list fits in the pipe to Git before it starts to answer. */
+private const val FILES_AT_ONCE = 200
+
+/** Splits what `git cat-file --batch` prints: for each file a line that ends with its size in bytes, the file, and a line break. */
+internal fun readBatch(answer: ByteArray, count: Int): List<String> {
+    var at = 0
+    return List(count) {
+        val end = (at until answer.size).firstOrNull { answer[it] == '\n'.code.toByte() }
+        val header = String(answer, at, (end ?: answer.size) - at, Charsets.UTF_8)
+        val size = header.substringAfterLast(' ').toIntOrNull()
+        if (end == null || size == null || end + 1 + size > answer.size) throw ChangesException("Git could not read the changes. $header")
+        at = end + 1 + size + 1
+        StringUtil.convertLineSeparators(String(answer, end + 1, size, Charsets.UTF_8))
+    }
+}
 
 /** Reads changed files from one repository. It only runs Git commands that change nothing. */
 class GitChangeReader(private val project: Project, private val root: VirtualFile) {
@@ -48,17 +67,21 @@ class GitChangeReader(private val project: Project, private val root: VirtualFil
         }
 
         val (wanted, others) = entries.partition { handles(it.newPath) || handles(it.oldPath) }
-        // Git starts once for each file, so several run at a time.
-        val files = wanted.lookUp { entry ->
-            ensureActive()
+        val texts = contents(wanted.flatMap { entry ->
+            listOfNotNull(
+                (oldRevision to entry.oldPath).takeIf { entry.type != 'A' },
+                newRevision?.let { it to entry.newPath }?.takeIf { entry.type != 'D' },
+            )
+        })
+        val files = wanted.map { entry ->
             FileChange(
                 oldPath = entry.oldPath,
                 newPath = entry.newPath,
-                old = if (entry.type == 'A') null else Version.Text(content(oldRevision, entry.oldPath)),
+                old = if (entry.type == 'A') null else Version.Text(texts.getValue(oldRevision to entry.oldPath)),
                 new = when {
                     entry.type == 'D' -> null
                     newRevision == null -> Version.Working
-                    else -> Version.Text(content(newRevision, entry.newPath))
+                    else -> Version.Text(texts.getValue(newRevision to entry.newPath))
                 },
                 alsoUnstaged = entry.newPath in alsoUnstaged,
             )
@@ -112,7 +135,24 @@ class GitChangeReader(private val project: Project, private val root: VirtualFil
         return plain + kept.map { it.copy(type = 'M') } + (untracked - keptPaths).map { Entry('A', it, it) }
     }
 
-    private fun content(revision: String, path: String) = output(GitCommand.CAT_FILE, "blob", "$revision:$path")
+    /** The text of each revision and path. One Git process answers for many files, because starting one for each is slow. */
+    private suspend fun contents(files: List<Pair<String, String>>): Map<Pair<String, String>, String> {
+        // Git is asked one line at a time, so the rare path with a line break in it needs a process of its own.
+        val (single, many) = files.distinct().partition { '\n' in it.second }
+        val alone = single.associateWith { (revision, path) -> output(GitCommand.CAT_FILE, "blob", "$revision:$path") }
+        return alone + many.chunked(FILES_AT_ONCE).lookUp { chunk ->
+            val handler = GitBinaryHandler(project, root, GitCommand.CAT_FILE)
+            handler.setSilent(true)
+            handler.addParameters("--batch")
+            handler.setInputProcessor(GitHandlerInputProcessorUtil.writeLines(chunk.map { (revision, path) -> "$revision:$path" }, Charsets.UTF_8))
+            val answer = try {
+                handler.run()
+            } catch (e: VcsException) {
+                throw ChangesException("Git could not read the changes. ${e.message}")
+            }
+            chunk.zip(readBatch(answer, chunk.size))
+        }.flatten()
+    }
 
     private fun split(text: String) = text.split('\u0000').filter { it.isNotEmpty() }
 
