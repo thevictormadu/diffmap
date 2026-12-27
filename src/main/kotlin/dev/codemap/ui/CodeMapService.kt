@@ -593,14 +593,14 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         redraw()
     }
 
-    /** Goes round everything that is not ticked, starting with what needs a hard look, and opens its code. */
+    /** Goes round everything that is not ticked, starting with what needs a hard look, and opens its code, or what was deleted. */
     fun nextToReview() {
         val left = toReview.values.filter { !review.log.isReviewed(it) }.sortedByDescending { it.lookHard }
         if (left.isEmpty()) return
         val next = left[(left.indexOfFirst { it.id == lastNext } + 1) % left.size].id
         lastNext = next
         reveal(next)
-        if (open?.model?.let { model -> model.members.any { it.id == next && it.status == Status.DELETED } } != true) open(next, focus = false)
+        open(next, focus = false)
     }
 
     private var lastNext: String? = null

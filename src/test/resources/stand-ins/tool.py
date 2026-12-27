@@ -47,6 +47,6 @@ answers = [{"id": i, "summary": f"Explains {i}.", "warning": None} for i in ids]
 if mode == "invented": answers.append({"id": "shop.Made#up()", "summary": "Not real.", "warning": None})
 if re.search(r"^### Task$", prompt, re.M):
     task = prompt.split("\n### Task\n")[1].split("\n")[0]
-    ids = re.findall(r"^Id: (.+) \(\w+\)$", prompt, re.M) + (["shop.Made#up()"] if mode == "invented" else [])
+    ids = re.findall(r"^id: (.+)$", prompt, re.M) + (["shop.Made#up()"] if mode == "invented" else [])
     finish(json.dumps({"askedNotFound": [{"quote": task, "question": "Is this done?"}], "foundNotAsked": [{"id": i, "question": f"Why {i}?"} for i in ids]}))
 finish(json.dumps({"explanations": answers}))

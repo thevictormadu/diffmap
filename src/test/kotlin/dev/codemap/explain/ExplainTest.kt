@@ -171,6 +171,7 @@ class ExplainTest {
         )
         assertFalse(asked.prompt, "abc123" in asked.prompt || "V#v" in asked.prompt || "Big" in asked.prompt)
         assertEquals(setOf("A#a"), asked.ids)
+        assertTrue("An id has a line of its own, so it is copied without anything else", "id: A#a" in asked.prompt.lines())
         assertEquals(1, asked.masked)
         assertEquals(listOf("vault/V.java" to "matches the exclude list", "src/Big.java" to "too much to send at once"), asked.skipped.map { it.id to it.reason })
     }

@@ -38,7 +38,7 @@ class FakeProvider(private val mode: String, private val prompts: MutableList<St
         if (mode == "broken" || (mode == "broken-once" && prompts.size == 1)) return "Sorry"
         if ("\n### Task\n" in prompt) {
             val task = prompt.substringAfter("\n### Task\n").substringBefore("\n")
-            val changed = Regex("^Id: (.+) \\(\\w+\\)$", RegexOption.MULTILINE).findAll(prompt).map { it.groupValues[1] } + if (mode == "invented") sequenceOf("shop.Made#up()") else emptySequence()
+            val changed = Regex("^id: (.+)$", RegexOption.MULTILINE).findAll(prompt).map { it.groupValues[1] } + if (mode == "invented") sequenceOf("shop.Made#up()") else emptySequence()
             return changed.joinToString(",", "{\"askedNotFound\":[{\"quote\":\"$task\",\"question\":\"Is this done?\"}],\"foundNotAsked\":[", "]}") { "{\"id\":\"$it\",\"question\":\"Why $it?\"}" }
         }
         val ids = Regex("^### (?:Method|Connection|Flow): (.+)$", RegexOption.MULTILINE).findAll(prompt).map { it.groupValues[1] } +

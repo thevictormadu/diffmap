@@ -105,6 +105,9 @@ private class Dropdown(
     }
 
     override fun createPopupActionGroup(button: JComponent, context: DataContext) = DefaultActionGroup(items())
+
+    /** What cannot be chosen yet is grey, so it can still be found. */
+    override fun shouldShowDisabledActions() = true
 }
 
 private const val FLOW_HINT = "Flow from code: the likely path from reading the code, not a recorded run"

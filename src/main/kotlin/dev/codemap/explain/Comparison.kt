@@ -52,7 +52,8 @@ fun prepareComparison(task: String, files: List<ChangedFile>, excludes: Excludes
         append(INSTRUCTIONS).append("\n\n### Task\n").append(hidden.text).append('\n')
         for (file in sent) {
             append("\n### File: ${file.path} (${file.status})\n")
-            file.changes.forEach { (id, how) -> append("Id: $id ($how)\n") }
+            // Nothing may follow the id on its line, because tools copy the whole line.
+            file.changes.entries.groupBy({ it.value }, { it.key }).forEach { (how, ids) -> append("Ids of what is $how:\n").append(ids.joinToString("") { "id: $it\n" }) }
             append(file.lines).append('\n')
         }
     }
