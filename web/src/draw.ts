@@ -1,4 +1,5 @@
-import { BUTTON, HEADER, NOTE, ROW, callsText, markRoom, tickRoom, type Layout, type PlacedCalls, type PlacedEdge, type PlacedMember, type Point, type Rect } from './layout';
+import { BUTTON, HEADER, NOTE, ROW, callsText, tickRoom, type Layout, type PlacedCalls, type PlacedEdge, type PlacedMember, type Point, type Rect } from './layout';
+import { type NameKind, type PlacedName } from './names';
 import type { Picture, PictureClass, Status } from './picture';
 
 type Attributes = Record<string, string | number>;
@@ -79,7 +80,6 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
     root.append(svg('g', { class: `group${group.collapsed ? ' collapsed nav' : ''}`, 'data-id': group.id },
       svg('rect', { x, y, width, height, rx: 10, class: 'box' }),
       chevron(group.id, group.collapsed, x + 12, middle),
-      svg('text', { x: x + 12 + BUTTON, y: middle + 4, class: 'title' }, group.name),
       ...(group.collapsed ? [svg('text', { x: x + width - 12, y: middle + 4, class: 'note', 'text-anchor': 'end' }, group.summary)] : [])));
   }
   for (const { file, x, y, width, height } of layout.files) {
@@ -90,8 +90,6 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
       svg('title', {}, file.tooltip),
       svg('rect', { x, y, width, height, rx: 8, class: 'box' }),
       ...(file.callersOf ? [] : [chevron(file.id, file.collapsed, x + 12, y + 13)]),
-      svg('text', { x: x + 12 + (file.callersOf ? 0 : BUTTON), y: y + 17, class: 'title' }, file.name),
-      ...(file.label ? [svg('text', { x: x + width - 12, y: y + 17, class: 'layer', 'text-anchor': 'end' }, file.label)] : []),
       ...noteLines(file.notes, x + 12, y + HEADER)));
   }
   for (const { cls, x, y, width, height } of layout.classes) {
@@ -99,7 +97,6 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
       svg('rect', { x, y, width, height, rx: 5, class: 'box' }),
       ...tick(cls.id, cls.reviewed, x + 12, y + HEADER / 2),
       ...classMark(cls.mark, x + 12 + tickRoom(cls.reviewed), y + HEADER / 2),
-      svg('text', { x: x + 12 + tickRoom(cls.reviewed) + markRoom(cls), y: y + HEADER / 2 + 4, class: 'title' }, cls.title),
       svg('g', { class: 'button', 'data-menu': cls.id },
         svg('title', {}, 'Choose what this class shows'),
         svg('rect', { x: x + width - BUTTON - 6, y: y + 4, width: BUTTON + 2, height: 18, class: 'hit' }),
@@ -111,6 +108,8 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
   for (const placed of layout.edges) root.append(drawEdge(placed, numbers.get(placed)));
   for (const placed of layout.members) root.append(drawMember(placed));
   for (const calls of layout.calls) root.append(drawCalls(calls));
+  // Last, so that nothing covers a name.
+  root.append(svg('g', { class: 'names' }));
   if (flow) {
     const lit = new Set([...flow.boxes, ...flow.edges]);
     for (const part of root.querySelectorAll<SVGGElement>('[data-id], [data-edge]')) {
@@ -119,6 +118,21 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
     }
   }
   return root;
+}
+
+/** Draws the names for a scale, in place of those of the last one. Pointing at one, or clicking it, is the same as its box. */
+export function drawNames(root: SVGSVGElement, names: PlacedName[], scale: number): void {
+  const styles: Record<NameKind, string> = { group: 'group-name', file: 'file-name', class: 'class-name', layer: 'layer' };
+  const layer = root.querySelector('.names')!;
+  // Undoes the scale of the map, so everything in here is in pixels on the screen.
+  layer.setAttribute('transform', `scale(${1 / scale})`);
+  layer.replaceChildren(...names.map(({ id, kind, text, full, x, y, height, plate }) => {
+    const box = root.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    return svg('g', { class: `name-of ${styles[kind]}${box?.classList.contains('off-flow') ? ' off-flow' : ''}`, 'data-for': id },
+      svg('title', {}, kind === 'file' ? box?.querySelector('title')?.textContent ?? full : full),
+      ...(plate ? [svg('rect', { ...plate, class: 'plate' })] : []),
+      svg('text', { x, y: y + height / 2 + 4 }, text));
+  }));
 }
 
 interface LineNumber { calls: number; before: number }

@@ -730,9 +730,21 @@ before the next one starts.
 
 **Step 3: readable names**
 
-- [ ] Keep folder, module, layer and class names the same size on screen at every zoom. Methods scale as now
-- [ ] Shorten names that do not fit, with the full name on hover. Class names may use the space of unreadable methods, and give way to folder names
-- [ ] Never let names overlap, never move boxes while zooming, and never lay out again on a zoom step
+- [x] Keep folder, module, layer and class names the same size on screen at every zoom. Methods scale as now
+- [x] Shorten names that do not fit, with the full name on hover. Class names may use the space of unreadable methods, and give way to folder names
+- [x] Never let names overlap, never move boxes while zooming, and never lay out again on a zoom step
+
+  How it works now. Folder, file and class names are always 12 or 13 pixels, and layers 11. They are drawn in a layer of their own, which is
+  placed again on every zoom step in about 1 ms. No box moves for a name, and the map is not laid out again for one.
+
+  - From 0.54 of full size a name fits the header of its box and stays there. Below that, methods are too small to read, and a name may cover them.
+  - Folders are placed first, then files, classes and layers. A name with no room is shortened, or left out when fewer than three letters fit. Hovering shows it in full.
+  - A layer stands beside the name of an open file, or on a line of its own in a collapsed one. It is left out before it covers a method.
+  - Below 0.54, a class with the same name as its file is not named again, so the colours of its methods stay in view.
+  - Clicking or pointing at a name is the same as its box.
+
+  Checked by tests on seven maps at ten zooms: one size, inside the box, no overlaps. Pictures are in [docs/large-maps](docs/large-maps),
+  as `names-far`, `names-middle` and `names-near` in both themes.
 
 **Step 4: less to read**
 

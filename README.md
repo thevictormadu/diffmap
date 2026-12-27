@@ -23,6 +23,7 @@ If you installed a copy from before 27 December 2026, uninstall it first. The pl
 | Map from a method | **Ctrl+Alt+Shift+M** (Cmd+Option+Shift+M), or right-click in the editor |
 | Map staged changes or a branch | Choose it in the first menu above the map |
 | Zoom | Pinch, or hold Cmd or Ctrl and scroll. The buttons at the bottom right do the same |
+| Read a name that is cut off | Hover over it. Names keep their size at every zoom, so long ones are shortened |
 | Zoom to an area | Hold Shift and drag over it, or use the button with the dashed frame |
 | Move the map | Scroll, or click the map once, then hold Space and drag |
 | Open the code | Click a method, or click an arrow to go to the call |

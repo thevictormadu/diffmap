@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { layoutMap, type Layout } from '../src/layout';
+import { LINE, READABLE, overlap, placeNames, shortened, type PlacedName } from '../src/names';
+import { fanMap, randomMap } from './fan-map';
+import { pictureOf } from './map-model';
+
+const measure = (text: string) => text.length * 7;
+const SCALES = [2, 1.2, 1, 0.84, 0.62, 0.6, 0.45, 0.3, 0.19, 0.08];
+
+const boxOf = (layout: Layout, id: string) =>
+  layout.groups.find((g) => g.group.id === id) ?? layout.files.find((f) => f.file.id === id) ?? layout.classes.find((c) => c.cls.id === id)!;
+
+async function maps(): Promise<Layout[]> {
+  return Promise.all([fanMap(), ...[1, 2, 3, 4, 5, 6].map(randomMap)].map((m) => layoutMap(pictureOf(m), measure)));
+}
+
+test('names keep their size, stay in their box and never overlap, at every zoom', async () => {
+  let seen = 0;
+  for (const layout of await maps()) {
+    const before = JSON.stringify(layout);
+    for (const scale of SCALES) {
+      const names = placeNames(layout, scale, measure);
+      seen += names.length;
+      for (const name of names) {
+        const box = boxOf(layout, name.id);
+        assert.ok(name.height <= LINE && name.width === measure(name.text), 'the size does not depend on the zoom');
+        assert.ok(name.x >= box.x * scale && name.x + name.width <= (box.x + box.width) * scale + 0.01, `${name.full} at ${scale} is as wide as its box at most`);
+        assert.ok(name.y >= box.y * scale - 0.01 && name.y + name.height <= (box.y + box.height) * scale + 0.01, `${name.full} at ${scale} stays in its box`);
+      }
+      names.forEach((a, i) => names.slice(i + 1).forEach((b) => assert.ok(!overlap(a, b), `${a.full} and ${b.full} at ${scale}`)));
+    }
+    assert.equal(JSON.stringify(layout), before, 'no box moves for a name');
+  }
+  assert.ok(seen > 200, `${seen} names were checked`);
+});
+
+test('where methods can be read, no name leaves the header', async () => {
+  for (const layout of await maps()) for (const scale of SCALES.filter((s) => s >= READABLE)) {
+    for (const name of placeNames(layout, scale, measure)) {
+      for (const { member, ...box } of layout.members) {
+        const onScreen = { x: box.x * scale, y: box.y * scale, width: box.width * scale, height: box.height * scale };
+        assert.ok(!overlap(name, onScreen), `${name.full} covers ${member.label} at ${scale}`);
+      }
+    }
+  }
+});
+
+test('far out, a class does not repeat the name of its file', async () => {
+  const picture = pictureOf(fanMap());
+  const kinds = async (name: (title: string) => string) => {
+    picture.classes.forEach((c) => { picture.files.find((f) => f.id === c.fileId)!.name = name(c.title); });
+    return placeNames(await layoutMap(picture, measure), 0.5, measure).filter((n) => n.kind === 'class').length;
+  };
+  assert.equal(await kinds((title) => `${title}.java`), 0);
+  assert.ok(await kinds(() => 'Other.java') > 0);
+});
+
+test('a class name gives way to the name of its folder', async () => {
+  let gaveWay = 0;
+  for (const layout of await maps()) {
+    const at = (scale: number) => placeNames(layout, scale, measure);
+    const has = (names: PlacedName[], kind: string) => names.filter((n) => n.kind === kind).length;
+    for (const scale of SCALES) {
+      const roomy = layout.groups.filter((g) => g.height * scale >= LINE && (g.width - 40) * scale >= measure(g.group.name)).length;
+      assert.ok(has(at(scale), 'group') >= roomy, `every folder with room has its name at ${scale}`);
+    }
+    if (has(at(0.19), 'class') < has(at(1), 'class')) gaveWay++;
+  }
+  assert.ok(gaveWay > 0);
+});
+
+test('the layer of an open file stays in its header, beside the name', async () => {
+  const picture = pictureOf(fanMap());
+  picture.files.forEach((f) => { f.label = 'service'; });
+  const layout = await layoutMap(picture, measure);
+  let beside = 0;
+  for (const scale of SCALES) for (const layer of placeNames(layout, scale, measure).filter((n) => n.kind === 'layer')) {
+    const { file, y } = layout.files.find((f) => f.file.id === layer.id)!;
+    if (file.collapsed) continue;
+    beside++;
+    assert.ok(layer.y + layer.height <= y * scale + Math.max(LINE, 26 * scale) + 0.01, `${file.name} at ${scale}`);
+    assert.equal(layer.text, 'service');
+  }
+  assert.ok(beside > 0);
+});
+
+test('a name that does not fit is shortened, and says so', () => {
+  assert.equal(shortened('OrderService.java', 200, measure), 'OrderService.java');
+  assert.equal(shortened('OrderService.java', 70, measure), 'OrderServ…');
+  assert.equal(shortened('OrderService.java', 110, measure), 'OrderService…', 'half an ending is left out');
+  assert.equal(shortened('OrderService.java', 20, measure), undefined, 'too little to say anything');
+});

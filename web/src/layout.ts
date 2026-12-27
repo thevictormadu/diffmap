@@ -25,7 +25,7 @@ import type { Picture, PictureClass, PictureEdge, PictureFile, PictureGroup, Pic
 
 export interface Point { x: number; y: number }
 export interface Rect extends Point { width: number; height: number }
-export type TextStyle = 'member' | 'tag' | 'title';
+export type TextStyle = 'member' | 'tag' | 'title' | 'folder';
 export type Measure = (text: string, style: TextStyle) => number;
 
 export interface PlacedGroup extends Rect { group: PictureGroup }

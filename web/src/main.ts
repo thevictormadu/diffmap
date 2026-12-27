@@ -1,5 +1,6 @@
-import { drawEdge, drawMap, lineOf, outlineOf } from './draw';
+import { drawEdge, drawMap, drawNames, lineOf, outlineOf } from './draw';
 import { nextBox, type Direction } from './keys';
+import { placeNames } from './names';
 import { noteFor, Popup } from './popup';
 import { layoutMap, type Layout, type PlacedEdge, type Rect, type TextStyle } from './layout';
 import { routeCounted } from './routes';
@@ -61,6 +62,7 @@ function setScale(next: number): void {
   const drawing = map.querySelector('svg');
   drawing?.setAttribute('width', String(Math.floor(size.width * scale)));
   drawing?.setAttribute('height', String(Math.floor(size.height * scale)));
+  if (drawing && layout) drawNames(drawing, placeNames(layout, scale, measureName), scale);
 }
 
 function fitWidth(): void {
@@ -118,10 +120,26 @@ function zoom(step: string): void {
 }
 
 const context = document.createElement('canvas').getContext('2d')!;
-const FONTS: Record<TextStyle, string> = { member: '13px', tag: '11px', title: '600 12px' };
+const FONTS: Record<TextStyle, string> = { member: '13px', tag: '11px', title: '600 12px', folder: '600 13px' };
 function measure(text: string, style: TextStyle): number {
   context.font = `${FONTS[style]} ${getComputedStyle(document.body).fontFamily}`;
   return Math.ceil(context.measureText(text).width);
+}
+
+/** Names are measured again on every zoom step, so what is known is kept until the font changes. */
+const widths = new Map<string, number>();
+function measureName(text: string, style: TextStyle): number {
+  const key = `${style} ${text}`;
+  let width = widths.get(key);
+  if (width === undefined) widths.set(key, width = measure(text, style));
+  return width;
+}
+
+/** What an event is about. A name stands for the box it belongs to, also where it lies over another one. */
+function targetOf(event: Event): Element {
+  const target = event.target as Element;
+  const name = target.closest<SVGGElement>('[data-for]');
+  return (name && find(name.dataset['for']!)?.querySelector('.box')) ?? target;
 }
 
 const find = (id: string) => map.querySelector<SVGGElement>(`[data-id="${CSS.escape(id)}"]`);
@@ -218,11 +236,12 @@ function applyTheme({ dark, colors, fontFamily }: Theme): void {
   root.dataset['theme'] = dark ? 'dark' : 'light';
   for (const [name, value] of Object.entries(colors)) root.style.setProperty(`--${name}`, value);
   root.style.setProperty('--font', `"${fontFamily}", system-ui, sans-serif`);
+  widths.clear();
 }
 
 /** Draws an arrow above the others, so that it can be followed along a line that it shares. */
 function raise(edge: SVGGElement): void {
-  edge.parentElement!.insertBefore(edge, edge.parentElement!.querySelector('.member'));
+  edge.parentElement!.insertBefore(edge, edge.parentElement!.querySelector('.member, .calls, .names'));
 }
 
 /** Puts the arrows that stand out, of the flow and of the selected box, back above the pale ones. */
@@ -291,6 +310,10 @@ function markSelected(): void {
     if (id === selected) box.querySelector<SVGRectElement>('.box')!.after(...outlineOf(box.querySelector('.box')!));
     box.classList.toggle('related', id !== selected && related.has(id));
   }
+  for (const name of map.querySelectorAll<SVGGElement>('.name-of.off-flow')) {
+    const id = name.dataset['for']!;
+    name.classList.toggle('related', id === selected || related.has(id));
+  }
 }
 
 function select(id: string, center: boolean): void {
@@ -327,7 +350,7 @@ function markIn(cls: string | undefined): void {
 }
 
 map.addEventListener('pointermove', (event) => {
-  const target = event.target as Element;
+  const target = targetOf(event);
   markIn(target.closest<SVGGElement>('.class')?.dataset['id']);
   if (event.buttons === 0) {
     pointAt(target.closest<SVGGElement>('.edge'));
@@ -365,7 +388,7 @@ function activate(box: SVGGElement, focus: boolean, x: number, y: number): void 
 }
 
 map.addEventListener('click', (event) => {
-  const target = event.target as Element;
+  const target = targetOf(event);
   const at = { x: event.clientX, y: event.clientY };
   const part = target.closest<SVGGElement>('[data-calls], [data-toggle], [data-tick], [data-menu], [data-more], [data-action], [data-edge]');
   const box = target.closest<SVGGElement>('[data-id]');
@@ -390,7 +413,7 @@ map.addEventListener('click', (event) => {
 
 map.addEventListener('contextmenu', (event) => {
   event.preventDefault();
-  const box = (event.target as Element).closest<SVGGElement>('.member, .class');
+  const box = targetOf(event).closest<SVGGElement>('.member, .class');
   if (!box) return;
   select(box.dataset['id']!, false);
   send({ type: 'menu', id: selected!, x: event.clientX, y: event.clientY });

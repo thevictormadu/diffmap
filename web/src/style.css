@@ -30,28 +30,35 @@ svg { display: block; }
 #map:focus { outline: none; }
 svg text { fill: var(--foreground); font-size: 13px; user-select: none; }
 
-.title { font-size: 12px; font-weight: 600; }
+/* Names keep their size while the map is scaled. What is behind one is cleared, in the colour of its box. */
+.name-of { cursor: pointer; }
+.name-of text { font-size: 12px; font-weight: 600; }
+.name-of.group-name { cursor: default; }
+.name-of.group-name text { font-size: 13px; }
+.name-of.file-name text { fill: var(--muted); }
+.name-of.layer text { fill: var(--muted); font-size: 11px; font-weight: 400; }
+.name-of .plate { fill: color-mix(in srgb, var(--foreground) 8%, var(--background)); }
+.name-of.group-name .plate { fill: color-mix(in srgb, var(--foreground) 3%, var(--background)); }
+.name-of.class-name .plate { fill: var(--surface); }
 .hit { fill: transparent; stroke: none; }
 .button { cursor: pointer; }
 .button > path, .button > circle { fill: var(--muted); }
 .button:hover > path, .button:hover > circle { fill: var(--foreground); }
-svg text.note, svg text.layer { fill: var(--muted); font-size: 11px; }
+svg text.note { fill: var(--muted); font-size: 11px; }
 
 /* The quietest outline on the map. A light tint holds the group together, and its files are a step darker. */
 .group > .box { fill: color-mix(in srgb, var(--foreground) 3%, var(--background)); stroke: color-mix(in srgb, var(--line) 75%, var(--background)); }
 /* A collapsed group is a box to open, so it looks like a file and answers the pointer. */
 .group.collapsed > .box { fill: color-mix(in srgb, var(--foreground) 8%, var(--background)); stroke: var(--line); }
 .group.collapsed:hover > .box { stroke: var(--muted); }
-.group > text.title { font-size: 13px; }
 .file > .box { fill: color-mix(in srgb, var(--foreground) 8%, var(--background)); stroke: var(--line); }
-.file > text.title { fill: var(--muted); }
 .file.callers > .box { stroke-dasharray: 5 4; }
 .class > .box { fill: var(--surface); stroke: var(--line); }
 .class-mark { cursor: pointer; }
 .class-mark circle { fill: var(--surface); stroke: var(--muted); stroke-width: 1.25; }
 /* An I needs its serifs, or it looks like a bar. */
 svg .class-mark text { fill: var(--muted); font: 700 9.5px ui-monospace, Menlo, Consolas, monospace; }
-.file > .title, .class > .title, .collapsed { cursor: pointer; }
+.collapsed { cursor: pointer; }
 
 .edge { cursor: pointer; --stroke: var(--edge); }
 .edge .line { fill: none; stroke: var(--stroke); stroke-width: 1.25; }
