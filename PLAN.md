@@ -365,15 +365,15 @@ Build in seven phases, and stop at the end of each one for the developer to try 
 
 ### Phase 1: read the code correctly
 
-- [ ] Build the sample Java project described under Testing
-- [ ] Read all three Git scopes: all uncommitted, staged only and this branch
-- [ ] Detect new, changed, renamed and deleted methods
-- [ ] Find the starting method from the caret
-- [ ] Extract classes, nested classes, records, enums and interfaces
-- [ ] Extract constructors, fields and properties
-- [ ] Resolve calls, interface implementations, lambdas and method references
-- [ ] Find callers one step at a time, with a limit and cancel
-- [ ] Record unresolved calls
+- [x] Build the sample Java project described under Testing
+- [x] Read all three Git scopes: all uncommitted, staged only and this branch
+- [x] Detect new, changed, renamed and deleted methods
+- [x] Find the starting method from the caret
+- [x] Extract classes, nested classes, records, enums and interfaces
+- [x] Extract constructors, fields and properties
+- [x] Resolve calls, interface implementations, lambdas and method references
+- [x] Find callers one step at a time, with a limit and cancel
+- [x] Record unresolved calls
 
 **Done when:** the model matches a hand-checked JSON file for each Git scope and for one caret position. Commits added to the base after the branch split do not appear as changes.
 
