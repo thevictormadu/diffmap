@@ -11,6 +11,7 @@ import com.intellij.psi.PsiField
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
+import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiParameter
 import com.intellij.psi.PsiRecordComponent
 import com.intellij.psi.PsiRecordHeader
@@ -35,6 +36,7 @@ internal class JavaMember(id: String, classId: String, kind: MemberKind, signatu
 internal class JavaClass(val cls: PsiClass) : CodeClass(cls.qualifiedName!!, cls.name!!, cls.mapKind(), cls) {
     override val parent get() = cls.containingClass?.let(::JavaClass)
     override val members get() = membersOf(cls)
+    override val isAbstract get() = cls.hasModifierProperty(PsiModifier.ABSTRACT)
     override val header get() = cls.headerTokens()
 }
 

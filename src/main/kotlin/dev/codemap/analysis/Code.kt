@@ -23,6 +23,9 @@ internal abstract class CodeClass(val id: String, val name: String, val kind: Cl
     abstract val parent: CodeClass?
     abstract val members: List<CodeMember>
 
+    /** Whether the language itself says that a [ClassKind.CLASS] cannot be created. Never asked of another kind. */
+    open val isAbstract: Boolean get() = false
+
     /** What is written about the class itself, as tokens. Members are not part of it. */
     abstract val header: List<String>
 

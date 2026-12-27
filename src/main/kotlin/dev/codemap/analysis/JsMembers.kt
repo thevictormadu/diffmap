@@ -78,6 +78,7 @@ internal fun bodyOf(function: JSFunction): PsiElement? = function.block ?: funct
 internal class JsClass(override val parent: CodeClass?, id: String, val cls: JSClass, private val layout: JsLayout) :
     CodeClass(id, id.substringAfterLast(':').substringAfterLast('.'), kindOf(cls), cls) {
     override val members get() = layout.members[id].orEmpty()
+    override val isAbstract get() = cls.attributeList?.hasModifier(JSAttributeList.ModifierType.ABSTRACT) == true
     override val header get() = generateSequence(cls.firstChild) { it.nextSibling }.takeWhile { !it.text.startsWith("{") }.flatMap { tokensOf(it) }.toList()
 }
 

@@ -30,7 +30,7 @@ If you installed a copy from before 27 December 2026, uninstall it first. The pl
 | Add callers or callees | Click **+** on a method |
 | Keep track of a review | Tick methods as you go. A tick clears when that method's code changes |
 
-A solid arrow is a certain call. A dashed one is possible, such as a call through an interface.
+A circled I marks an interface and a circled A an abstract class. A solid arrow is a certain call. A dashed one is possible, such as a call through an interface.
 **Look hard** marks come from fixed rules, and each gives its reason. They are not a verdict on the rest.
 
 ## Explanations

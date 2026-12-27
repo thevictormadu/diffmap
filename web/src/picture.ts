@@ -17,7 +17,11 @@ export interface PictureFile {
   callersOf: string | null;
 }
 
-export interface PictureClass { id: string; fileId: string; parentClassId: string | null; title: string; notes: string[]; flags: string[]; reviewed: boolean | null }
+export interface PictureClass {
+  id: string; fileId: string; parentClassId: string | null; title: string; notes: string[]; flags: string[]; reviewed: boolean | null;
+  /** Drawn as a letter in a circle before the title. */
+  mark: 'interface' | 'abstract class' | null;
+}
 
 export interface Tag { text: string; kind: 'status' | 'info' | 'flag' | 'start' | 'step'; action: string | null }
 

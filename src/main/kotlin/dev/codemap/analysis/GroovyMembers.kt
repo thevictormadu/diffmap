@@ -2,6 +2,7 @@ package dev.codemap.analysis
 
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiMember
 import com.intellij.psi.util.PsiTreeUtil
@@ -46,6 +47,8 @@ internal class GroovyMember(id: String, kind: MemberKind, signature: String, ele
 
 internal class GroovyClass(val cls: GrTypeDefinition) : CodeClass(cls.qualifiedName!!, cls.name!!, cls.mapKind(), cls) {
     override val parent get() = (cls.containingClass as? GrTypeDefinition)?.let(::GroovyClass)
+
+    override val isAbstract get() = cls.hasModifierProperty(PsiModifier.ABSTRACT)
     override val members get() = membersOf((cls.codeFields.toList<PsiElement>() + cls.codeConstructors + cls.codeMethods + cls.initializers).distinct().sortedBy { it.textOffset })
     override val header get() = generateSequence(cls.firstChild) { it.nextSibling }.takeWhile { it !is GrTypeDefinitionBody }.flatMap { tokensOf(it) }.toList()
 }

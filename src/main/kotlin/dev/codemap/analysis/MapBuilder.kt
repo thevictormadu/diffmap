@@ -27,6 +27,7 @@ import dev.codemap.flow.FlowFinder
 import dev.codemap.flow.entryLabel
 import dev.codemap.lookUp
 import dev.codemap.model.Certainty
+import dev.codemap.model.ClassKind
 import dev.codemap.model.EdgeKind
 import dev.codemap.model.MapClass
 import dev.codemap.model.MapEdge
@@ -153,7 +154,7 @@ class MapBuilder(private val project: Project) {
                     ),
                     comparison.classes.map { cls ->
                         val reasons = if (blame && !place.test) cls.reasons else emptyList()
-                        MapClass(cls.id, path, cls.parentId, cls.name, cls.kind, cls.status, attentionOf(reasons), cls.hash)
+                        MapClass(cls.id, path, cls.parentId, cls.name, cls.kind, cls.status, attentionOf(reasons), cls.hash, cls.abstract)
                     },
                     comparison.members.map { it.toMapMember(blame, place.test) },
                 )
@@ -589,7 +590,7 @@ class MapBuilder(private val project: Project) {
                     packageName = language?.packageOf(psiFile).orEmpty(), module = place.module, layer = language?.layerOf(psiFile),
                 )
             }
-            val chain = generateSequence(cls) { it.parent }.map { labels.classes[it.id] ?: MapClass(it.id, path, it.parent?.id, it.name, it.kind) }
+            val chain = generateSequence(cls) { it.parent }.map { labels.classes[it.id] ?: MapClass(it.id, path, it.parent?.id, it.name, it.kind, abstract = it.kind == ClassKind.CLASS && it.isAbstract) }
             return Box(file, chain.toList(), member, pointer)
         }
     }

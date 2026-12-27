@@ -17,6 +17,7 @@ import com.jetbrains.python.psi.PyFunction
 import com.jetbrains.python.psi.PyIfPart
 import com.jetbrains.python.psi.PyIfStatement
 import com.jetbrains.python.psi.PyImportStatementBase
+import com.jetbrains.python.psi.PyKeywordArgument
 import com.jetbrains.python.psi.PyLambdaExpression
 import com.jetbrains.python.psi.PyNamedParameter
 import com.jetbrains.python.psi.PyParameter
@@ -82,6 +83,10 @@ internal fun pyTokensOf(element: PsiElement, leaveOut: (PsiElement) -> Boolean =
 internal class PyBox(override val parent: CodeClass?, id: String, val cls: PyClass, kind: ClassKind, private val layout: PyLayout) :
     CodeClass(id, cls.name.orEmpty(), kind, cls) {
     override val members get() = layout.members[id].orEmpty()
+
+    /** A direct child of `ABC`, or a class with an abstract method of its own. */
+    override val isAbstract get() = cls.superClassExpressions.any { it.text.substringAfterLast('.') in setOf("ABC", "ABCMeta") || it is PyKeywordArgument && it.valueExpression?.text?.substringAfterLast('.') == "ABCMeta" } ||
+        cls.methods.any { method -> method.decoratorList?.decorators.orEmpty().any { it.name in setOf("abstractmethod", "abstractproperty") } }
     override val header by lazy { pyTokensOf(cls) { it.parent == cls.statementList && it is PyStatement && (it in layout.apart || isText(it)) } }
 }
 

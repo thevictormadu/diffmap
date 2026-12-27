@@ -4,7 +4,7 @@ import type { Picture, Status } from '../src/picture';
 export interface MapModel {
   groups?: { id: string; name: string }[];
   files: { id: string; groupId?: string | null; layerLabel?: string | null; path: string; status: Status }[];
-  classes: { id: string; fileId: string; parentClassId: string | null; name: string; kind: string }[];
+  classes: { id: string; fileId: string; parentClassId: string | null; name: string; kind: string; abstract?: boolean }[];
   members: { id: string; classId: string; signature: string; status: Status; attention?: { reasons: string[] } | null }[];
   edges: { from: string; to: string; certainty: 'exact' | 'possible' }[];
 }
@@ -20,7 +20,8 @@ export function pictureOf(model: MapModel): Picture {
       id: f.id, groupId: f.groupId ?? null, name: f.path.slice(f.path.lastIndexOf('/') + 1), label: f.layerLabel ?? null,
       tooltip: f.path, status: f.status, notes: [], collapsed: false, callersOf: null,
     })),
-    classes: model.classes.map((c) => ({ ...c, title: c.kind === 'class' ? c.name : `${c.kind} ${c.name}`, notes: [], flags: [], reviewed: null })),
+    classes: model.classes.map((c) => ({ ...c, title: c.kind === 'class' || c.kind === 'interface' ? c.name : `${c.kind} ${c.name}`, notes: [], flags: [], reviewed: null,
+      mark: c.kind === 'interface' ? 'interface' as const : c.abstract ? 'abstract class' as const : null })),
     members: model.members.map((m) => ({
       id: m.id, classId: m.classId, status: m.status, tooltip: m.signature, label: m.signature.replace(/\(.*/, '()'),
       tags: [

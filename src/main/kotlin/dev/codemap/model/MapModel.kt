@@ -50,7 +50,10 @@ data class MapFile(
     val name: String get() = path.substringAfterLast('/')
 }
 
-/** [contentHash] covers only the declaration: what is written before the opening brace. */
+/**
+ * [contentHash] covers only the declaration: what is written before the opening brace.
+ * [abstract] is only true for a [ClassKind.CLASS]. An interface is one by its kind.
+ */
 @Serializable
 data class MapClass(
     val id: String,
@@ -61,6 +64,7 @@ data class MapClass(
     val status: Status = Status.EXISTING,
     val attention: Attention? = null,
     val contentHash: String = "",
+    val abstract: Boolean = false,
 )
 
 /**

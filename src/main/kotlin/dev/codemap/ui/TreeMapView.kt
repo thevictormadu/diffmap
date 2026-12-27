@@ -117,8 +117,8 @@ private fun PictureMember.hover() = listOfNotNull(explanation?.sentence(), toolt
 internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
     val members = picture.members.associateBy { it.id }
     val classes = picture.classes.associateBy { it.id }
-    val names = picture.groups.associate { it.id to it.name } + picture.files.associate { it.id to it.name } + classes.mapValues { it.value.title } +
-        members.mapValues { "${classes.getValue(it.value.classId).title}.${it.value.label}" }
+    val names = picture.groups.associate { it.id to it.name } + picture.files.associate { it.id to it.name } + classes.mapValues { it.value.named() } +
+        members.mapValues { "${classes.getValue(it.value.classId).named()}.${it.value.label}" }
 
     fun calls(id: String) = picture.edges.filter { it.from == id }.map { edge ->
         val detail = listOfNotNull("possible".takeIf { edge.certainty == Certainty.POSSIBLE }, "×${edge.count}".takeIf { edge.count > 1 })
@@ -129,7 +129,7 @@ internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
         node(TreeMapView.Entry(member.label, (member.tags.map { it.text } + reviewText(member.reviewed)).joinToString(", "), member.id, member.hover(), hasMenu = true), calls(member.id))
 
     fun classNode(cls: PictureClass): DefaultMutableTreeNode = node(
-        TreeMapView.Entry(cls.title, (cls.notes + cls.flags + reviewText(cls.reviewed)).joinToString(", "), cls.id, hasMenu = true),
+        TreeMapView.Entry(cls.named(), (cls.notes + cls.flags + reviewText(cls.reviewed)).joinToString(", "), cls.id, hasMenu = true),
         calls(cls.id) + picture.members.filter { it.classId == cls.id }.map(::methodNode) +
             picture.classes.filter { it.parentClassId == cls.id }.map(::classNode),
     )

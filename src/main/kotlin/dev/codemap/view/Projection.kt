@@ -151,7 +151,9 @@ private class Projector(
             },
             files = shownFiles.map(::pictureFile) + busy.map(::callersBox),
             classes = model.classes.filter { it.id in shownClasses }.map { cls ->
-                PictureClass(cls.id, cls.fileId, cls.parentClassId, if (cls.kind == ClassKind.CLASS || cls.kind == ClassKind.FILE) cls.name else "${cls.kind.name.lowercase()} ${cls.name}", hiddenChanges(cls), cls.attention?.reasons.orEmpty(), reviewed(cls.id))
+                val title = if (cls.kind in setOf(ClassKind.CLASS, ClassKind.INTERFACE, ClassKind.FILE)) cls.name else "${cls.kind.name.lowercase()} ${cls.name}"
+                val mark = if (cls.kind == ClassKind.INTERFACE) "interface" else "abstract class".takeIf { cls.abstract }
+                PictureClass(cls.id, cls.fileId, cls.parentClassId, title, hiddenChanges(cls), cls.attention?.reasons.orEmpty(), reviewed(cls.id), mark)
             },
             members = open.map(::pictureMember),
             edges = edges + busy.map { PictureEdge("callers ${it.id}", callersId(it), it.id, Certainty.EXACT, 1, callersText(it)) },

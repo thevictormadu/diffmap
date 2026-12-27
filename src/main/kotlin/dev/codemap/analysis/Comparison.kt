@@ -14,7 +14,7 @@ private const val MIN_RENAME_TOKENS = 12
 
 internal data class ComparedClass(
     val id: String, val parentId: String?, val name: String, val kind: ClassKind, val status: Status,
-    val reasons: List<String> = emptyList(), val hash: String = "",
+    val reasons: List<String> = emptyList(), val hash: String = "", val abstract: Boolean = false,
 )
 
 /** [reasons] say why to look hard at the change itself. */
@@ -52,7 +52,7 @@ internal fun compare(old: List<CodeClass>, new: List<CodeClass>, language: Langu
             else -> Status.EXISTING
         }
         val reasons = if (before != null && after != null) language?.reasonsInChange(before, after).orEmpty() else emptyList()
-        classes += ComparedClass(cls.id, cls.parent?.id, cls.name, cls.kind, status, reasons, hashOf(header))
+        classes += ComparedClass(cls.id, cls.parent?.id, cls.name, cls.kind, status, reasons, hashOf(header), cls.kind == ClassKind.CLASS && cls.isAbstract)
         members += compareMembers(before?.members.orEmpty(), after?.members.orEmpty(), language)
     }
     for ((name, after) in newByName) add(oldByName[oldNameOf(name)], after)

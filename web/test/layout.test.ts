@@ -286,6 +286,23 @@ test('the mark on a line sits on its longest stretch', () => {
   assert.deepEqual(middleOf([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 60 }, { x: 30, y: 60 }]), { x: 10, y: 30 });
 });
 
+test('the mark of an interface or abstract class makes room for itself, and an ordinary class gets none', async () => {
+  const picture = pictureOf(small as MapModel);
+  const [cls] = picture.classes;
+  // Nothing else in the file may decide how wide the class is.
+  cls!.title = 'AVeryLongClassNameThatDecidesHowWideItsBoxHasToBeOnTheMap';
+  const widthWith = async (mark: 'interface' | 'abstract class' | null) => {
+    cls!.mark = mark;
+    const layout = await layoutMap(picture, measure);
+    assertNested(layout);
+    return layout.classes.find((c) => c.cls.id === cls!.id)!.width;
+  };
+  const plain = await widthWith(null);
+  assert.equal(plain, 12 + measure(cls!.title) + 12 + 16 + 12);
+  assert.equal(await widthWith('interface'), plain + 18);
+  assert.equal(await widthWith('abstract class'), plain + 18);
+});
+
 test('a tick box makes room for itself, and only where there is something to review', async () => {
   const picture = pictureOf(small as MapModel);
   const plain = await layoutMap(picture, measure);

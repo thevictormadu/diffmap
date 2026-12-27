@@ -36,6 +36,9 @@ internal class KotlinMember(id: String, kind: MemberKind, signature: String, ele
 
 internal class KotlinClass(val cls: KtClassOrObject) : CodeClass(cls.fqName!!.asString(), cls.name!!, cls.mapKind(), cls) {
     override val parent get() = PsiTreeUtil.getParentOfType(cls, KtClassOrObject::class.java)?.let(::KotlinClass)
+
+    /** A sealed class is always abstract. */
+    override val isAbstract get() = cls.hasModifier(KtTokens.ABSTRACT_KEYWORD) || cls.hasModifier(KtTokens.SEALED_KEYWORD)
     override val members get(): List<CodeMember> {
         val primary = cls.primaryConstructor
         return membersOf(listOfNotNull(primary) + primary?.valueParameters.orEmpty() + cls.declarations)

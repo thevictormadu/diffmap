@@ -52,6 +52,9 @@ export const ROW = 26;
 /** Room for the box that says a change was reviewed. */
 export const TICK = 20;
 export const tickRoom = (reviewed: boolean | null) => (reviewed === null ? 0 : TICK);
+/** Room for the letter that says a class is an interface or abstract. */
+const MARK = 18;
+export const markRoom = (cls: PictureClass) => (cls.mark === null ? 0 : MARK);
 const FLAG = 19;
 /** How wide the lines shown when zoomed in may get before they wrap. */
 const NEAR_WIDTH = 300;
@@ -280,7 +283,7 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
     ...linesOf.get(m.id)!.map((line) => measure(line.text, 'tag')));
   const classWidth = (c: PictureClass): number =>
     2 * PAD + Math.max(
-      tickRoom(c.reviewed) + measure(c.title, 'title') + PAD + BUTTON,
+      tickRoom(c.reviewed) + markRoom(c) + measure(c.title, 'title') + PAD + BUTTON,
       notesWidth([...c.notes, ...c.flags]),
       ...membersOf(c).map(rowWidth),
       ...classesIn(c.id).map(classWidth));

@@ -77,7 +77,7 @@ Rules for the boundaries:
 - Draw both the file frame and the class box, even when a file holds one class. The label on the frame is the file name.
 - Draw a nested class inside its outer class. Draw an anonymous class or lambda inside the method that declares it, not as a separate class.
 - Arrows run from the calling method to the method it calls. They may cross boundaries but never pass over a method box.
-- Label interfaces, records and enums as such. Show package and module names only as a quiet line on the file frame.
+- Mark interfaces with a circled “I” and abstract classes with a circled “A”, in grey with a solid ring. Label records and enums in words. Show package and module names only as a quiet line on the file frame.
 - Colour is never the only signal. New, changed and deleted methods also carry a word: `new`, `changed`, `deleted`.
 
 ### Group boxes
@@ -601,6 +601,12 @@ What the trial showed, the same in 2025.3.1 and 2026.3.2:
 - `verifyPlugin` does not see the Python plugin, because no IntelliJ IDEA bundles it. The same check was run by hand on copies of both versions with the plugin added, and on PyCharm. It found no missing or internal API. The Python plugin marks the parents of its public code model as experimental, so a later version could change them.
 - Picture: [IntelliJ IDEA](docs/phase-11/python-2026.3.2.png).
 - Left out: notebooks, `.pyi` files, methods that run through an operator or `with`, attributes of a value without a type, the prefix given in `include_router`, `register_blueprint` or Django’s `include`, and Django REST viewsets.
+
+### Clearer boxes and arrows
+
+Asked for after Phase 11. It changes how the map is drawn, not what is on it.
+
+- [x] Mark interfaces and abstract classes before the class name. The kind comes from the code: `abstract` or `sealed` where the language has it, and `ABC`, `ABCMeta` or an abstract method in Python.
 
 ### Phase 12: C# in Rider
 

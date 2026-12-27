@@ -24,7 +24,7 @@ export function noteFor(picture: Picture, id: string): Note | undefined {
   const cls = picture.classes.find((c) => c.id === id);
   if (!cls) return undefined;
   const explanations = picture.members.filter((m) => m.classId === id && m.explanation).map((m) => ({ name: m.label, explanation: m.explanation! }));
-  return explanations.length > 0 ? { heading: cls.title, facts: [], explanations } : undefined;
+  return explanations.length > 0 ? { heading: cls.mark ? `${cls.mark} ${cls.title}` : cls.title, facts: [], explanations } : undefined;
 }
 
 /** How long the pointer has to rest before the pop-up opens, and how long it may stray before it closes. */

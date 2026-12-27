@@ -45,8 +45,15 @@ data class PictureFile(
     val callersOf: String? = null,
 )
 
+/** [mark] is `interface` or `abstract class`, and is drawn as a letter in a circle before the [title]. */
 @Serializable
-data class PictureClass(val id: String, val fileId: String, val parentClassId: String?, val title: String, val notes: List<String>, val flags: List<String> = emptyList(), val reviewed: Boolean? = null)
+data class PictureClass(
+    val id: String, val fileId: String, val parentClassId: String?, val title: String, val notes: List<String>, val flags: List<String> = emptyList(),
+    val reviewed: Boolean? = null, val mark: String? = null,
+) {
+    /** For places that can only show plain text. */
+    fun named() = listOfNotNull(mark, title).joinToString(" ")
+}
 
 @Serializable
 data class PictureMember(

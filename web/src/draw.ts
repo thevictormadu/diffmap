@@ -1,5 +1,5 @@
-import { BUTTON, HEADER, NOTE, ROW, tickRoom, type Layout, type PlacedMember, type Point, type Rect } from './layout';
-import type { Picture, Status } from './picture';
+import { BUTTON, HEADER, NOTE, ROW, markRoom, tickRoom, type Layout, type PlacedMember, type Point, type Rect } from './layout';
+import type { Picture, PictureClass, Status } from './picture';
 
 type Attributes = Record<string, string | number>;
 
@@ -28,6 +28,13 @@ const tick = (id: string, reviewed: boolean | null, x: number, y: number) =>
     svg('rect', { x: x - 8, y: y - 12, width: 26, height: 24, class: 'hit' }),
     svg('rect', { x, y: y - 6.5, width: 13, height: 13, rx: 3, class: 'tick-box' }),
     ...(reviewed ? [svg('path', { d: `M${x + 3} ${y} l2.6 2.8 l4.6 -5.6` })] : []))];
+
+/** Grey, because green and blue already mean new and changed. A solid ring, because dashes already mean possible. */
+const classMark = (mark: PictureClass['mark'], x: number, y: number) =>
+  mark === null ? [] : [svg('g', { class: 'class-mark', role: 'img', 'aria-label': mark === 'interface' ? 'Interface' : 'Abstract class' },
+    svg('title', {}, mark === 'interface' ? 'Interface' : 'Abstract class'),
+    svg('circle', { cx: x + 6.5, cy: y, r: 6.5 }),
+    svg('text', { x: x + 6.5, y: y + 3.2, 'text-anchor': 'middle' }, mark === 'interface' ? 'I' : 'A'))];
 
 /** Says that there is an AI explanation to read. Only seen while the pointer is near. */
 const aiMark = (x: number, y: number, attributes: Attributes = {}) =>
@@ -86,7 +93,8 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
     root.append(svg('g', { class: 'class', 'data-id': cls.id },
       svg('rect', { x, y, width, height, rx: 5, class: 'box' }),
       ...tick(cls.id, cls.reviewed, x + 12, y + HEADER / 2),
-      svg('text', { x: x + 12 + tickRoom(cls.reviewed), y: y + HEADER / 2 + 4, class: 'title' }, cls.title),
+      ...classMark(cls.mark, x + 12 + tickRoom(cls.reviewed), y + HEADER / 2),
+      svg('text', { x: x + 12 + tickRoom(cls.reviewed) + markRoom(cls), y: y + HEADER / 2 + 4, class: 'title' }, cls.title),
       svg('g', { class: 'button', 'data-menu': cls.id },
         svg('title', {}, 'Choose what this class shows'),
         svg('rect', { x: x + width - BUTTON - 6, y: y + 4, width: BUTTON + 2, height: 18, class: 'hit' }),
