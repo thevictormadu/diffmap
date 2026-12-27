@@ -46,3 +46,12 @@ class Explainer(private val consent: Consent, private val always: Boolean = fals
         throw ExplanationException("The reply from ${connection.provider.name} could not be read. It was asked twice.")
     }
 }
+
+/** Asks about one made-up method, so it needs no consent. Returns what the tool said. */
+suspend fun tryOut(connection: Connection): String {
+    connection.provider.check(connection.tool)
+    val sample = MethodSource("Sample#add(int, int)", "Sample.java", "", "int add(int a, int b) {\n    return a + b;\n}", emptyList())
+    val batch = prepare(listOf(sample), null, Excludes("")).batches.single()
+    val reply = readReply(connection.provider.ask(connection.tool, batch.prompt), batch.hashes.keys)
+    return reply?.accepted?.single()?.summary ?: throw ExplanationException("${connection.provider.name} answered, but not in the shape that was asked for.")
+}

@@ -1,6 +1,7 @@
 package dev.codemap.view
 
 import dev.codemap.analysis.MAX_SHOWN_CALLERS
+import dev.codemap.explain.Found
 import dev.codemap.model.Certainty
 import dev.codemap.model.ClassKind
 import dev.codemap.model.MapClass
@@ -62,10 +63,10 @@ fun initiallyCollapsed(model: MapModel): Set<String> {
     }
 }
 
-/** Works out what to draw. The model must already have its groups. */
-fun project(model: MapModel, options: ViewOptions): Projection = Projector(model, options).run()
+/** Works out what to draw. The model must already have its groups. [explained] never decides what is drawn, only what is said about it. */
+fun project(model: MapModel, options: ViewOptions, explained: (MapMember) -> Found? = { null }): Projection = Projector(model, options, explained).run()
 
-private class Projector(private val model: MapModel, private val options: ViewOptions) {
+private class Projector(private val model: MapModel, private val options: ViewOptions, private val explained: (MapMember) -> Found?) {
     private val fileOf = model.fileOfAnchor()
     private val members = model.members.associateBy { it.id }
     private val classes = model.classes.associateBy { it.id }
@@ -203,8 +204,10 @@ private class Projector(private val model: MapModel, private val options: ViewOp
                 .takeIf { member.implementationCount > 1 },
             unresolved[member.id]?.let { Tag("$it unresolved", "info", "unresolved") },
         ) + member.attention?.reasons.orEmpty().map { Tag(it, "flag") }
+        val explanation = explained(member)
         val tooltip = listOfNotNull(
-            member.signature,
+            member.signature + member.returns?.let { ": $it" }.orEmpty(),
+            explanation?.sentence(),
             stepOf[member.id]?.let { "Step $it of ${flow!!.steps.size} in ${flow.label}, flow from code" + condition?.let { c -> ". Runs inside: $c" }.orEmpty() },
             member.renamedFrom?.let { "Was $it" },
             member.callerCount?.let { callersText(member) },
@@ -215,6 +218,8 @@ private class Projector(private val model: MapModel, private val options: ViewOp
             member.id, member.classId, member.label(), tooltip.joinToString("\n"), member.status, tags,
             moreCallers = !gone && !member.callersShown && member.callerCount != 0 && !hasCallersBox(member),
             moreCallees = !gone && !member.calleesShown && expandable,
+            inOut = if (expandable) member.inOut() else null,
+            explanation = explanation?.let { PictureExplanation(it.title(), it.explanation.summary, it.explanation.warning) },
         )
     }
 
@@ -265,6 +270,17 @@ private class Projector(private val model: MapModel, private val options: ViewOp
         val changed = methods.count { it.status != Status.EXISTING }
         return if (changed > 0) count(changed, "changed method") else count(methods.size, "method")
     }
+}
+
+internal fun Found.title() = "AI explanation" + if (outOfDate) " · Out of date" else ""
+
+/** For tooltips, where there is room to say which tool wrote it. */
+internal fun Found.sentence() =
+    "${title()} (${explanation.provider}): ${explanation.summary}" + explanation.warning?.let { "\nAI warning: $it" }.orEmpty()
+
+private fun MapMember.inOut(): String {
+    val takes = signature.substringAfter('(', "").substringBeforeLast(')').ifBlank { "nothing" }
+    return "In: $takes" + if (kind == MemberKind.CONSTRUCTOR) "" else " · Out: ${returns ?: "nothing"}"
 }
 
 /** `placeOrder(OrderRequest)` is shown as `placeOrder()`. */

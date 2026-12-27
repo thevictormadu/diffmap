@@ -18,6 +18,8 @@
   <extensions defaultExtensionNs="com.intellij">
     <toolWindow id="Code Map" anchor="right" icon="AllIcons.Toolwindows.ToolWindowHierarchy"
                 factoryClass="dev.codemap.ui.CodeMapToolWindowFactory"/>
+    <applicationConfigurable id="dev.codemap.settings" parentId="tools" displayName="Code Map"
+                             instance="dev.codemap.ui.ExplainConfigurable"/>
   </extensions>
 
   <actions>

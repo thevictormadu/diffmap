@@ -39,6 +39,11 @@ let centerNext: string | undefined;
 let size = { width: 0, height: 0 };
 let scale = 1;
 let zoomed = false;
+/** From this scale each method also shows its inputs, output and explanation. It goes away a little later, so it cannot flicker. */
+const NEAR = 1.2;
+const NOT_NEAR = 1.05;
+let near = false;
+let shown: Picture | undefined;
 
 function setScale(next: number): void {
   scale = next;
@@ -58,6 +63,15 @@ function zoomAt(next: number, x: number, y: number): void {
   zoomed = true;
   setScale(scale * ratio);
   map.scrollTo(at.x * ratio - x, at.y * ratio - y);
+  updateNear();
+}
+
+/** Lays the same picture out again when the reader has zoomed in or out far enough. */
+function updateNear(): void {
+  const next = scale >= (near ? NOT_NEAR : NEAR);
+  if (next === near || !shown) return;
+  near = next;
+  void show(shown, false);
 }
 
 function zoom(step: 'in' | 'out' | 'fit'): void {
@@ -65,6 +79,7 @@ function zoom(step: 'in' | 'out' | 'fit'): void {
     zoomed = false;
     fitWidth();
     map.scrollTo(0, 0);
+    updateNear();
   } else zoomAt(scale * (step === 'in' ? 1.25 : 0.8), map.clientWidth / 2, map.clientHeight / 2);
 }
 
@@ -76,24 +91,30 @@ function measure(text: string, style: TextStyle): number {
 }
 
 const find = (id: string) => map.querySelector<SVGGElement>(`[data-id="${CSS.escape(id)}"]`);
+const inView = (element: Element) => {
+  const box = boxOf(element);
+  return box.bottom > 0 && box.top < map.clientHeight && box.right > 0 && box.left < map.clientWidth;
+};
 const boxOf = (element: Element) => element.querySelector('.box')!.getBoundingClientRect();
 
 async function show(picture: Picture, fresh: boolean): Promise<void> {
   const draw = ++latestDraw;
   const started = performance.now();
   drawing = true;
+  shown = picture;
   // Cleared before the wait below, so that a selection arriving meanwhile is kept.
   if (fresh) {
     placement = undefined;
     selected = undefined;
     centerNext = undefined;
+    near = false;
   }
   try {
-    const next = await layoutMap(picture, measure, placement);
+    const next = await layoutMap(picture, measure, placement, near);
     if (draw !== latestDraw) return; // A newer picture arrived while this one was being laid out.
     // The box being looked at stays where it is on the screen: the selected one, or the first in view.
-    const kept = fresh ? undefined : [...(selected ? [find(selected)] : []), ...map.querySelectorAll<SVGGElement>('.file')]
-      .find((e) => e && boxOf(e).bottom > 0 && e.dataset['id'] !== undefined && isPlaced(next, e.dataset['id']!));
+    const kept = fresh ? undefined : [...(selected ? [find(selected)] : []), ...map.querySelectorAll<SVGGElement>('.member'), ...map.querySelectorAll<SVGGElement>('.file')]
+      .find((e) => e && inView(e) && e.dataset['id'] !== undefined && isPlaced(next, e.dataset['id']!));
     const before = kept && { id: kept.dataset['id']!, at: boxOf(kept) };
     layout = next;
     placement = next.placement;

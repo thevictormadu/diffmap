@@ -10,6 +10,7 @@ import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.DataContext
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.actionSystem.KeepPopupOnPerform
+import com.intellij.openapi.actionSystem.Separator
 import com.intellij.openapi.actionSystem.ToggleAction
 import com.intellij.openapi.actionSystem.ex.ComboBoxAction
 import com.intellij.openapi.project.DumbAwareAction
@@ -127,6 +128,17 @@ internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): Actio
     val group = Dropdown({ "Group by: ${groups.first { it.second == service.groupBy }.first}" }) {
         groups.map { (name, by) -> Pick(name, { service.groupBy == by }) { service.groupBy = by } }
     }
+    val explain = Dropdown({ "Explain" }) {
+        val left = service.unexplained().size
+        listOf(
+            Do("Explain Changed Methods ($left)", enabled = { left > 0 && !service.explainingNow }) { service.explainChanges() },
+            Do("Stop", enabled = { service.explainingNow }) { service.stopExplaining() },
+            Separator.getInstance(),
+            Do("Turn Off for This Project", enabled = { service.explanationsOn }) { service.turnExplanationsOff() },
+            Do("Forget This Project’s Explanations") { service.forgetExplanations() },
+            Do("Settings…") { service.openSettings() },
+        )
+    }
     val refresh = object : DumbAwareAction() {
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
         override fun update(event: AnActionEvent) {
@@ -149,7 +161,7 @@ internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): Actio
         from, base, Do("Back", AllIcons.Actions.Back, { service.canGoBack }) { service.back() }, refresh,
     ).apply {
         addSeparator()
-        addAll(show, group)
+        addAll(show, group, explain)
         addSeparator()
         addAll(
             Do("Zoom Out", AllIcons.General.ZoomOut) { zoom(Zoom.OUT) }, Do("Zoom In", AllIcons.General.ZoomIn) { zoom(Zoom.IN) },
@@ -173,6 +185,7 @@ internal fun showMapMenu(service: CodeMapService, id: String, at: RelativePoint)
         group.add(Do("Add Its Callers", enabled = { !member.callersShown && member.callerCount != 0 }) {
             if ((member.callerCount ?: 0) > MAX_SHOWN_CALLERS) service.listCallers(id, at) else service.showCallers(id)
         })
+        if (callable) group.add(Do("Explain", enabled = { !service.explainingNow }) { service.explainMember(id) })
         if (callable) group.add(Do("Add What It Calls", enabled = { !member.calleesShown }) { service.showCallees(id) })
         if (member.implementationCount > 1) {
             group.add(Do("Add Its ${member.implementationCount} Implementations", enabled = { !member.implementationsShown }) { service.showImplementations(id) })

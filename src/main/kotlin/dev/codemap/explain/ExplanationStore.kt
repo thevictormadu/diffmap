@@ -28,6 +28,12 @@ class ExplanationStore(private val file: Path) {
 
     private val kept: LinkedHashMap<String, Explanation> by lazy { read() }
 
+    /** Reads the file ahead of the first question, which may come from the interface thread. */
+    @Synchronized
+    fun load() {
+        kept.size
+    }
+
     @Synchronized
     fun find(id: String, hash: String): Found? = kept[id]?.let { Found(it, it.hash != hash) }
 

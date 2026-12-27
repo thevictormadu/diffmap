@@ -27,7 +27,7 @@ export function pictureOf(model: MapModel): Picture {
         ...(m.status === 'existing' ? [] : [{ text: m.status, kind: 'status' as const, action: null }]),
         ...(m.attention?.reasons ?? []).map((text) => ({ text, kind: 'flag' as const, action: null })),
       ],
-      moreCallers: false, moreCallees: false,
+      moreCallers: false, moreCallees: false, inOut: null, explanation: null,
     })),
     edges: model.edges.map((e, i) => ({ id: `e${i}`, from: e.from, to: e.to, certainty: e.certainty, count: 1, tooltip: '' })),
     links: model.edges.map((e) => ({ from: fileOf.get(e.from)!, to: fileOf.get(e.to)! })).filter((l) => l.from && l.to && l.from !== l.to),

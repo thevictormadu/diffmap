@@ -36,11 +36,17 @@ interface CodeMap {
     /** Adds the steps of a flow that are not on the map yet, with the calls between them. */
     suspend fun showFlow(id: String)
 
+    /** The code of a member on the map, as the map shows it. Null when it is not there any more or has changed since. */
+    suspend fun sourceOf(id: String): Source?
+
     /** Where a member, class or file is in the working code. Null when it is not there any more. */
     suspend fun locate(id: String): Location?
 }
 
 data class Caller(val id: String, val label: String, val path: String)
+
+/** [calls] lists what it calls in this project. */
+data class Source(val path: String, val hash: String, val code: String, val calls: List<Caller>)
 
 data class Location(val file: VirtualFile, val offset: Int)
 

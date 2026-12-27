@@ -78,3 +78,7 @@ svg .tag.step text { fill: var(--surface); font-weight: 600; }
 .more circle { fill: var(--surface); stroke: var(--selection); }
 .more:hover circle { fill: color-mix(in srgb, var(--selection) 25%, var(--surface)); }
 .more path { fill: none; stroke: var(--foreground); stroke-width: 1.25; }
+
+svg text.detail { font-size: 11px; }
+svg text.detail.in-out, svg text.detail.ai-title { fill: var(--muted); }
+svg text.detail.ai-title { font-weight: 600; }

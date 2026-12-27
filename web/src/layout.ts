@@ -28,7 +28,8 @@ export interface PlacedGroup extends Rect { group: PictureGroup }
 export interface PlacedFile extends Rect { file: PictureFile }
 export interface PlacedClass extends Rect { cls: PictureClass }
 export interface PlacedTag extends Rect, Tag {}
-export interface PlacedMember extends Rect { member: PictureMember; tags: PlacedTag[] }
+export interface PlacedLine extends Point { text: string; kind: 'in-out' | 'ai-title' | 'ai' }
+export interface PlacedMember extends Rect { member: PictureMember; tags: PlacedTag[]; lines: PlacedLine[] }
 export interface PlacedEdge { edge: PictureEdge; points: Point[]; crossesGroups: boolean }
 
 export interface Layout {
@@ -49,6 +50,8 @@ export const NOTE = 16;
 export const BUTTON = 16;
 export const ROW = 26;
 const FLAG = 19;
+/** How wide the lines shown when zoomed in may get before they wrap. */
+const NEAR_WIDTH = 300;
 const GAP = 6;
 const PAD = 12;
 const TAG_GAP = 6;
@@ -71,7 +74,8 @@ interface Block {
   localEdges: PlacedEdge[];
 }
 
-export async function layoutMap(picture: Picture, measure: Measure, previous?: Placement): Promise<Layout> {
+/** With `near`, each method also shows what goes in and out and its explanation. */
+export async function layoutMap(picture: Picture, measure: Measure, previous?: Placement, near = false): Promise<Layout> {
   const placement = await placeFiles(elk, picture, previous);
   const homes = indexAnchors(picture);
   const homeOf = (id: string) => homes.get(id)!;
@@ -81,7 +85,7 @@ export async function layoutMap(picture: Picture, measure: Measure, previous?: P
   const isLocal = (e: PictureEdge) => homeOf(e.from) === homeOf(e.to);
 
   const blocks = picture.files.map((file) =>
-    buildBlock(file, picture, picture.edges.filter((e) => isLocal(e) && homeOf(e.from) === file.id), measure));
+    buildBlock(file, picture, picture.edges.filter((e) => isLocal(e) && homeOf(e.from) === file.id), measure, near));
   const crossEdges = picture.edges.filter((e) => !isLocal(e));
 
   const groupIds = new Set(picture.groups.map((g) => g.id));
@@ -123,7 +127,7 @@ export async function layoutMap(picture: Picture, measure: Measure, previous?: P
       result.files.push({ file: block.file, x: at.x, y: at.y, width: block.width, height: block.height });
       result.classes.push(...block.classes.map(moveIn));
       for (const [id, box] of block.anchors) anchors.set(id, moveIn(box));
-      result.members.push(...block.members.map((m) => ({ ...moveIn(m), tags: m.tags.map(moveIn) })));
+      result.members.push(...block.members.map((m) => ({ ...moveIn(m), tags: m.tags.map(moveIn), lines: m.lines.map(moveIn) })));
       result.edges.push(...block.localEdges.map((e) => ({ ...e, points: e.points.map(moveIn) })));
     }
   }
@@ -256,18 +260,21 @@ function indexAnchors(picture: Picture): Map<string, string> {
   ]);
 }
 
-function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge[], measure: Measure): Block {
+function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge[], measure: Measure, near: boolean): Block {
   const classesIn = (parent: string | null) =>
     picture.classes.filter((c) => c.fileId === file.id && c.parentClassId === parent);
+  const fileOf = (m: PictureMember) => picture.classes.find((c) => c.id === m.classId)!.fileId;
   const membersOf = (c: PictureClass) => picture.members.filter((m) => m.classId === c.id);
   const tagWidth = (text: string) => measure(text, 'tag') + 2 * TAG_PAD;
   const notesWidth = (notes: string[]) => Math.max(0, ...notes.map((n) => measure(n, 'tag')));
 
   // Reasons to look hard get a line each below the name, which keeps the map narrow.
   const flagsOf = (m: PictureMember) => m.tags.filter((t) => t.kind === 'flag');
+  const linesOf = new Map(picture.members.map((m) => [m.id, near && fileOf(m) === file.id ? nearLines(m, measure) : []]));
   const rowWidth = (m: PictureMember) => 2 * PAD + Math.max(
     measure(m.label, 'member') + m.tags.filter((t) => t.kind !== 'flag').reduce((sum, t) => sum + TAG_GAP + tagWidth(t.text), 0),
-    ...flagsOf(m).map((t) => tagWidth(t.text)));
+    ...flagsOf(m).map((t) => tagWidth(t.text)),
+    ...linesOf.get(m.id)!.map((line) => measure(line.text, 'tag')));
   const classWidth = (c: PictureClass): number =>
     2 * PAD + Math.max(
       measure(c.title, 'title') + PAD + BUTTON,
@@ -291,7 +298,9 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
     let y = top + HEADER + lines * NOTE + (lines > 0 ? GAP : 0);
     for (const m of membersOf(c)) {
       const flags = flagsOf(m);
-      const row = { x: x + PAD, y, width: width - 2 * PAD, height: ROW + flags.length * FLAG + (flags.length > 0 ? 3 : 0) };
+      const linesTop = ROW + flags.length * FLAG + (flags.length > 0 ? 3 : 0);
+      const lines = linesOf.get(m.id)!.map((line, i): PlacedLine => ({ ...line, x: x + 2 * PAD, y: y + linesTop + i * NOTE }));
+      const row = { x: x + PAD, y, width: width - 2 * PAD, height: linesTop + lines.length * NOTE + (lines.length > 0 ? 4 : 0) };
       let tagX = row.x + PAD + measure(m.label, 'member');
       const tags = m.tags.map((t): PlacedTag => {
         if (t.kind === 'flag') {
@@ -301,7 +310,7 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
         tagX = tag.x + tag.width;
         return tag;
       });
-      members.push({ member: m, tags, ...row });
+      members.push({ member: m, tags, lines, ...row });
       anchors.set(m.id, row);
       y += row.height + GAP;
     }
@@ -317,6 +326,33 @@ function buildBlock(file: PictureFile, picture: Picture, localEdges: PictureEdge
 
   const { routed, gutter } = routeLocalEdges(localEdges, anchors, inner);
   return { file, width: inner + gutter, height: y, classes, members, anchors, localEdges: routed };
+}
+
+function nearLines(m: PictureMember, measure: Measure): { text: string; kind: PlacedLine['kind'] }[] {
+  const lines = (text: string | null | undefined, kind: PlacedLine['kind']) => (text ? wrap(text, measure).map((part) => ({ text: part, kind })) : []);
+  const { inOut, explanation } = m;
+  return [
+    ...lines(inOut, 'in-out'), ...lines(explanation?.title, 'ai-title'), ...lines(explanation?.text, 'ai'),
+    ...lines(explanation?.warning && `Warning: ${explanation.warning}`, 'ai'),
+  ];
+}
+
+/** Breaks between words, and inside a word only when it is too long for a line of its own. */
+export function wrap(text: string, measure: Measure): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (let word of text.split(' ')) {
+    if (line && measure(`${line} ${word}`, 'tag') <= NEAR_WIDTH) { line += ` ${word}`; continue; }
+    if (line) lines.push(line);
+    while (measure(word, 'tag') > NEAR_WIDTH) {
+      let end = word.length - 1;
+      while (end > 1 && measure(word.slice(0, end), 'tag') > NEAR_WIDTH) end--;
+      lines.push(word.slice(0, end));
+      word = word.slice(end);
+    }
+    line = word;
+  }
+  return line ? [...lines, line] : lines;
 }
 
 /** Gives every call inside a file its own vertical lane wherever two would overlap. */

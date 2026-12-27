@@ -66,6 +66,7 @@ data class MapClass(
  * search stopped at its limit, so there may be more. Callers above the display limit are counted but not in the map.
  * [implementationCount] counts the methods that implement or override this one.
  * The `Shown` values say whether that step is already on the map.
+ * [returns] is the return type of a method as written, or null for `void` and anything that is not a method.
  */
 @Serializable
 data class MapMember(
@@ -77,6 +78,7 @@ data class MapMember(
     val attention: Attention? = null,
     val contentHash: String = "",
     val renamedFrom: String? = null,
+    val returns: String? = null,
     val callerCount: Int? = null,
     val callersComplete: Boolean = true,
     val implementationCount: Int = 0,
@@ -108,12 +110,12 @@ data class CallSite(val line: Int)
  * The likely path from reading the code, not a recorded run. [steps] are methods in source order, and may not be on
  * the map yet. [conditions] says which steps run inside a condition, loop, catch or lambda.
  * [notFollowed] counts the methods that steps call but that are not steps themselves.
- * [lookHard] counts the steps that have a reason to look hard.
+ * [lookHard] counts the steps that have a reason to look hard. [contentHash] changes when the code of any step does.
  */
 @Serializable
 data class MapFlow(
     val id: String, val label: String, val steps: List<String>, val conditions: Map<String, String> = emptyMap(),
-    val notFollowed: Int = 0, val lookHard: Int = 0,
+    val notFollowed: Int = 0, val lookHard: Int = 0, val contentHash: String = "",
 )
 
 @Serializable

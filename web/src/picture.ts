@@ -30,6 +30,10 @@ export interface PictureMember {
   tags: Tag[];
   moreCallers: boolean;
   moreCallees: boolean;
+  /** What goes in and what comes out, shown when zoomed in. */
+  inOut: string | null;
+  /** Written by an AI tool. `title` says so. */
+  explanation: { title: string; text: string; warning: string | null } | null;
 }
 
 /** `from` and `to` can be a member, a class, a collapsed file or a collapsed group. */

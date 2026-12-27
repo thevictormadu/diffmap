@@ -35,8 +35,16 @@ import dev.codemap.model.MapFlow
 import dev.codemap.model.MapModel
 import dev.codemap.model.MemberKind
 import com.intellij.util.concurrency.AppExecutorUtil
+import com.intellij.openapi.util.Disposer
+import dev.codemap.explain.Connection
+import dev.codemap.explain.ExplanationProvider
+import dev.codemap.explain.FakeProvider
+import dev.codemap.explain.Preview
+import dev.codemap.explain.Tool
+import dev.codemap.view.PictureExplanation
 import dev.codemap.ui.CodeMapListener
 import dev.codemap.ui.CodeMapService
+import dev.codemap.ui.ExplainSettings
 import dev.codemap.view.Projection
 import git4idea.repo.GitRepositoryManager
 import kotlinx.coroutines.CompletableDeferred
@@ -214,13 +222,109 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertTrue("Cancelling a refresh keeps the warning", service.stale)
     }
 
+    fun `test explanations need consent, and another tool changes nothing else`() {
+        val service = CodeMapService.of(project)
+        val window = Window()
+        val settings = ExplainSettings.get()
+        Disposer.register(testRootDisposable) { settings.turnOff(project) }
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) =
+            PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && !service.explainingNow && service.explainNote?.busy != true && done() }, 30)
+
+        // With no tool chosen the map is complete, and no question is asked.
+        service.connect = { null }
+        service.confirm = { _, _ -> throw AssertionError("Nothing to ask") }
+        service.forgetExplanations()
+        service.attach(window)
+        settle("No map") { window.methods.size == 16 && service.model!!.flowsSearched }
+        assertFalse(service.explanationsOn)
+        assertEmpty(window.explained.values)
+
+        val sent = mutableListOf<String>()
+        var fake = FakeProvider("good", sent)
+        service.connect = { Connection(fake, Tool("fake")) }
+        val method = service.unexplained().first()
+        val arrows = window.arrows
+
+        val previews = mutableListOf<Preview>()
+        service.confirm = { preview, first -> assertTrue(first); previews += preview; false }
+        service.explainMember(method)
+        settle("Not asked") { previews.size == 1 }
+        assertEmpty("Nothing is sent without consent", sent)
+        assertFalse(service.explanationsOn)
+
+        service.confirm = { preview, _ -> previews += preview; true }
+        service.explainMember(method)
+        settle("Not explained") { method in window.explained }
+        assertEquals(previews.last().prompts, sent)
+        assertEquals("AI explanation", window.explained.getValue(method).title)
+        assertFalse(method in service.unexplained())
+
+        // Another tool: its own consent, the same map, prompts and checks. It also makes an id up.
+        fake = FakeProvider("invented", sent)
+        service.connect = { Connection(object : ExplanationProvider by fake { override val id = "other" }, Tool("other")) }
+        service.explainChanges()
+        settle("The rest is not explained") { service.unexplained().isEmpty() }
+        assertEquals("The other tool was asked about too", 3, previews.size)
+        assertTrue(service.explainNote!!.text, "ignored" in service.explainNote!!.text)
+        assertFalse(window.explained.keys.any { "Made" in it })
+        assertEquals(arrows, window.arrows)
+
+        val post = service.model!!.flows.single { it.label == "POST /orders" }
+        service.chooseFlow(post.id)
+        settle("The flow is not shown") { post.steps.first() in window.methods }
+        service.explainFlow(post.id)
+        settle("The flow is not explained") { service.explanationOf(post) != null }
+        assertTrue(sent.last { "### Flow" in it }.contains("Steps in order: OrderController.create()"))
+
+        // Changing the code puts the text out of date.
+        val file = file("src/main/java/shop/order/service/OrderService.java")
+        val changed = "shop.order.service.OrderService#placeOrder(OrderRequest)"
+        assertFalse(changed in window.outOfDate)
+        WriteCommandAction.runWriteCommandAction(project) {
+            val document = FileDocumentManager.getInstance().getDocument(file)!!
+            document.insertString(document.text.indexOf("reserve(line)"), "/* later */ ")
+        }
+        service.explainMember(changed)
+        settle("Old code must not be explained as new") { service.explainNote?.failed == true }
+        service.refresh()
+        settle("Not out of date") { changed in window.outOfDate }
+
+        service.turnExplanationsOff()
+        assertEmpty(window.explained.values)
+        assertFalse(service.explanationsOn)
+    }
+
+    fun `test the code to explain is the version on the map`() {
+        val id = "shop.order.service.OrderService#cancel(long)"
+        val staged = openChanges(Scope.Staged)
+        val working = openChanges(Scope.Uncommitted)
+        for (map in listOf(staged, working)) {
+            for (member in map.model.members.filter { it.status != Status.DELETED }) {
+                val source = background { map.sourceOf(member.id) }
+                assertEquals(member.id, member.contentHash, source?.hash)
+                assertFalse(member.id, source!!.code.isBlank())
+            }
+            assertNull(background { map.sourceOf("shop.Made#up()") })
+        }
+        val source = background { staged.sourceOf(id) }!!
+        assertTrue(source.code, source.code.lines().last() == "}")
+        assertTrue(source.calls.toString(), source.calls.any { it.label.startsWith("OrderRepository.") })
+    }
+
     private class Window : CodeMapListener {
+        var explained = emptyMap<String, PictureExplanation>()
+        var arrows = emptySet<String>()
+        val outOfDate get() = explained.filterValues { "Out of date" in it.title }.keys
         var members = emptySet<String>()
         var methods = emptySet<String>()
         var start: String? = null
         var selected: String? = null
         override fun mapChanged(projection: Projection, fresh: Boolean) {
             members = projection.picture.members.map { it.id }.toSet()
+            explained = projection.picture.members.mapNotNull { m -> m.explanation?.let { m.id to it } }.toMap()
+            arrows = projection.picture.edges.map { it.id }.toSet()
             methods = projection.picture.members.filter { ')' in it.id }.map { it.id }.toSet()
             start = projection.picture.members.firstOrNull { m -> m.tags.any { it.text == "Start" } }?.id
         }

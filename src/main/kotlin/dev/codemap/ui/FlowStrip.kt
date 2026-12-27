@@ -1,5 +1,6 @@
 package dev.codemap.ui
 
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.CollectionListModel
 import com.intellij.ui.ColoredListCellRenderer
 import com.intellij.ui.SimpleTextAttributes
@@ -10,8 +11,11 @@ import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import dev.codemap.analysis.MAX_FLOW_MEMBERS
+import dev.codemap.explain.Found
 import dev.codemap.model.MapFlow
 import dev.codemap.view.count
+import dev.codemap.view.sentence
+import dev.codemap.view.title
 import java.awt.BorderLayout
 import java.awt.FlowLayout
 import javax.swing.JList
@@ -27,7 +31,12 @@ internal class FlowStrip(private val service: CodeMapService) : JPanel(BorderLay
     internal val list = JBList(flows)
     private val title = JBLabel()
     private val whole = ActionLink("Show whole map") { service.chooseFlow(null) }
+    private val explain = ActionLink("Explain this flow") { service.options.flow?.let(service::explainFlow) }
     private val find = ActionLink("Find entry points") { service.findEntryPoints() }
+    private val explained = JBLabel().apply {
+        border = JBUI.Borders.empty(2, 8, 4, 8)
+        setAllowAutoWrapping(true)
+    }
     private var updating = false
 
     init {
@@ -37,10 +46,11 @@ internal class FlowStrip(private val service: CodeMapService) : JPanel(BorderLay
         add(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(8), JBUI.scale(3))).apply {
             add(title)
             add(whole)
+            add(explain)
             add(find)
         }, BorderLayout.NORTH)
         list.selectionMode = ListSelectionModel.SINGLE_SELECTION
-        list.cellRenderer = Renderer()
+        list.cellRenderer = Renderer(service::explanationOf)
         list.accessibleContext.accessibleName = "Flows from code"
         list.addListSelectionListener { event ->
             if (!updating && !event.valueIsAdjusting) list.selectedValue?.let { service.chooseFlow(it.id) }
@@ -48,6 +58,7 @@ internal class FlowStrip(private val service: CodeMapService) : JPanel(BorderLay
         add(JBScrollPane(list, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER).apply {
             border = JBUI.Borders.empty()
         }, BorderLayout.CENTER)
+        add(explained, BorderLayout.SOUTH)
         update()
     }
 
@@ -61,6 +72,11 @@ internal class FlowStrip(private val service: CodeMapService) : JPanel(BorderLay
             val chosen = model.flows.indexOfFirst { it.id == service.options.flow }
             if (chosen < 0) list.clearSelection() else if (list.selectedIndex != chosen) list.selectedIndex = chosen
             whole.isVisible = chosen >= 0
+            explain.isVisible = chosen >= 0 && !service.explainingNow
+            explained.text = model.flows.getOrNull(chosen)?.let(service::explanationOf)?.let { found ->
+                "${found.title()}: ${found.explanation.summary}" + found.explanation.warning?.let { " Warning: $it" }.orEmpty()
+            }.orEmpty()
+            explained.isVisible = explained.text.isNotEmpty()
         } finally {
             updating = false
         }
@@ -77,7 +93,7 @@ internal class FlowStrip(private val service: CodeMapService) : JPanel(BorderLay
         repaint()
     }
 
-    private class Renderer : ColoredListCellRenderer<MapFlow>() {
+    private class Renderer(private val explanationOf: (MapFlow) -> Found?) : ColoredListCellRenderer<MapFlow>() {
         override fun customizeCellRenderer(list: JList<out MapFlow>, flow: MapFlow, index: Int, selected: Boolean, hasFocus: Boolean) {
             // A method and what implements it have the same name, which only needs saying once.
             val names = flow.steps.map { it.substringAfter('#').substringBefore('(') }
@@ -88,7 +104,8 @@ internal class FlowStrip(private val service: CodeMapService) : JPanel(BorderLay
             // Before the steps, because a long row is cut off at its end.
             if (left != null) append("  $left", SimpleTextAttributes.GRAYED_ATTRIBUTES)
             append("  $steps", SimpleTextAttributes.GRAYED_ATTRIBUTES)
-            toolTipText = listOfNotNull("${flow.label}: $steps", left).joinToString(". ")
+            val lines = listOfNotNull(listOfNotNull("${flow.label}: $steps", left).joinToString(". "), explanationOf(flow)?.sentence())
+            toolTipText = lines.flatMap { it.lines() }.joinToString("<br>", "<html>") { StringUtil.escapeXmlEntities(it) }
         }
     }
 }

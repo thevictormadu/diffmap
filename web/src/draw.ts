@@ -88,7 +88,7 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
   return root;
 }
 
-function drawMember({ member, tags, x, y, width, height }: PlacedMember): SVGGElement {
+function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember): SVGGElement {
   const more = (direction: 'callers' | 'callees', cx: number) =>
     svg('g', { class: 'button more', 'data-more': direction },
       svg('title', {}, direction === 'callers' ? 'Show what calls this' : 'Show what this calls'),
@@ -105,6 +105,7 @@ function drawMember({ member, tags, x, y, width, height }: PlacedMember): SVGGEl
     ...tags.map((tag) => svg('g', { class: `tag ${tag.kind}${tag.action ? ' button' : ''}`, ...(tag.action ? { 'data-action': tag.action } : {}) },
       svg('rect', { x: tag.x, y: tag.y, width: tag.width, height: tag.height, rx: 3 }),
       svg('text', { x: tag.x + 6, y: tag.y + tag.height / 2 + 4 }, tag.text))),
+    ...lines.map((line) => svg('text', { x: line.x, y: line.y + 10, class: `detail ${line.kind}` }, line.text)),
     ...(member.moreCallers ? [more('callers', x)] : []),
     ...(member.moreCallees ? [more('callees', x + width)] : []));
 }

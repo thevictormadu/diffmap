@@ -1,5 +1,6 @@
 package dev.codemap.ui
 
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.ColoredTreeCellRenderer
 import com.intellij.ui.PopupHandler
 import com.intellij.ui.SimpleTextAttributes
@@ -24,6 +25,7 @@ import java.awt.event.MouseEvent
 import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.JTree
+import javax.swing.ToolTipManager
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 
@@ -44,6 +46,7 @@ class TreeMapView(private val events: MapEvents) : MapView {
         tree.isRootVisible = false
         tree.showsRootHandles = true
         tree.cellRenderer = EntryRenderer()
+        ToolTipManager.sharedInstance().registerComponent(tree)
         tree.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(event: MouseEvent) {
                 if (event.button == MouseEvent.BUTTON1 && tree.getPathForLocation(event.x, event.y) != null) activate(event.point, focus = false)
@@ -95,7 +98,7 @@ class TreeMapView(private val events: MapEvents) : MapView {
 
     data class Entry(
         val text: String, val detail: String, val id: String,
-        val hasMenu: Boolean = false, val collapsed: Boolean = false, val callersOf: String? = null,
+        val tooltip: String? = null, val hasMenu: Boolean = false, val collapsed: Boolean = false, val callersOf: String? = null,
     )
 
     private class EntryRenderer : ColoredTreeCellRenderer() {
@@ -104,6 +107,7 @@ class TreeMapView(private val events: MapEvents) : MapView {
         ) {
             val entry = (value as? DefaultMutableTreeNode)?.userObject as? Entry ?: return
             append(entry.text)
+            toolTipText = entry.tooltip?.let { text -> "<html>" + text.lines().joinToString("<br>") { StringUtil.escapeXmlEntities(it) } }
             if (entry.detail.isNotEmpty()) append("  ${entry.detail}", SimpleTextAttributes.GRAYED_ATTRIBUTES)
         }
     }
@@ -121,7 +125,7 @@ internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
     }
 
     fun methodNode(member: PictureMember) =
-        node(TreeMapView.Entry(member.label, member.tags.joinToString(", ") { it.text }, member.id, hasMenu = true), calls(member.id))
+        node(TreeMapView.Entry(member.label, member.tags.joinToString(", ") { it.text }, member.id, member.tooltip, hasMenu = true), calls(member.id))
 
     fun classNode(cls: PictureClass): DefaultMutableTreeNode = node(
         TreeMapView.Entry(cls.title, (cls.notes + cls.flags).joinToString(", "), cls.id, hasMenu = true),

@@ -56,7 +56,14 @@ data class PictureMember(
     val tags: List<Tag>,
     val moreCallers: Boolean,
     val moreCallees: Boolean,
+    /** What goes in and what comes out, shown when zoomed in. */
+    val inOut: String? = null,
+    val explanation: PictureExplanation? = null,
 )
+
+/** Written by an AI tool, and always labelled so by [title]. */
+@Serializable
+data class PictureExplanation(val title: String, val text: String, val warning: String?)
 
 /** A short word after the name, or on its own line below it when [kind] is `flag`. One with an [action] can be clicked. */
 @Serializable

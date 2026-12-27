@@ -39,6 +39,12 @@ internal class JavaMember(
     val bodyTokens: List<String> by lazy { (elements.singleOrNull() as? PsiMethod)?.body?.let { tokensOf(it) }.orEmpty() }
     val hash: String by lazy { hashOf(tokens) }
     val name: String get() = signature.substringBefore('(')
+    val returns: String? get() = (elements.singleOrNull() as? PsiMethod)?.returnTypeElement?.text?.squash()?.takeIf { it != "void" }
+    /** The code as written, without the spaces that only place it inside its class. */
+    val code: String get() = elements.joinToString("\n\n") { element ->
+        val before = element.prevSibling as? PsiWhiteSpace
+        (before?.text?.substringAfterLast('\n').orEmpty() + element.text).trimIndent()
+    }
 }
 
 internal fun PsiClass.mapKind(): ClassKind = when {

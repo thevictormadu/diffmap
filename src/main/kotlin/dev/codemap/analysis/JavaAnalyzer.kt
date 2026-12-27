@@ -97,7 +97,10 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
 
     // What changed
 
-    private class Labels(val files: Map<String, MapFile>, val classes: Map<String, MapClass>, val members: Map<String, MapMember>)
+    /** [texts] holds the files whose version on the map is not the working one, such as staged files. */
+    private class Labels(
+        val files: Map<String, MapFile>, val classes: Map<String, MapClass>, val members: Map<String, MapMember>, val texts: Map<String, String>,
+    )
 
     private class Compared(val file: MapFile, val classes: List<MapClass>, val members: List<MapMember>)
 
@@ -139,7 +142,8 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
             compared.classes.forEach { classes[it.id] = it }
             compared.members.forEach { members[it.id] = it }
         }
-        return Labels(files, classes, members)
+        val texts = changes.files.mapNotNull { change -> (change.new as? Version.Text)?.let { change.newPath to it.text } }
+        return Labels(files, classes, members, texts.toMap())
     }
 
     /** Files written outside the IDE may be unknown to it, or known with their old text. */
@@ -152,6 +156,7 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
 
     private fun ComparedMember.toMapMember(blame: Boolean, test: Boolean) = MapMember(
         member.id, member.classId, member.kind, member.signature, status, contentHash = member.hash, renamedFrom = renamedFrom,
+        returns = member.returns,
         attention = if (test) null else attentionOf(
             (if (blame) reasons else emptyList()) + if (status == Status.DELETED) emptyList() else reasonsInCode(member),
         ),
@@ -342,7 +347,11 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
                 reachedBy[id] = flow.reached
                 val first = parts.getValue(flow.start).box?.member
                 val label = flow.label ?: "${classNameOf(flow.start)}.${first?.name() ?: flow.start}()"
-                MapFlow(id, label, flow.steps, flow.conditions, flow.notFollowed, flow.steps.count { (members[it] ?: parts[it]?.box?.member)?.attention != null })
+                val steps = flow.steps.map { members[it] ?: parts[it]?.box?.member }
+                MapFlow(
+                    id, label, flow.steps, flow.conditions, flow.notFollowed, steps.count { it?.attention != null },
+                    hashOf(flow.steps + steps.map { it?.contentHash.orEmpty() }),
+                )
             }.sortedByDescending { it.lookHard }
             flowsComplete = found.complete
         }
@@ -358,6 +367,24 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
                 part.calls.orEmpty().filter { it.to in reached }.forEach(::add)
             }
             countImplementations()
+        }
+
+        override suspend fun sourceOf(id: String): Source? {
+            val shown = members[id] ?: return null
+            val path = classes[shown.classId]?.fileId ?: return null
+            val pointer = pointers[id]
+            return read {
+                val working = pointer?.find()
+                val member = labels.texts[path]?.let(::parse)?.let(::classesIn)?.flatMap(::membersOf)?.firstOrNull { it.id == id } ?: working
+                if (member == null || member.hash != shown.contentHash) return@read null
+                // Only the working files can be resolved, so what a staged version calls comes from there.
+                val calls = working?.let { outgoingFrom(it, ::inProject) }?.edges.orEmpty().mapNotNull { edge ->
+                    val called = (edge.target as? Target.Member)?.member ?: return@mapNotNull null
+                    val box = box(called)
+                    Caller(called.id, "${box.classes.first().name}.${called.signature}" + called.returns?.let { ": $it" }.orEmpty(), box.file.path)
+                }
+                Source(path, member.hash, member.code, calls.distinctBy { it.id })
+            }
         }
 
         override suspend fun locate(id: String): Location? = read {
@@ -460,7 +487,7 @@ class JavaAnalyzer(private val project: Project) : LanguageAnalyzer {
         private fun box(member: JavaMember): Box {
             val label = labels.members[member.id]
                 ?: MapMember(
-                    member.id, member.classId, member.kind, member.signature, Status.EXISTING, contentHash = member.hash,
+                    member.id, member.classId, member.kind, member.signature, Status.EXISTING, contentHash = member.hash, returns = member.returns,
                     attention = attentionOf(if (isTest(member)) emptyList() else reasonsInCode(member)),
                 )
             val declaration = member.elements.first() as PsiMember

@@ -8,8 +8,10 @@ import com.intellij.diff.util.DiffUserDataKeys
 import com.intellij.diff.util.Side
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
+import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.event.DocumentEvent
@@ -18,7 +20,9 @@ import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.fileTypes.FileTypeManager
+import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.project.guessProjectDir
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.util.Pair
@@ -35,12 +39,25 @@ import dev.codemap.analysis.CaretStart
 import dev.codemap.analysis.CodeMap
 import dev.codemap.analysis.JavaAnalyzer
 import dev.codemap.analysis.LanguageAnalyzer
+import dev.codemap.analysis.Source
 import dev.codemap.changes.ChangeSet
 import dev.codemap.changes.ChangesException
 import dev.codemap.changes.GitChangeReader
 import dev.codemap.changes.Scope
 import dev.codemap.changes.Version
+import dev.codemap.explain.Called
+import dev.codemap.explain.Connection
+import dev.codemap.explain.Explainer
+import dev.codemap.explain.ExplanationException
+import dev.codemap.explain.ExplanationStore
+import dev.codemap.explain.FlowSource
+import dev.codemap.explain.Found
+import dev.codemap.explain.MethodSource
+import dev.codemap.explain.Outcome
+import dev.codemap.explain.Preview
+import dev.codemap.explain.prepare
 import dev.codemap.model.MapEdge
+import dev.codemap.model.MapFlow
 import dev.codemap.model.MapGroup
 import dev.codemap.model.MapMember
 import dev.codemap.model.MapModel
@@ -50,6 +67,7 @@ import dev.codemap.view.GroupBy
 import dev.codemap.view.Grouping
 import dev.codemap.view.Projection
 import dev.codemap.view.Toggles
+import dev.codemap.view.count
 import dev.codemap.view.ViewOptions
 import dev.codemap.view.fileOfAnchor
 import dev.codemap.view.initiallyCollapsed
@@ -74,6 +92,8 @@ sealed interface Start {
     data class Caret(val file: VirtualFile, val offset: Int) : Start
 }
 
+class ExplainNote(val text: String, val busy: Boolean = false, val failed: Boolean = false)
+
 /** What the window shows besides the map itself. */
 interface CodeMapListener {
     fun mapChanged(projection: Projection, fresh: Boolean)
@@ -82,7 +102,7 @@ interface CodeMapListener {
     /** Shown instead of a map, for example when nothing has changed. */
     fun messageShown(text: String)
 
-    /** Busy, out of date, or able to go back. */
+    /** Busy, out of date, explaining, or able to go back. */
     fun stateChanged()
 }
 
@@ -115,6 +135,17 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     var stale = false
         private set
     private var wasStale = false
+    private val settings = ExplainSettings.get()
+    private val explanations = ExplanationStore(PathManager.getSystemDir().resolve("code-map/explanations/${project.locationHash}.json"))
+    private var explaining: Job? = null
+
+    /** What the explanations are doing or how the last request ended. Null when there is nothing to say. */
+    var explainNote: ExplainNote? = null
+        private set
+
+    /** Replaced in tests. */
+    internal var connect: () -> Connection? = settings::connection
+    internal var confirm: (Preview, Boolean) -> Boolean = { preview, first -> PreviewDialog(project, preview, first).showAndGet() }
     val start: Start get() = requested
     val busy get() = work?.isActive == true
     val canGoBack get() = history.isNotEmpty()
@@ -249,6 +280,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         wasStale = stale
         stale = false
         launchWork {
+            explanations.load()
             withContext(Dispatchers.EDT) { FileDocumentManager.getInstance().saveAllDocuments() }
             val started = System.nanoTime()
             val next = try {
@@ -341,7 +373,7 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
         grouped = model
         lastOptions = open.options
         message = null
-        projection = project(model, open.options).also { listener?.mapChanged(it, fresh) }
+        projection = project(model, open.options, ::explanationOf).also { listener?.mapChanged(it, fresh) }
         listener?.stateChanged()
     }
 
@@ -505,11 +537,126 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
     internal fun setClassToggles(classId: String, toggles: Toggles?) =
         change { it.copy(classToggles = if (toggles == null) it.classToggles - classId else it.classToggles + (classId to toggles)) }
 
-    private fun nameOf(id: String): String {
-        val model = open?.model ?: return id
+    private fun nameOf(id: String): String = open?.model?.let { nameOf(id, it) } ?: id
+
+    private fun nameOf(id: String, model: MapModel): String {
         val member = model.members.firstOrNull { it.id == id }
         val cls = model.classes.firstOrNull { it.id == (member?.classId ?: id) }?.name.orEmpty()
         return if (member == null) cls else "$cls.${member.label()}"
+    }
+
+    // Explanations
+
+    val explanationsOn get() = connect() != null && settings.isOn(project)
+    val explainingNow get() = explaining?.isActive == true
+
+    private fun explanationOf(member: MapMember): Found? = if (explanationsOn && member.status != Status.DELETED) explanations.find(member.id, member.contentHash) else null
+    internal fun explanationOf(flow: MapFlow): Found? = if (explanationsOn) explanations.find(flow.id, flow.contentHash) else null
+
+    /** Changed methods outside tests that have no explanation of their current code. */
+    fun unexplained(): List<String> {
+        val model = open?.model ?: return emptyList()
+        val fileOf = model.fileOfAnchor()
+        return model.members.filter {
+            (it.kind == MemberKind.METHOD || it.kind == MemberKind.CONSTRUCTOR) && (it.status == Status.NEW || it.status == Status.CHANGED) &&
+                !fileOf.getValue(it.id).test && explanationOf(it)?.outOfDate != false
+        }.map { it.id }
+    }
+
+    fun explainChanges() = explain(unexplained(), null)
+    fun explainMember(id: String) = explain(listOf(id), null)
+
+    /** Explains a flow together with its steps, so the tool sees the code the flow goes through. */
+    fun explainFlow(id: String) {
+        val flow = open?.model?.flows?.firstOrNull { it.id == id } ?: return
+        explain(flow.steps, flow)
+    }
+
+    private fun explain(ids: List<String>, flow: MapFlow?) {
+        val target = open ?: return
+        val connection = connect() ?: return openSettings()
+        if (ids.isEmpty() || explainingNow) return
+        val excludes = settings.excludes
+        val consent = settings.consentOf(project)
+        note("Reading the code to explain…", busy = true)
+        explaining = scope.launch {
+            val end = try {
+                // One read for each, so none holds up typing.
+                val sources = ids.associateWith { target.map.sourceOf(it) }
+                val changed = sources.count { it.value == null }
+                if (changed > 0) throw ExplanationException("The code has changed since this map was drawn. Refresh it, then ask again.")
+                val prepared = prepare(sources.map { (id, source) -> source!!.toMethod(id) }, flow?.let { source(it, target.model, sources) }, excludes)
+                val first = !consent.givenTo(connection)
+                val explainer = Explainer(consent, settings.state.alwaysShow) { preview ->
+                    withContext(Dispatchers.EDT) { confirm(preview, first) }
+                }
+                withContext(Dispatchers.EDT) { note("Asking ${connection.provider.name} about ${count(ids.size, "method")}…", busy = true) }
+                val outcome = explainer.explain(connection, prepared) { found ->
+                    explanations.add(found)
+                    withContext(Dispatchers.EDT) { redraw() }
+                }
+                outcome?.let(::say)
+            } catch (e: ExplanationException) {
+                ExplainNote(e.message!!, failed = true)
+            }
+            withContext(Dispatchers.EDT) { note(end) }
+        }.also { job ->
+            job.invokeOnCompletion { error ->
+                if (error is CancellationException) onEdt { note(null) }
+                else if (error != null) {
+                    LOG.error("The code could not be explained", error)
+                    onEdt { note(ExplainNote("The code could not be explained. ${error.message.orEmpty()}", failed = true)) }
+                }
+            }
+        }
+    }
+
+    private fun Source.toMethod(id: String) = MethodSource(id, path, hash, code, calls.map { Called(it.label, it.path) })
+
+    private fun source(flow: MapFlow, model: MapModel, steps: Map<String, Source?>) = FlowSource(
+        flow.id, flow.label, flow.contentHash,
+        flow.steps.map { id ->
+            val condition = flow.conditions[id]?.let { " (inside $it)" }.orEmpty()
+            Called(nameOf(id, model) + condition, steps[id]!!.path)
+        },
+    )
+
+    /** Says only what the developer would not see for themselves on the map. */
+    private fun say(outcome: Outcome): ExplainNote? {
+        val parts = listOfNotNull(
+            skippedText(outcome.skipped),
+            outcome.missing.takeIf { it > 0 }?.let { "$it got no answer." },
+            outcome.rejected.takeIf { it > 0 }?.let { "${count(it, "answer")} about something else ignored." },
+        )
+        return if (parts.isEmpty()) null else ExplainNote("${outcome.explained} explained. " + parts.joinToString(" "))
+    }
+
+    fun stopExplaining() {
+        explaining?.cancel()
+    }
+
+    fun dismissNote() = note(null)
+
+    fun turnExplanationsOff() {
+        stopExplaining()
+        settings.turnOff(project)
+        redraw()
+    }
+
+    fun forgetExplanations() {
+        scope.launch {
+            withContext(Dispatchers.IO) { explanations.clear() }
+            withContext(Dispatchers.EDT) { redraw() }
+        }
+    }
+
+    fun openSettings() = ShowSettingsUtil.getInstance().showSettingsDialog(project, ExplainConfigurable::class.java)
+
+    private fun note(text: String, busy: Boolean) = note(ExplainNote(text, busy = busy))
+
+    private fun note(note: ExplainNote?) {
+        explainNote = note
+        listener?.stateChanged()
     }
 
     // Before and after
@@ -630,6 +777,9 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
 
     companion object {
         fun of(project: Project): CodeMapService = project.service()
+
+        /** Another tool may be chosen now, or none, which decides whether explanations are shown. */
+        internal fun settingsChanged() = ProjectManager.getInstance().openProjects.forEach { it.serviceIfCreated<CodeMapService>()?.redraw() }
     }
 }
 

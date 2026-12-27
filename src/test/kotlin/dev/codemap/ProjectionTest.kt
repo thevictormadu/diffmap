@@ -1,5 +1,7 @@
 package dev.codemap
 
+import dev.codemap.explain.Explanation
+import dev.codemap.explain.Found
 import dev.codemap.model.CallSite
 import dev.codemap.model.Certainty
 import dev.codemap.model.ClassKind
@@ -19,6 +21,7 @@ import dev.codemap.model.Status
 import dev.codemap.model.UnresolvedCall
 import dev.codemap.view.GroupBy
 import dev.codemap.view.Grouping
+import dev.codemap.view.PictureExplanation
 import dev.codemap.view.Projection
 import dev.codemap.view.TESTS_GROUP
 import dev.codemap.view.Toggles
@@ -83,6 +86,20 @@ class ProjectionTest {
 
     @Test fun `no flow is drawn until one is chosen`() {
         assertEquals(null, draw(model = model.copy(flows = listOf(flow))).picture.flow)
+    }
+
+    @Test fun `an explanation is labelled and changes nothing that is drawn`() {
+        val plain = project(model, ViewOptions())
+        val shown = project(model, ViewOptions()) { member ->
+            Found(Explanation("h", "Fake", "Runs it.", "May fail."), outOfDate = member.id == "Pay#pay()").takeIf { member.status == Status.CHANGED }
+        }
+        val run = shown.picture.members.single { it.id == "Api#run()" }
+        assertEquals(PictureExplanation("AI explanation", "Runs it.", "May fail."), run.explanation)
+        assertTrue(run.tooltip, "AI explanation (Fake): Runs it.\nAI warning: May fail." in run.tooltip)
+        assertEquals("AI explanation · Out of date", shown.picture.members.single { it.id == "Pay#pay()" }.explanation!!.title)
+        assertEquals("In: nothing · Out: nothing", run.inOut)
+        fun Projection.without() = picture.copy(members = picture.members.map { it.copy(explanation = null, tooltip = "") })
+        assertEquals(plain.without(), shown.without())
     }
 
     @Test fun `grouping by layer uses the annotation and puts the rest in Other`() {

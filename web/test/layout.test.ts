@@ -4,7 +4,7 @@ import small from '../../src/test/resources/maps/order-service.json';
 import grouped from '../../src/test/resources/maps/two-groups.json';
 import large from '../../src/test/resources/maps/hundred-methods.json';
 import { arrowsOverMethods } from '../src/geometry';
-import { layoutMap, type Layout, type Rect } from '../src/layout';
+import { layoutMap, wrap, type Layout, type Rect } from '../src/layout';
 import { nextBox } from '../src/keys';
 import type { Picture } from '../src/picture';
 import { pictureOf, type MapModel } from './map-model';
@@ -227,4 +227,35 @@ test('reasons to look hard get a line each below the name, so they do not widen 
   const [a, b] = layout.members.find((m) => m.member.id === target.id)!.tags.filter((t) => t.kind === 'flag');
   assert.ok(a!.y + a!.height <= b!.y);
   assert.equal(layout.width, plain.width);
+});
+
+test('zoomed in, inputs, output and explanation appear inside their method and nothing overlaps', async () => {
+  for (const model of [small, grouped]) {
+    const picture = pictureOf(model as MapModel);
+    const text = 'Checks the order, takes the payment and then saves both of them for the people in the warehouse.';
+    picture.members.forEach((m, i) => {
+      m.inOut = 'In: OrderRequest · Out: Order';
+      if (i % 2 === 0) m.explanation = { title: 'AI explanation', text, warning: i % 4 === 0 ? 'A failed payment is not undone.' : null };
+    });
+    const far = await layoutMap(picture, measure);
+    assert.ok(far.members.every((m) => m.lines.length === 0), 'nothing is added until the reader zooms in');
+    const layout = await layoutMap(picture, measure, far.placement, true);
+    assertNested(layout);
+    assert.deepEqual(arrowsOverMethods(layout), []);
+    assert.equal(layout.edges.length, picture.edges.length);
+    for (const m of layout.members) {
+      const said = m.lines.map((l) => l.text).join(' ');
+      assert.ok(said.startsWith(m.member.inOut!));
+      if (m.member.explanation) assert.ok(said.includes(`AI explanation ${text}`), 'an explanation is always labelled and never cut');
+      for (const line of m.lines) assert.ok(inside({ x: line.x, y: line.y, width: measure(line.text), height: 12 }, m), `"${line.text}" fits`);
+      m.lines.slice(1).forEach((line, i) => assert.ok(line.y > m.lines[i]!.y));
+    }
+  }
+});
+
+test('long words are broken so that a line always fits', () => {
+  const word = 'x'.repeat(200);
+  const lines = wrap(`a ${word} b`, measure);
+  assert.equal(lines.join('').replaceAll(' ', ''), `a${word}b`);
+  assert.ok(lines.every((line) => measure(line) <= 300));
 });

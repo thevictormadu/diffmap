@@ -30,6 +30,7 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
         createActionLabel("Refresh") { service.refresh() }
         isVisible = false
     }
+    private val explainBar = ExplainBar(service)
     private val summary = JBLabel().apply {
         border = JBUI.Borders.empty(4, 8)
         foreground = UIUtil.getContextHelpForeground()
@@ -64,7 +65,10 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
         }
         add(JPanel(BorderLayout()).apply {
             add(controls, BorderLayout.NORTH)
-            add(staleBar, BorderLayout.CENTER)
+            add(JPanel(BorderLayout()).apply {
+                add(staleBar, BorderLayout.NORTH)
+                add(explainBar, BorderLayout.SOUTH)
+            }, BorderLayout.CENTER)
             add(flows, BorderLayout.SOUTH)
         }, BorderLayout.NORTH)
         add(center, BorderLayout.CENTER)
@@ -104,6 +108,7 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
 
     override fun stateChanged() {
         staleBar.isVisible = service.stale
+        explainBar.update()
         flows.update()
         toolbar.updateActionsAsync()
     }
