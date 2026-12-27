@@ -1,0 +1,65 @@
+# Code Map
+
+An IntelliJ IDEA plugin that draws your Java changes, or the method under the caret, as a map you can click.
+It shows what changed, what calls it, what it calls, and where to look hard.
+
+![The Code Map window](docs/phase-3/window-light.png)
+
+## Install
+
+You need IntelliJ IDEA 2025.3.1 or later, with its own Java, Git and browser plugins switched on.
+
+1. Build the plugin with `./gradlew buildPlugin`. This needs Node.js 20 or later.
+2. In the IDE, open **Settings > Plugins**, click the gear icon and choose **Install Plugin from Disk**.
+3. Choose the ZIP in `build/distributions`, then restart if the IDE asks.
+
+## Use
+
+| To | Do this |
+| --- | --- |
+| Map your changes | **Ctrl+Alt+Shift+G** (Cmd+Option+Shift+G on a Mac), or the button in the Commit view |
+| Map from a method | **Ctrl+Alt+Shift+M** (Cmd+Option+Shift+M), or right-click in the editor |
+| Map staged changes or a branch | Choose it in the first menu above the map |
+| Open the code | Click a method, or click an arrow to go to the call |
+| See more options | Right-click a box |
+| Follow one request | Choose it under **All flows**. The rest is dimmed |
+| Add callers or callees | Click **+** on a method |
+| Keep track of a review | Tick methods as you go. A tick clears when that method's code changes |
+
+A solid arrow is a certain call. A dashed one is possible, such as a call through an interface.
+**Look hard** marks come from fixed rules, and each gives its reason. They are not a verdict on the rest.
+
+## Explanations
+
+These are off until you turn them on. **Explain with AI** uses a command-line tool you already have, with your own sign-in.
+
+- Before anything is sent for the first time, you see exactly what it is and have to agree.
+- Paths you exclude under **Settings > Tools > Code Map** are never sent. The list starts empty, so fill it in first.
+- Obvious secrets are masked, but not every kind can be recognised.
+- AI text is always labelled, can be wrong, and never adds or changes an arrow.
+
+Without explanations, the plugin makes no network requests.
+
+## Limits
+
+- Only Java is mapped. Other changed files are counted.
+- Calls made through reflection, or from one service to another, are not found.
+- A method moved to another file shows as deleted and new.
+- One Git repository is mapped at a time. Others are counted.
+- Above 40 methods, the least important files start collapsed. Very large changes are slow and better read one flow at a time.
+
+## Work on it
+
+[PLAN.md](PLAN.md) holds the scope, design and decisions.
+
+```bash
+./gradlew test testWeb verifyPlugin
+```
+
+To try it in an IDE of your own, with separate settings:
+
+```bash
+./gradlew runLocalIde -PlocalIde="/Applications/IntelliJ IDEA.app"
+```
+
+The plugin bundles [elkjs](https://github.com/kieler/elkjs) for layout. Code Map itself has no licence yet.
