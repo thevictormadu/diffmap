@@ -1,22 +1,31 @@
 {
+  "groups": [],
   "files": [
     {
       "id": "src/main/java/shop/OrderController.java",
+      "groupId": null,
+      "layerLabel": null,
       "path": "src/main/java/shop/OrderController.java",
       "status": "new"
     },
     {
       "id": "src/main/java/shop/OrderService.java",
+      "groupId": null,
+      "layerLabel": null,
       "path": "src/main/java/shop/OrderService.java",
       "status": "new"
     },
     {
       "id": "src/main/java/shop/OrderRepository.java",
+      "groupId": null,
+      "layerLabel": null,
       "path": "src/main/java/shop/OrderRepository.java",
       "status": "existing"
     },
     {
       "id": "src/main/java/shop/EmailSender.java",
+      "groupId": null,
+      "layerLabel": null,
       "path": "src/main/java/shop/EmailSender.java",
       "status": "new"
     }

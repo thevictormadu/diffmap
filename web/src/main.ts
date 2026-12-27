@@ -11,13 +11,29 @@ type FromPlugin =
 
 type ToPlugin =
   | { type: 'ready' }
-  | { type: 'rendered'; methods: number; arrows: number; millis: number }
+  | { type: 'rendered'; methods: number; arrows: number; millis: number; scale: number }
   | { type: 'select'; id: string }
   | { type: 'failed'; message: string };
 
 const map = document.getElementById('map')!;
 let send: (message: ToPlugin) => void = () => {};
 let latestDraw = 0;
+
+/** The drawing's natural size, and how much it is scaled. Until the reader zooms, it fits the panel's width. */
+let size = { width: 0, height: 0 };
+let scale = 1;
+let zoomed = false;
+
+function setScale(next: number): void {
+  scale = next;
+  const drawing = map.querySelector('svg');
+  drawing?.setAttribute('width', String(Math.floor(size.width * scale)));
+  drawing?.setAttribute('height', String(Math.floor(size.height * scale)));
+}
+
+function fitWidth(): void {
+  if (!zoomed && size.width > 0) setScale(Math.min(1, map.clientWidth / size.width));
+}
 
 const context = document.createElement('canvas').getContext('2d')!;
 const FONTS: Record<TextStyle, string> = { member: '13px', tag: '11px', title: '600 12px' };
@@ -32,10 +48,13 @@ async function show(model: MapModel): Promise<void> {
   try {
     const layout = await layoutMap(model, measure);
     if (draw !== latestDraw) return; // A newer model arrived while this one was being laid out.
+    size = { width: Math.ceil(layout.width), height: Math.ceil(layout.height) };
+    zoomed = false;
     map.replaceChildren(drawMap(layout));
+    fitWidth();
     send({
       type: 'rendered', methods: layout.members.length, arrows: layout.edges.length,
-      millis: Math.round(performance.now() - started),
+      millis: Math.round(performance.now() - started), scale: Math.round(scale * 100) / 100,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -61,6 +80,20 @@ map.addEventListener('click', (event) => {
   const member = (event.target as Element).closest<SVGElement>('[data-member-id]');
   if (member) send({ type: 'select', id: member.dataset['memberId']! });
 });
+
+new ResizeObserver(fitWidth).observe(map);
+
+/** Pinch, or Cmd or Ctrl with the wheel, zooms around the pointer. */
+map.addEventListener('wheel', (event) => {
+  if (!event.ctrlKey && !event.metaKey) return;
+  event.preventDefault();
+  const next = Math.min(2, Math.max(0.2, scale * Math.exp(-event.deltaY / 300)));
+  const at = { x: map.scrollLeft + event.clientX, y: map.scrollTop + event.clientY };
+  const ratio = next / scale;
+  zoomed = true;
+  setScale(next);
+  map.scrollTo(at.x * ratio - event.clientX, at.y * ratio - event.clientY);
+}, { passive: false });
 
 /** The plugin calls `connect` once the page has loaded, then talks through `receive`. */
 const codeMap = {

@@ -1,7 +1,16 @@
 /** The map model, as sent by the plugin. Mirrors `MapModel.kt`. */
 export type Status = 'new' | 'changed' | 'deleted' | 'existing';
 
-export interface MapFile { id: string; path: string; status: Status }
+export interface MapGroup { id: string; name: string; kind: 'package' | 'layer' | 'module' }
+
+export interface MapFile {
+  id: string;
+  groupId?: string | null;
+  /** The layer inside a feature package, such as `service`. */
+  layerLabel?: string | null;
+  path: string;
+  status: Status;
+}
 
 export interface MapClass {
   id: string;
@@ -28,10 +37,17 @@ export interface MapEdge {
 }
 
 export interface MapModel {
+  groups?: MapGroup[];
   files: MapFile[];
   classes: MapClass[];
   members: MapMember[];
   edges: MapEdge[];
+}
+
+/** The groups worth drawing: none when every visible file is in the same one. */
+export function visibleGroups(model: MapModel): MapGroup[] {
+  const used = new Set(model.files.map((f) => f.groupId ?? null));
+  return used.size < 2 ? [] : (model.groups ?? []).filter((g) => used.has(g.id));
 }
 
 export function fileName(file: MapFile): string {

@@ -1,0 +1,376 @@
+{
+  "groups": [
+    {
+      "id": "package:order",
+      "name": "order",
+      "kind": "package"
+    },
+    {
+      "id": "package:payment",
+      "name": "payment",
+      "kind": "package"
+    }
+  ],
+  "files": [
+    {
+      "id": "src/main/java/shop/order/controller/OrderController.java",
+      "groupId": "package:order",
+      "layerLabel": "controller",
+      "path": "src/main/java/shop/order/controller/OrderController.java",
+      "status": "changed"
+    },
+    {
+      "id": "src/main/java/shop/order/service/OrderService.java",
+      "groupId": "package:order",
+      "layerLabel": "service",
+      "path": "src/main/java/shop/order/service/OrderService.java",
+      "status": "changed"
+    },
+    {
+      "id": "src/main/java/shop/order/repository/OrderRepository.java",
+      "groupId": "package:order",
+      "layerLabel": "repository",
+      "path": "src/main/java/shop/order/repository/OrderRepository.java",
+      "status": "existing"
+    },
+    {
+      "id": "src/main/java/shop/payment/service/PaymentService.java",
+      "groupId": "package:payment",
+      "layerLabel": "service",
+      "path": "src/main/java/shop/payment/service/PaymentService.java",
+      "status": "changed"
+    },
+    {
+      "id": "src/main/java/shop/payment/client/PaymentGateway.java",
+      "groupId": "package:payment",
+      "layerLabel": "client",
+      "path": "src/main/java/shop/payment/client/PaymentGateway.java",
+      "status": "new"
+    },
+    {
+      "id": "src/main/java/shop/payment/repository/PaymentRepository.java",
+      "groupId": "package:payment",
+      "layerLabel": "repository",
+      "path": "src/main/java/shop/payment/repository/PaymentRepository.java",
+      "status": "existing"
+    }
+  ],
+  "classes": [
+    {
+      "id": "shop.OrderController",
+      "fileId": "src/main/java/shop/order/controller/OrderController.java",
+      "parentClassId": null,
+      "name": "OrderController",
+      "kind": "class"
+    },
+    {
+      "id": "shop.OrderService",
+      "fileId": "src/main/java/shop/order/service/OrderService.java",
+      "parentClassId": null,
+      "name": "OrderService",
+      "kind": "class"
+    },
+    {
+      "id": "shop.OrderRepository",
+      "fileId": "src/main/java/shop/order/repository/OrderRepository.java",
+      "parentClassId": null,
+      "name": "OrderRepository",
+      "kind": "interface"
+    },
+    {
+      "id": "shop.PaymentService",
+      "fileId": "src/main/java/shop/payment/service/PaymentService.java",
+      "parentClassId": null,
+      "name": "PaymentService",
+      "kind": "class"
+    },
+    {
+      "id": "shop.PaymentGateway",
+      "fileId": "src/main/java/shop/payment/client/PaymentGateway.java",
+      "parentClassId": null,
+      "name": "PaymentGateway",
+      "kind": "class"
+    },
+    {
+      "id": "shop.PaymentRepository",
+      "fileId": "src/main/java/shop/payment/repository/PaymentRepository.java",
+      "parentClassId": null,
+      "name": "PaymentRepository",
+      "kind": "interface"
+    }
+  ],
+  "members": [
+    {
+      "id": "shop.OrderController#createOrder(OrderRequest)",
+      "classId": "shop.OrderController",
+      "kind": "method",
+      "signature": "createOrder(OrderRequest)",
+      "status": "changed",
+      "attention": {
+        "level": "normal",
+        "reasons": []
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.OrderController#cancelOrder(long)",
+      "classId": "shop.OrderController",
+      "kind": "method",
+      "signature": "cancelOrder(long)",
+      "status": "new",
+      "attention": {
+        "level": "normal",
+        "reasons": []
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.OrderService#placeOrder(OrderRequest)",
+      "classId": "shop.OrderService",
+      "kind": "method",
+      "signature": "placeOrder(OrderRequest)",
+      "status": "changed",
+      "attention": {
+        "level": "normal",
+        "reasons": []
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.OrderService#cancel(long)",
+      "classId": "shop.OrderService",
+      "kind": "method",
+      "signature": "cancel(long)",
+      "status": "new",
+      "attention": {
+        "level": "normal",
+        "reasons": []
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.OrderService#validate(OrderRequest)",
+      "classId": "shop.OrderService",
+      "kind": "method",
+      "signature": "validate(OrderRequest)",
+      "status": "new",
+      "attention": {
+        "level": "normal",
+        "reasons": []
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.OrderRepository#save(Order)",
+      "classId": "shop.OrderRepository",
+      "kind": "method",
+      "signature": "save(Order)",
+      "status": "existing",
+      "attention": {
+        "level": "look_hard",
+        "reasons": [
+          "Writes to database"
+        ]
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.OrderRepository#findById(long)",
+      "classId": "shop.OrderRepository",
+      "kind": "method",
+      "signature": "findById(long)",
+      "status": "existing",
+      "attention": {
+        "level": "normal",
+        "reasons": []
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.PaymentService#charge(Order)",
+      "classId": "shop.PaymentService",
+      "kind": "method",
+      "signature": "charge(Order)",
+      "status": "changed",
+      "attention": {
+        "level": "normal",
+        "reasons": []
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.PaymentService#refund(Order)",
+      "classId": "shop.PaymentService",
+      "kind": "method",
+      "signature": "refund(Order)",
+      "status": "new",
+      "attention": {
+        "level": "normal",
+        "reasons": []
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.PaymentGateway#send(Payment)",
+      "classId": "shop.PaymentGateway",
+      "kind": "method",
+      "signature": "send(Payment)",
+      "status": "new",
+      "attention": {
+        "level": "look_hard",
+        "reasons": [
+          "Leaves the application"
+        ]
+      },
+      "contentHash": ""
+    },
+    {
+      "id": "shop.PaymentRepository#save(Payment)",
+      "classId": "shop.PaymentRepository",
+      "kind": "method",
+      "signature": "save(Payment)",
+      "status": "existing",
+      "attention": {
+        "level": "look_hard",
+        "reasons": [
+          "Writes to database"
+        ]
+      },
+      "contentHash": ""
+    }
+  ],
+  "edges": [
+    {
+      "from": "shop.OrderController#createOrder(OrderRequest)",
+      "to": "shop.OrderService#placeOrder(OrderRequest)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 1,
+      "context": null,
+      "callSites": [
+        {
+          "line": 11
+        }
+      ]
+    },
+    {
+      "from": "shop.OrderController#cancelOrder(long)",
+      "to": "shop.OrderService#cancel(long)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 1,
+      "context": null,
+      "callSites": [
+        {
+          "line": 11
+        }
+      ]
+    },
+    {
+      "from": "shop.OrderService#placeOrder(OrderRequest)",
+      "to": "shop.OrderService#validate(OrderRequest)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 1,
+      "context": null,
+      "callSites": [
+        {
+          "line": 11
+        }
+      ]
+    },
+    {
+      "from": "shop.OrderService#placeOrder(OrderRequest)",
+      "to": "shop.OrderRepository#save(Order)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 2,
+      "context": null,
+      "callSites": [
+        {
+          "line": 12
+        }
+      ]
+    },
+    {
+      "from": "shop.OrderService#placeOrder(OrderRequest)",
+      "to": "shop.PaymentService#charge(Order)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 3,
+      "context": null,
+      "callSites": [
+        {
+          "line": 13
+        }
+      ]
+    },
+    {
+      "from": "shop.OrderService#cancel(long)",
+      "to": "shop.OrderRepository#findById(long)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 1,
+      "context": null,
+      "callSites": [
+        {
+          "line": 11
+        }
+      ]
+    },
+    {
+      "from": "shop.OrderService#cancel(long)",
+      "to": "shop.PaymentService#refund(Order)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 2,
+      "context": null,
+      "callSites": [
+        {
+          "line": 12
+        }
+      ]
+    },
+    {
+      "from": "shop.PaymentService#charge(Order)",
+      "to": "shop.PaymentGateway#send(Payment)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 1,
+      "context": null,
+      "callSites": [
+        {
+          "line": 11
+        }
+      ]
+    },
+    {
+      "from": "shop.PaymentService#charge(Order)",
+      "to": "shop.PaymentRepository#save(Payment)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 2,
+      "context": null,
+      "callSites": [
+        {
+          "line": 12
+        }
+      ]
+    },
+    {
+      "from": "shop.PaymentService#refund(Order)",
+      "to": "shop.PaymentGateway#send(Payment)",
+      "kind": "calls",
+      "certainty": "exact",
+      "order": 1,
+      "context": null,
+      "callSites": [
+        {
+          "line": 11
+        }
+      ]
+    }
+  ],
+  "flows": [],
+  "unresolved": []
+}

@@ -21,6 +21,14 @@ class SampleTest {
     }
 
     @Test
+    fun `grouped sample has two groups and every file belongs to one`() {
+        val model = Sample.TWO_GROUPS.load()
+        assertEquals(listOf("order", "payment"), model.groups.map { it.name })
+        assertEquals(model.groups.map { it.id }.toSet(), model.files.map { it.groupId }.toSet())
+        assertEquals("service", model.files.single { it.name == "OrderService.java" }.layerLabel)
+    }
+
+    @Test
     fun `large sample has 100 methods and no dangling arrows`() {
         val model = Sample.HUNDRED_METHODS.load()
         assertEquals(100, model.members.size)

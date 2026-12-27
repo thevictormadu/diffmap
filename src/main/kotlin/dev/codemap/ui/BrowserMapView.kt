@@ -66,7 +66,7 @@ class BrowserMapView(private val onSelect: (memberId: String) -> Unit) : MapView
                 send(ToPage.Selected(message.id))
             }
             is FromPage.Rendered ->
-                LOG.info("Map drawn: ${message.methods} methods, ${message.arrows} arrows, ${message.millis} ms")
+                LOG.info("Map drawn: ${message.methods} methods, ${message.arrows} arrows, ${message.millis} ms, scale ${message.scale}")
             is FromPage.Failed -> LOG.warn("Map could not be drawn: ${message.message}")
         }
     }

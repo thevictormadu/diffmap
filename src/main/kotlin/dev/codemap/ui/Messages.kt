@@ -31,7 +31,7 @@ sealed interface FromPage {
 
     @Serializable
     @SerialName("rendered")
-    data class Rendered(val methods: Int, val arrows: Int, val millis: Long) : FromPage
+    data class Rendered(val methods: Int, val arrows: Int, val millis: Long, val scale: Double) : FromPage
 
     @Serializable
     @SerialName("select")

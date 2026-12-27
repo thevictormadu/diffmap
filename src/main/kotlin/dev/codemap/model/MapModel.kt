@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 /** The plain data the map draws. It holds no IDE objects. Mirrors `web/src/model.ts`. */
 @Serializable
 data class MapModel(
+    val groups: List<MapGroup> = emptyList(),
     val files: List<MapFile>,
     val classes: List<MapClass>,
     val members: List<MapMember>,
@@ -16,7 +17,17 @@ data class MapModel(
 )
 
 @Serializable
-data class MapFile(val id: String, val path: String, val status: Status) {
+data class MapGroup(val id: String, val name: String, val kind: GroupKind)
+
+/** [layerLabel] is the layer inside a feature package, such as `service`. */
+@Serializable
+data class MapFile(
+    val id: String,
+    val groupId: String? = null,
+    val layerLabel: String? = null,
+    val path: String,
+    val status: Status,
+) {
     val name: String get() = path.substringAfterLast('/')
 }
 
@@ -69,6 +80,13 @@ enum class Status {
     @SerialName("changed") CHANGED,
     @SerialName("deleted") DELETED,
     @SerialName("existing") EXISTING,
+}
+
+@Serializable
+enum class GroupKind {
+    @SerialName("package") PACKAGE,
+    @SerialName("layer") LAYER,
+    @SerialName("module") MODULE,
 }
 
 @Serializable

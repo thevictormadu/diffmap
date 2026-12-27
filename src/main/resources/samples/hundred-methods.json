@@ -1,142 +1,199 @@
 {
+ "groups": [],
  "files": [
   {
    "id": "src/main/java/shop/OrderController.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/OrderController.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/OrderService.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/OrderService.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/OrderRepository.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/OrderRepository.java",
    "status": "existing"
   },
   {
    "id": "src/main/java/shop/InvoiceController.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/InvoiceController.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/InvoiceService.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/InvoiceService.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/InvoiceRepository.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/InvoiceRepository.java",
    "status": "existing"
   },
   {
    "id": "src/main/java/shop/CustomerController.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/CustomerController.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/CustomerService.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/CustomerService.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/CustomerRepository.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/CustomerRepository.java",
    "status": "existing"
   },
   {
    "id": "src/main/java/shop/ProductController.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/ProductController.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/ProductService.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/ProductService.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/ProductRepository.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/ProductRepository.java",
    "status": "existing"
   },
   {
    "id": "src/main/java/shop/ShipmentController.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/ShipmentController.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/ShipmentService.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/ShipmentService.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/ShipmentRepository.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/ShipmentRepository.java",
    "status": "existing"
   },
   {
    "id": "src/main/java/shop/PaymentController.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/PaymentController.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/PaymentService.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/PaymentService.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/PaymentRepository.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/PaymentRepository.java",
    "status": "existing"
   },
   {
    "id": "src/main/java/shop/ReportController.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/ReportController.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/ReportService.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/ReportService.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/ReportRepository.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/ReportRepository.java",
    "status": "existing"
   },
   {
    "id": "src/main/java/shop/RefundController.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/RefundController.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/RefundService.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/RefundService.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/RefundRepository.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/RefundRepository.java",
    "status": "existing"
   },
   {
    "id": "src/main/java/shop/AuditLog.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/AuditLog.java",
    "status": "changed"
   },
   {
    "id": "src/main/java/shop/Money.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/Money.java",
    "status": "new"
   },
   {
    "id": "src/main/java/shop/EventPublisher.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/EventPublisher.java",
    "status": "existing"
   },
   {
    "id": "src/main/java/shop/RetryPolicy.java",
+   "groupId": null,
+   "layerLabel": null,
    "path": "src/main/java/shop/RetryPolicy.java",
    "status": "new"
   }

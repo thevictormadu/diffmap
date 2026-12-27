@@ -15,12 +15,16 @@ svg { display: block; }
 svg text { fill: var(--foreground); font-size: 13px; user-select: none; }
 svg text.title { font-size: 12px; font-weight: 600; }
 
+.group > rect { fill: none; stroke: var(--muted); stroke-width: 1.25; }
+.group > text.title { font-size: 13px; }
 .file > rect { fill: color-mix(in srgb, var(--foreground) 6%, var(--background)); stroke: var(--line); }
 .file > text.title { fill: var(--muted); }
+.file > text.layer { fill: var(--muted); font-size: 11px; }
 .class > rect { fill: var(--surface); stroke: var(--line); }
 
 .edge { fill: none; stroke: var(--edge); stroke-width: 1.25; }
 .edge.possible { stroke-dasharray: 5 4; }
+.edge.crosses-groups { stroke: color-mix(in srgb, var(--foreground) 25%, var(--edge)); stroke-width: 1.75; }
 .arrow-head { fill: var(--edge); }
 
 .member { cursor: pointer; --accent: var(--line); }

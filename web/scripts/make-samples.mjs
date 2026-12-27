@@ -1,15 +1,16 @@
-// Writes the two fixed Phase 0 samples. Run: node scripts/make-samples.mjs
+// Writes the fixed Phase 0 samples. Run: node scripts/make-samples.mjs
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 function builder(base) {
-  const model = { files: [], classes: [], members: [], edges: [], flows: [], unresolved: [] };
+  const model = { groups: [], files: [], classes: [], members: [], edges: [], flows: [], unresolved: [] };
   const ids = new Map();
   return {
     model,
-    file(name, status, classes) {
+    group(name) { model.groups.push({ id: `package:${name}`, name, kind: 'package' }); },
+    file(name, status, classes, groupId = null, layerLabel = null) {
       const fileId = `${base}/${name}`;
-      model.files.push({ id: fileId, path: fileId, status });
+      model.files.push({ id: fileId, groupId, layerLabel, path: fileId, status });
       const add = (c, parentClassId) => {
         const id = parentClassId ? `${parentClassId}.${c.name}` : `shop.${c.name}`;
         model.classes.push({ id, fileId, parentClassId, name: c.name, kind: c.kind ?? 'class' });
@@ -48,6 +49,28 @@ small.call('OrderController.createOrder', 'OrderService.placeOrder');
 for (const to of ['OrderService.validate', 'PriceCalculator.total', 'OrderRepository.save', 'EmailSender.sendReceipt']) {
   small.call('OrderService.placeOrder', to);
 }
+
+// Two feature packages with layer packages inside them.
+const grouped = builder('src/main/java/shop');
+for (const feature of ['order', 'payment']) grouped.group(feature);
+const layered = (feature, layer, name, status, methods, kind = 'class') =>
+  grouped.file(`${feature}/${layer}/${name}.java`, status, [{ name, kind, methods }], `package:${feature}`, layer);
+layered('order', 'controller', 'OrderController', 'changed', [['createOrder(OrderRequest)', 'changed'], ['cancelOrder(long)', 'new']]);
+layered('order', 'service', 'OrderService', 'changed', [['placeOrder(OrderRequest)', 'changed'], ['cancel(long)', 'new'], ['validate(OrderRequest)', 'new']]);
+layered('order', 'repository', 'OrderRepository', 'existing', [['save(Order)', 'existing', 'Writes to database'], ['findById(long)', 'existing']], 'interface');
+layered('payment', 'service', 'PaymentService', 'changed', [['charge(Order)', 'changed'], ['refund(Order)', 'new']]);
+layered('payment', 'client', 'PaymentGateway', 'new', [['send(Payment)', 'new', 'Leaves the application']]);
+layered('payment', 'repository', 'PaymentRepository', 'existing', [['save(Payment)', 'existing', 'Writes to database']], 'interface');
+grouped.call('OrderController.createOrder', 'OrderService.placeOrder');
+grouped.call('OrderController.cancelOrder', 'OrderService.cancel');
+grouped.call('OrderService.placeOrder', 'OrderService.validate');
+grouped.call('OrderService.placeOrder', 'OrderRepository.save');
+grouped.call('OrderService.placeOrder', 'PaymentService.charge');
+grouped.call('OrderService.cancel', 'OrderRepository.findById');
+grouped.call('OrderService.cancel', 'PaymentService.refund');
+grouped.call('PaymentService.charge', 'PaymentGateway.send');
+grouped.call('PaymentService.charge', 'PaymentRepository.save');
+grouped.call('PaymentService.refund', 'PaymentGateway.send');
 
 // 100 methods with nested classes, recursion, a cycle between files and calls across areas.
 const large = builder('src/main/java/shop');
@@ -101,4 +124,5 @@ large.call('Money.plus', 'Money.round');
 
 const out = join(import.meta.dirname, '../../src/main/resources/samples');
 await writeFile(join(out, 'order-service.json'), JSON.stringify(small.model, null, 2) + '\n');
+await writeFile(join(out, 'two-groups.json'), JSON.stringify(grouped.model, null, 2) + '\n');
 await writeFile(join(out, 'hundred-methods.json'), JSON.stringify(large.model, null, 1) + '\n');

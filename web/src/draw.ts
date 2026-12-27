@@ -24,10 +24,18 @@ export function drawMap(layout: Layout): SVGSVGElement {
     orient: 'auto', markerUnits: 'userSpaceOnUse',
   }, svg('path', { d: 'M0 0 L8 4 L0 8 z', class: 'arrow-head' }))));
 
+  for (const { group, x, y, width, height } of layout.groups) {
+    root.append(svg('g', { class: 'group', 'data-group-id': group.id },
+      svg('rect', { x, y, width, height, rx: 10 }),
+      svg('text', { x: x + 12, y: y + 19, class: 'title' }, group.name)));
+  }
   for (const { file, x, y, width, height } of layout.files) {
     root.append(svg('g', { class: `file ${statusClass(file.status)}`, 'data-file-id': file.id },
       svg('rect', { x, y, width, height, rx: 8 }),
       svg('text', { x: x + 12, y: y + 17, class: 'title' }, fileName(file)),
+      ...(file.layerLabel
+        ? [svg('text', { x: x + width - 12, y: y + 17, class: 'layer', 'text-anchor': 'end' }, file.layerLabel)]
+        : []),
       svg('title', {}, file.path)));
   }
   for (const { cls, x, y, width, height } of layout.classes) {
@@ -35,9 +43,9 @@ export function drawMap(layout: Layout): SVGSVGElement {
       svg('rect', { x, y, width, height, rx: 5 }),
       svg('text', { x: x + 12, y: y + HEADER / 2 + 4, class: 'title' }, classTitle(cls))));
   }
-  for (const { edge, points } of layout.edges) {
+  for (const { edge, points, crossesGroups } of layout.edges) {
     root.append(svg('path', {
-      class: `edge ${edge.certainty}`, d: roundedPath(points), 'marker-end': 'url(#arrow)',
+      class: `edge ${edge.certainty}${crossesGroups ? ' crosses-groups' : ''}`, d: roundedPath(points), 'marker-end': 'url(#arrow)',
       'data-from': edge.from, 'data-to': edge.to,
     }));
   }

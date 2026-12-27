@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import small from '../../src/main/resources/samples/order-service.json';
+import grouped from '../../src/main/resources/samples/two-groups.json';
 import large from '../../src/main/resources/samples/hundred-methods.json';
 import { arrowsOverMethods } from '../src/geometry';
 import { layoutMap, type Layout, type Rect } from '../src/layout';
@@ -32,7 +33,7 @@ function assertNested(layout: Layout) {
   apart(layout.members, 'methods');
 }
 
-for (const [name, model, methods] of [['order service', small, 6], ['100 methods', large, 100]] as const) {
+for (const [name, model, methods] of [['order service', small, 6], ['two groups', grouped, 11], ['100 methods', large, 100]] as const) {
   test(`${name}: every boundary is drawn, nested and separate`, async () => {
     const layout = await lay(model);
     assert.equal(layout.members.length, methods);
@@ -57,11 +58,46 @@ for (const [name, model, methods] of [['order service', small, 6], ['100 methods
   });
 }
 
+test('two groups: each box holds exactly its own files', async () => {
+  const layout = await lay(grouped);
+  assert.deepEqual(layout.groups.map((g) => g.group.name), ['order', 'payment']);
+  for (const g of layout.groups) {
+    for (const f of layout.files) {
+      const own = f.file.groupId === g.group.id;
+      assert.ok(own ? inside(f, g) : !overlap(f, g), `${f.file.path} is ${own ? 'inside' : 'outside'} ${g.group.name}`);
+    }
+  }
+  assert.ok(!overlap(layout.groups[0]!, layout.groups[1]!));
+});
+
+test('two groups: stacked with the caller first, so the map fits half a MacBook screen', async () => {
+  const layout = await lay(grouped);
+  const [order, payment] = layout.groups;
+  assert.ok(order!.y + order!.height < payment!.y);
+  const flat = structuredClone(grouped) as unknown as MapModel;
+  for (const f of flat.files) f.groupId = null;
+  assert.ok(layout.width < (await lay(flat)).width, 'group boxes do not make the map wider');
+});
+
+test('two groups: only arrows between groups are marked as crossing', async () => {
+  const layout = await lay(grouped);
+  const crossing = layout.edges.filter((e) => e.crossesGroups).map((e) => e.edge.to.split('#')[1]);
+  assert.deepEqual(crossing.sort(), ['charge(Order)', 'refund(Order)']);
+});
+
+test('group boxes are hidden when all files are in one group', async () => {
+  const single = structuredClone(grouped) as unknown as MapModel;
+  for (const f of single.files) f.groupId = 'package:order';
+  const layout = await lay(single);
+  assert.deepEqual(layout.groups, []);
+  assert.ok(layout.edges.every((e) => !e.crossesGroups));
+});
+
 test('the check itself notices an arrow drawn over a method', async () => {
   const layout = await lay(small);
   const box = layout.members[0]!;
   layout.edges.push({
-    edge: { from: 'a', to: 'b', kind: 'calls', certainty: 'exact' },
+    edge: { from: 'a', to: 'b', kind: 'calls', certainty: 'exact' }, crossesGroups: false,
     points: [{ x: box.x - 5, y: box.y + 9 }, { x: box.x + box.width + 5, y: box.y + 9 }],
   });
   assert.equal(arrowsOverMethods(layout).length, 1);
