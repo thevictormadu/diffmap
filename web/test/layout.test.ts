@@ -5,6 +5,7 @@ import grouped from '../../src/test/resources/maps/two-groups.json';
 import large from '../../src/test/resources/maps/hundred-methods.json';
 import { arrowsOverMethods } from '../src/geometry';
 import { layoutMap, wrap, type Layout, type Rect } from '../src/layout';
+import { middleOf } from '../src/draw';
 import { noteFor } from '../src/popup';
 import { nextBox } from '../src/keys';
 import type { Picture } from '../src/picture';
@@ -279,4 +280,8 @@ test('the pop-up explains methods, lines, classes and the flow, and always says 
   assert.deepEqual(noteFor(picture, plain!.id)!.explanations, []);
   assert.deepEqual(noteFor(picture, member!.classId)!.explanations.map((e) => e.name), [member!.label]);
   assert.equal(noteFor(picture, other!.classId === member!.classId ? 'nothing' : other!.classId), undefined, 'a class with nothing explained has no pop-up');
+});
+
+test('the mark on a line sits on its longest stretch', () => {
+  assert.deepEqual(middleOf([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 60 }, { x: 30, y: 60 }]), { x: 10, y: 30 });
 });

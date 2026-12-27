@@ -77,8 +77,14 @@ private class Check(text: String, private val get: () -> Boolean, private val se
     override fun setSelected(event: AnActionEvent, state: Boolean) = set(state)
 }
 
-/** One choice out of several. */
-private class Pick(text: String, private val get: () -> Boolean, private val set: () -> Unit) : ToggleAction(text) {
+/** One choice out of several, so the menu closes. [details] are shown fainter, after the name. */
+internal class Pick(text: String, private val get: () -> Boolean, details: String? = null, private val set: () -> Unit) : ToggleAction() {
+    init {
+        templatePresentation.setText(text, false) // An underscore in a name is not a shortcut key.
+        templatePresentation.keepPopupOnPerform = KeepPopupOnPerform.Never
+        templatePresentation.putClientProperty(ActionUtil.SECONDARY_TEXT, details)
+    }
+
     override fun getActionUpdateThread() = ActionUpdateThread.EDT
     override fun isSelected(event: AnActionEvent) = get()
     override fun setSelected(event: AnActionEvent, state: Boolean) = set()
@@ -108,7 +114,7 @@ private fun flowItems(service: CodeMapService): List<AnAction> {
             count(flow.steps.size, "step"), flow.lookHard.takeIf { it > 0 }?.let { "$it to look hard at" },
             flow.notFollowed.takeIf { it > 0 }?.let { "${count(it, "call")} not followed" },
         )
-        Pick("${flow.label}  –  ${counts.joinToString(", ")}", { service.options.flow == flow.id }) { service.chooseFlow(flow.id) }
+        Pick(flow.label, { service.options.flow == flow.id }, counts.joinToString(", ")) { service.chooseFlow(flow.id) }
     }
     val more = if (model.flowsComplete) emptyList() else listOf(Do("There May Be More: the Search Stops After $MAX_FLOW_MEMBERS Methods", enabled = { false }) { })
     return listOf(Pick("All Flows", { service.options.flow == null }) { service.chooseFlow(null) }, Separator.create("Flow from code")) + flows + more
@@ -176,7 +182,7 @@ internal fun createToolbar(service: CodeMapService, zoom: (Zoom) -> Unit): Actio
             event.presentation.description = when {
                 service.explainingNow -> "Waiting for the AI tool"
                 service.model == null -> "There is no map to explain"
-                left.isEmpty -> "Everything in this view that can be explained is explained"
+                left.isEmpty -> "Everything in this view that can be explained is explained" + if (left.leftOut > 0) ". ${left.leftOut} left out." else ""
                 else -> "Explains this view: $left"
             }
         }

@@ -79,6 +79,11 @@ svg .tag.step text { fill: var(--surface); font-weight: 600; }
 .more:hover circle { fill: color-mix(in srgb, var(--selection) 25%, var(--surface)); }
 .more path { fill: none; stroke: var(--foreground); stroke-width: 1.25; }
 
+.ai-mark { visibility: hidden; pointer-events: none; }
+.ai-mark.on, .member:hover .ai-mark, .member.selected .ai-mark, .edge:hover .ai-mark { visibility: visible; }
+/* No circle around it, so it does not look like the + buttons. The outline keeps it apart from the box's edge. */
+.ai-mark path { fill: var(--selection); stroke: var(--surface); stroke-width: 3; paint-order: stroke; }
+
 svg text.detail { font-size: 11px; }
 svg text.detail.in-out, svg text.detail.ai-title { fill: var(--muted); }
 svg text.detail.ai-title { font-weight: 600; }

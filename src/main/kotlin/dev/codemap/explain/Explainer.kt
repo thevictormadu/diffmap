@@ -1,5 +1,7 @@
 package dev.codemap.explain
 
+import com.intellij.platform.util.progress.reportSequentialProgress
+
 interface Consent {
     fun givenTo(connection: Connection): Boolean
     fun give(connection: Connection)
@@ -14,8 +16,12 @@ class Outcome(val explained: Int, val rejected: Int, val missing: Int, val skipp
 /**
  * The only way to a provider. Nothing is sent until the developer has seen it and agreed.
  * [confirm] shows a preview and says whether to go on. With [always] it is shown every time.
+ * [during] runs around the asking itself, so after the consent.
  */
-class Explainer(private val consent: Consent, private val always: Boolean = false, private val confirm: suspend (Preview) -> Boolean) {
+class Explainer(
+    private val consent: Consent, private val always: Boolean = false, private val during: suspend (suspend () -> Outcome) -> Outcome = { it() },
+    private val confirm: suspend (Preview) -> Boolean,
+) {
 
     /** Hands over each batch as it arrives. Returns null when the developer said no. */
     suspend fun explain(connection: Connection, prepared: Prepared, found: suspend (Map<String, Explanation>) -> Unit): Outcome? {
@@ -27,13 +33,23 @@ class Explainer(private val consent: Consent, private val always: Boolean = fals
             if (!confirm(Preview(connection, prepared.batches.map { it.prompt }, prepared.skipped, prepared.masked))) return null
             consent.give(connection)
         }
+        return during { askAll(connection, prepared, found) }
+    }
+
+    private suspend fun askAll(connection: Connection, prepared: Prepared, found: suspend (Map<String, Explanation>) -> Unit): Outcome {
         var explained = 0
         var rejected = 0
-        for (batch in prepared.batches) {
+        suspend fun askOne(batch: Batch) {
             val reply = ask(connection, batch)
             rejected += reply.rejected
             explained += reply.accepted.size
             found(reply.accepted.associate { it.id to Explanation(batch.hashes.getValue(it.id), connection.provider.name, it.summary, it.warning) })
+        }
+        val batches = prepared.batches
+        // With one request there is no way to tell how far it is.
+        if (batches.size == 1) askOne(batches.single())
+        else reportSequentialProgress(batches.size) { progress ->
+            batches.forEachIndexed { i, batch -> progress.itemStep("Request ${i + 1} of ${batches.size}") { askOne(batch) } }
         }
         return Outcome(explained, rejected, prepared.batches.sumOf { it.hashes.size } - explained, prepared.skipped)
     }

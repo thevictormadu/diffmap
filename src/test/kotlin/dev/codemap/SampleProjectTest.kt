@@ -242,6 +242,8 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertEmpty(window.explained.values)
 
         val sent = mutableListOf<String>()
+        val told = mutableListOf<Pair<String, String>>()
+        service.notify = { title, text -> told += title to text }
         var fake = FakeProvider("good", sent)
         service.connect = { Connection(fake, Tool("fake")) }
         val arrows = window.arrows
@@ -257,6 +259,7 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         service.explainView()
         settle("Not asked") { previews.size == 1 }
         assertEmpty("Nothing is sent without consent", sent)
+        assertEmpty("Saying no needs no notification", told)
         assertFalse(service.explanationsOn)
 
         // One click explains the view, and then there is nothing left to explain in it.
@@ -268,6 +271,8 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertEquals(connections, window.explainedArrows)
         assertEquals("AI explanation", window.explained.values.first().title)
         assertEquals(arrows, window.arrows)
+        assertEquals("Explanations are ready", told.single().first)
+        assertTrue(told.single().second, told.single().second.startsWith("Explained ${methods.size} methods, ${connections.size} connections."))
         val before = sent.size
         service.explainView()
         assertFalse(service.explainingNow)
@@ -286,7 +291,8 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         settle("The flow is not explained") { service.unexplained.isEmpty }
         assertEquals("The other tool was asked about too", 3, previews.size)
         assertEquals("Explains ${post.id}.", window.flowText)
-        assertTrue(service.explainNote!!.text, "ignored" in service.explainNote!!.text)
+        assertNull(service.explainNote)
+        assertTrue(told.last().second, "the flow POST /orders" in told.last().second && "ignored" in told.last().second)
         assertFalse(window.explained.keys.any { "Made" in it })
         assertEquals(drawn, window.arrows)
         assertTrue(sent.last { "### Flow" in it }.contains("Steps in order: OrderController.create()"))
@@ -307,8 +313,9 @@ class SampleProjectTest : HeavyPlatformTestCase() {
             document.insertString(document.text.indexOf("reserve(line)"), "/* later still */ ")
         }
         service.explainView()
-        settle("Code that is not on the map must not be sent") { service.explainNote?.failed == true }
+        settle("Code that is not on the map must not be sent") { service.explainNote != null }
         assertEquals(old, sent.size)
+        assertEquals("With the window closed, a failure is told too", "The code was not explained", told.last().first)
 
         // What may not be sent is counted, and does not keep the button on.
         service.refresh()
@@ -316,8 +323,9 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         ExplainSettings.get().state.excludes = "OrderService.java"
         try {
             service.explainView()
-            settle("Excluded code is not counted") { "left out" in service.explainNote?.text.orEmpty() || service.explainNote?.failed == true }
-            assertTrue(service.unexplained.isEmpty)
+            settle("Excluded code is not counted") { service.unexplained.isEmpty }
+            assertTrue(told.last().second, "left out" in told.last().second)
+            assertTrue(service.unexplained.leftOut > 0)
             assertFalse(sent.drop(old).any { "later" in it })
         } finally {
             ExplainSettings.get().state.excludes = ""

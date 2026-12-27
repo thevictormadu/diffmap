@@ -21,6 +21,22 @@ const chevron = (id: string, collapsed: boolean, x: number, y: number) =>
     svg('rect', { x: x - 4, y: y - 9, width: BUTTON + 2, height: 18, class: 'hit' }),
     svg('path', { d: collapsed ? `M${x} ${y - 4} l6 4 l-6 4 z` : `M${x - 1} ${y - 3} l8 0 l-4 6 z` }));
 
+/** Says that there is an AI explanation to read. Only seen while the pointer is near. */
+const aiMark = (x: number, y: number, attributes: Attributes = {}) =>
+  svg('g', { class: 'ai-mark', transform: `translate(${x} ${y})`, ...attributes },
+    svg('path', { d: 'M0 -8 Q1.3 -1.3 8 0 Q1.3 1.3 0 8 Q-1.3 1.3 -8 0 Q-1.3 -1.3 0 -8 z' }));
+
+/** The middle of the longest stretch, where a mark on the line has most room. */
+export function middleOf(points: Point[]): Point {
+  let best = { x: points[0]!.x, y: points[0]!.y, length: -1 };
+  points.slice(1).forEach((p, i) => {
+    const q = points[i]!;
+    const length = Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
+    if (length > best.length) best = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, length };
+  });
+  return { x: best.x, y: best.y };
+}
+
 const noteLines = (notes: string[], x: number, y: number, kind = '') =>
   notes.map((note, i) => svg('text', { x, y: y + i * NOTE + 10, class: `note ${kind}` }, note));
 
@@ -71,10 +87,12 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
   }
   for (const { edge, points, crossesGroups } of layout.edges) {
     const d = roundedPath(points);
+    const middle = middleOf(points);
     root.append(svg('g', { class: `edge ${edge.certainty}${crossesGroups ? ' crosses-groups' : ''}`, 'data-edge': edge.id, 'data-from': edge.from, 'data-to': edge.to },
       svg('path', { d, class: 'hit' }),
       svg('path', { d, class: 'line', 'marker-end': 'url(#arrow)' }),
-      ...(edge.count > 1 ? [svg('text', { x: points[0]!.x + 3, y: points[0]!.y - 3, class: 'count' }, `×${edge.count}`)] : [])));
+      ...(edge.count > 1 ? [svg('text', { x: points[0]!.x + 3, y: points[0]!.y - 3, class: 'count' }, `×${edge.count}`)] : []),
+      ...(edge.explanation ? [aiMark(middle.x, middle.y)] : [])));
   }
   for (const placed of layout.members) root.append(drawMember(placed));
   if (flow) {
@@ -96,7 +114,7 @@ function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember):
   const box: Rect = { x, y, width, height };
   return svg('g', {
     class: `member nav ${statusClass(member.status)}`, 'data-id': member.id, role: 'button',
-    'aria-label': [member.label, ...member.tags.map((t) => t.text)].join(', '),
+    'aria-label': [member.label, ...member.tags.map((t) => t.text), ...(member.explanation ? ['has an AI explanation'] : [])].join(', '),
   },
     svg('rect', { ...box, rx: 4, class: 'box' }),
     svg('text', { x: x + 12, y: y + ROW / 2 + 4, class: 'name' }, member.label),
@@ -104,6 +122,8 @@ function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember):
       svg('rect', { x: tag.x, y: tag.y, width: tag.width, height: tag.height, rx: 3 }),
       svg('text', { x: tag.x + 6, y: tag.y + tag.height / 2 + 4 }, tag.text))),
     ...lines.map((line) => svg('text', { x: line.x, y: line.y + 10, class: `detail ${line.kind}` }, line.text)),
+    // On the edge of the box, so it covers nothing. Not needed where the text itself is shown.
+    ...(member.explanation && lines.length === 0 ? [aiMark(x + width - 16, y, { 'data-in': member.classId })] : []),
     ...(member.moreCallers ? [more('callers', x)] : []),
     ...(member.moreCallees ? [more('callees', x + width)] : []));
 }

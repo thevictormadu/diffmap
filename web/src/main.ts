@@ -124,6 +124,7 @@ async function show(picture: Picture, fresh: boolean): Promise<void> {
     size = { width: Math.ceil(layout.width), height: Math.ceil(layout.height) };
     if (fresh) zoomed = false;
     map.replaceChildren(drawMap(layout, picture.flow));
+    marked = undefined;
     fitWidth();
     setScale(scale);
     if (fresh) map.scrollTo(0, 0);
@@ -192,13 +193,25 @@ function select(id: string, center: boolean): void {
 
 const popup = new Popup((id) => (shown ? noteFor(shown, id) : undefined));
 
+/** Pointing at a class marks every method in it that has an explanation. */
+let marked: string | undefined;
+function markIn(cls: string | undefined): void {
+  if (cls === marked) return;
+  marked = cls;
+  for (const mark of map.querySelectorAll<SVGGElement>('.ai-mark[data-in]')) mark.classList.toggle('on', mark.dataset['in'] === cls);
+}
+
 map.addEventListener('pointermove', (event) => {
   const target = event.target as Element;
+  markIn(target.closest<SVGGElement>('.class')?.dataset['id']);
   // Its own buttons say what they do.
   const part = event.buttons !== 0 || target.closest('.button') ? null : target.closest<SVGGElement>('.member, .edge, .class');
   popup.over(part?.dataset['id'] ?? part?.dataset['edge'], event.clientX, event.clientY);
 });
-map.addEventListener('pointerleave', () => popup.leave());
+map.addEventListener('pointerleave', () => {
+  popup.leave();
+  markIn(undefined);
+});
 map.addEventListener('pointerdown', () => popup.close());
 map.addEventListener('scroll', () => popup.close());
 

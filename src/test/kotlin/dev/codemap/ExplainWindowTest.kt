@@ -1,5 +1,6 @@
 package dev.codemap
 
+import com.intellij.openapi.actionSystem.KeepPopupOnPerform
 import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
@@ -11,6 +12,7 @@ import dev.codemap.explain.Tool
 import dev.codemap.explain.tryOut
 import dev.codemap.ui.ExplainConfigurable
 import dev.codemap.ui.ExplainSettings
+import dev.codemap.ui.Pick
 import kotlinx.coroutines.runBlocking
 import java.io.File
 
@@ -31,6 +33,12 @@ class ExplainWindowTest : BasePlatformTestCase() {
         page.createComponent()
         assertFalse(page.isModified)
         page.disposeUIResources()
+    }
+
+    fun `test one click on a choice closes its menu`() {
+        val choice = Pick("feature/my_branch", { false }, "7 steps") { }.templatePresentation
+        assertEquals("An underscore is part of the name", "feature/my_branch", choice.text)
+        assertEquals(KeepPopupOnPerform.Never, choice.keepPopupOnPerform)
     }
 
     fun `test the settings page keeps a tool with its path`() {
