@@ -59,6 +59,18 @@ class MapViewTest : BasePlatformTestCase() {
         )
     }
 
+    fun `test the tree explains a method on hover`() {
+        val picture = picture()
+        val said = picture.copy(members = picture.members.map { it.copy(tooltip = "AI explanation (Fake): a < b") })
+        val view = TreeMapView(Recorder())
+        Disposer.register(testRootDisposable, view)
+        view.show(said, fresh = true)
+        view.select("shop.OrderService#placeOrder(OrderRequest)")
+        val row = view.tree.selectionRows!!.single()
+        val shown = view.tree.cellRenderer.getTreeCellRendererComponent(view.tree, view.tree.getPathForRow(row).lastPathComponent, false, false, false, row, false)
+        assertEquals("<html>AI explanation (Fake): a &lt; b", (shown as javax.swing.JComponent).toolTipText)
+    }
+
     fun `test selecting a method in the tree reports its id`() {
         val events = Recorder()
         val view = TreeMapView(events)

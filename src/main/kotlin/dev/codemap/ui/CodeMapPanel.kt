@@ -5,7 +5,6 @@ import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.ui.DocumentAdapter
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.SearchTextField
-import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPanelWithEmptyText
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
@@ -31,11 +30,10 @@ class CodeMapPanel(private val service: CodeMapService, parent: Disposable) : JP
         isVisible = false
     }
     private val explainBar = ExplainBar(service)
-    private val summary = JBLabel().apply {
+    // Long counts wrap in a narrow panel rather than being cut off.
+    private val summary = WrappingText().apply {
         border = JBUI.Borders.empty(4, 8)
         foreground = UIUtil.getContextHelpForeground()
-        // Long counts wrap in a narrow panel rather than being cut off.
-        setAllowAutoWrapping(true)
     }
     private val flows = FlowStrip(service)
     private var found = 0

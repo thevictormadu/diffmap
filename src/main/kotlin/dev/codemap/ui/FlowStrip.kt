@@ -33,10 +33,7 @@ internal class FlowStrip(private val service: CodeMapService) : JPanel(BorderLay
     private val whole = ActionLink("Show whole map") { service.chooseFlow(null) }
     private val explain = ActionLink("Explain this flow") { service.options.flow?.let(service::explainFlow) }
     private val find = ActionLink("Find entry points") { service.findEntryPoints() }
-    private val explained = JBLabel().apply {
-        border = JBUI.Borders.empty(2, 8, 4, 8)
-        setAllowAutoWrapping(true)
-    }
+    private val explained = WrappingText().apply { border = JBUI.Borders.empty(2, 8, 4, 8) }
     private var updating = false
 
     init {

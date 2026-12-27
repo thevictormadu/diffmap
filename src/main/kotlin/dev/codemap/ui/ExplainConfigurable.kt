@@ -13,7 +13,6 @@ import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
 import com.intellij.openapi.util.Disposer
 import com.intellij.ui.components.JBCheckBox
-import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.dsl.builder.AlignX
@@ -77,7 +76,7 @@ class ExplainConfigurable : Configurable {
         private val excludes = JBTextArea(5, 40)
         private val alwaysShow = JBCheckBox("Show what will be sent every time")
         private val testButton = JButton("Test Connection")
-        private val result = JBLabel().apply { setAllowAutoWrapping(true) }
+        private val result = WrappingText()
 
         val component = panel {
             group("Explanations") {

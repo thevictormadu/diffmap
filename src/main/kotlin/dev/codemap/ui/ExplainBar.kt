@@ -1,7 +1,6 @@
 package dev.codemap.ui
 
 import com.intellij.ui.components.ActionLink
-import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import java.awt.BorderLayout
@@ -10,7 +9,7 @@ import javax.swing.JPanel
 
 /** Says what the AI tool is doing, or why it could not answer. */
 internal class ExplainBar(private val service: CodeMapService) : JPanel(BorderLayout()) {
-    private val text = JBLabel().apply { setAllowAutoWrapping(true) }
+    private val text = WrappingText()
     private val stop = ActionLink("Cancel") { service.stopExplaining() }
     private val settings = ActionLink("Settings") { service.openSettings() }
     private val dismiss = ActionLink("Dismiss") { service.dismissNote() }

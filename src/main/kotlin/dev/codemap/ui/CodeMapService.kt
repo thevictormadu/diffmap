@@ -602,8 +602,9 @@ class CodeMapService(private val project: Project, private val scope: CoroutineS
             withContext(Dispatchers.EDT) { note(end) }
         }.also { job ->
             job.invokeOnCompletion { error ->
-                if (error is CancellationException) onEdt { note(null) }
-                else if (error != null) {
+                if (error == null) onEdt { listener?.stateChanged() }
+                else if (error is CancellationException) onEdt { note(null) }
+                else {
                     LOG.error("The code could not be explained", error)
                     onEdt { note(ExplainNote("The code could not be explained. ${error.message.orEmpty()}", failed = true)) }
                 }

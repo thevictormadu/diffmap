@@ -26,6 +26,8 @@ internal class PreviewDialog(project: Project, private val preview: Preview, pri
     override fun createCenterPanel(): JComponent {
         val text = JBTextArea(preview.prompts.joinToString("\n\n―――――――― next request ――――――――\n\n")).apply {
             isEditable = false
+            lineWrap = true
+            wrapStyleWord = true
             font = JBUI.Fonts.create("Monospaced", 12)
             caretPosition = 0
             accessibleContext.accessibleName = "What will be sent"
@@ -41,7 +43,7 @@ internal class PreviewDialog(project: Project, private val preview: Preview, pri
 }
 
 internal fun describe(preview: Preview, first: Boolean): String = listOfNotNull(
-    "This is everything that leaves this IDE. It goes to ${StringUtil.escapeXmlEntities(preview.connection.tool.path)}, which sends it on using your own sign-in.",
+    "This is everything that leaves this IDE. It goes to ${StringUtil.escapeXmlEntities(preview.connection.tool.path)}, which passes it on to its own service under your sign-in there.",
     if (first) "After this, Code Map can send methods you ask about from this project without asking again. You can turn that off in the Explain menu." else null,
     preview.masked.takeIf { it > 0 }?.let { "${count(it, "likely secret")} replaced with ***. Check for any that were missed." }
         ?: "No likely secrets were found. Check for any that were missed.",

@@ -121,7 +121,7 @@ internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
 
     fun calls(id: String) = picture.edges.filter { it.from == id }.map { edge ->
         val detail = listOfNotNull("possible".takeIf { edge.certainty == Certainty.POSSIBLE }, "×${edge.count}".takeIf { edge.count > 1 })
-        node(TreeMapView.Entry("calls ${names.getValue(edge.to)}", detail.joinToString(", "), edge.to, hasMenu = edge.to in members || edge.to in classes))
+        node(TreeMapView.Entry("calls ${names.getValue(edge.to)}", detail.joinToString(", "), edge.to, members[edge.to]?.tooltip, hasMenu = edge.to in members || edge.to in classes))
     }
 
     fun methodNode(member: PictureMember) =
