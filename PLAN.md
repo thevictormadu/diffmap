@@ -149,7 +149,7 @@ One action opens the map, and one click reaches any code.
 3. A **Flow** menu in the toolbar lists the flows, for example `POST /orders`. Choosing one shows only that flow, with its steps numbered.
    A line below the map counts the changed methods this leaves out, beside **Show whole map**. The View menu can show the whole map with the rest dimmed instead.
 4. **Explain with AI** explains what is on the map now. Resting on a method then shows what it does, and resting on a line shows why one method calls the other, in a small pop-up.
-5. Clicking a method opens its code in the editor and highlights what it calls and what calls it. Its menu also opens the before-and-after diff. The map stays in place.
+5. Clicking a method highlights what it calls and what calls it. Double-clicking it opens its code in the editor. Its menu also opens the before-and-after diff. The map stays in place.
 6. Methods marked **Look hard** state the reason, such as `Writes to database`.
 7. The developer ticks a method as reviewed. The line below the map shows `14 of 23 reviewed, 2 look-hard left`.
 
@@ -193,7 +193,7 @@ Everything else goes in a menu.
 ### The tool window
 
 - It docks on the right, at about half the IDE width when first opened.
-- An **Expand** button fills the IDE window with the map. Clicking a method shrinks it back, so the code is visible.
+- An **Expand** button fills the IDE window with the map. Opening code shrinks it back, so the code is visible.
 - It can also be docked at the bottom or opened as a separate window. The position is remembered.
 - In a narrow panel, the map fits the width and starts zoomed out.
 
@@ -839,6 +839,66 @@ The tree view gets an equivalent wherever that makes sense.
 
 **Done when:** a generated sample of about 290 changed methods opens readable in a half-screen panel, any one arrow in it can be followed,
 layout time is measured before and after, the small samples look unchanged, and there are screenshots in both themes at far, middle and near zoom.
+
+## Pointing, selecting and walking through calls
+
+Asked for after trying version 1 in IntelliJ IDEA and Rider.
+
+**Pointing and selecting**
+
+- [x] Mark the arrow under the pointer and the boxes at its ends, also when all arrows of a method are already bright
+- [x] Select on one click, and open code on a double-click or Enter
+
+  There is no colour left that is brighter than a selected arrow and has no meaning yet. So the other bright arrows step back while one
+  is pointed at. That one is thicker, and a thin outline marks where it leads. See [the picture](docs/walk/arrow-under-pointer.png).
+  The pop-up with the explanation comes back after a click. One click on an arrow still goes to the call. The tree view does the same as the map.
+
+**Walk through the calls: proposed, not approved**
+
+Start at any method and follow its calls one at a time, like stepping in the debugger, but without running anything.
+
+*Is it possible?* Yes, as the likely path from reading the code. The analysis already visits calls in the order they run, arguments
+first, and knows which are in a condition, loop, catch or lambda. A trial walk over the sample's `POST /orders` went through
+`placeOrder`, `validate`, back, `total`, back, `save`, and so on, in the right order. It also showed what is missing:
+
+| Found in the trial | What the walk does |
+| --- | --- |
+| Calls to the same method are one arrow with one place in the order, so the second call of `lines()` in `placeOrder` was lost | Each call keeps its own place and condition. This is new data in every language, C# included |
+| 11 of the 27 stops were getters | Skips what the View menu hides, and says how many |
+| An interface method has no code to walk through | Goes on to its only implementation. With several, it asks which one |
+| A method can call itself, directly or not | Stops there, says so, and does not go in again |
+| Many methods on the way are not on the map yet | Looks them up one step ahead and adds them. Ending the walk takes them off again |
+
+*What it cannot know:* which branch runs, how often a loop repeats, when a lambda or background job runs, where an exception or early return
+ends a method, and what happens inside libraries. A conditional call says so. Library and unresolved calls are counted on the bar, not
+hidden. The bar always says `Likely path, from code`.
+
+*Controls.* **Walk from Here** is a small button on the selected method and an entry in its menu. A bar then appears at the bottom of the map:
+
+| Button | Key | Does |
+| --- | --- | --- |
+| Next | N | Goes into the next call. When a method has no more calls, goes back to its caller and into the call after that |
+| Skip | S | Passes over what the current method calls, and goes on with its caller's next call |
+| Out | O | Goes back to the caller and stops there |
+| Back | B | Undoes the last press |
+| End | Esc | Ends the walk and restores the map |
+
+- The bar also shows the way here, such as `create › placeOrder › save`, and `call 4 of 6 · in a lambda`. Clicking a name returns to it.
+- The current method is selected and centred, the arrow just followed is marked as if pointed at, and the methods on the way here stay outlined.
+- When Next returns first, the bar says `back in placeOrder`, so the jump is not a surprise.
+- An explanation that exists is shown for the current method. Walking never asks the AI tool for one.
+- The editor stays where it is. Double-click opens the code. A **Follow in Editor** switch on the bar can open each call, and is off at first.
+- The keys work when the map has the keyboard. F7 and F8 stay with the debugger, which may be in use at the same time.
+- Refreshing the map, or starting another, ends the walk.
+
+*Steps, each with approval:*
+
+- [ ] Step 1, the path: keep every call's place and condition in all languages, and build the walk without any buttons.
+  **Done when:** walks worked out by hand match for all sample projects, with a repeated call, a condition, recursion and several implementations, and every existing map is unchanged.
+- [ ] Step 2, the controls: the button, bar, keys and marks on the map, with methods added on the way and taken off at the end.
+  **Done when:** `POST /orders` can be walked to the end and back with the buttons alone and the keys alone, and the map is the same afterwards.
+- [ ] Step 3, dependable: large maps, a flow shown on its own, collapsed boxes, slow lookups that can be cancelled, Rider, and the tree view. Then release it as 1.1.0.
+  **Done when:** it works in both IDEA versions and in Rider, and a press takes under 200 ms when the next method is already known.
 
 ## Testing, risks and open decisions
 
