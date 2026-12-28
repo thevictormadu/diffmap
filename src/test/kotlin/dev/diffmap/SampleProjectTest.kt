@@ -61,7 +61,10 @@ import dev.diffmap.ui.ReviewState
 import dev.diffmap.ui.Start
 import dev.diffmap.view.Picture
 import dev.diffmap.view.Projection
+import dev.diffmap.view.Toggles
 import dev.diffmap.view.deletedRow
+import dev.diffmap.walk.Choice
+import dev.diffmap.walk.describe
 import git4idea.repo.GitRepositoryChangeListener
 import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryManager
@@ -919,6 +922,144 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         val shown = map.model.members.map { it.id }.toSet()
         assertTrue(shown.containsAll(map.model.flows.single { it.id == flow.id }.steps))
         assertTrue(map.model.edges.any { it.from == create && it.to.endsWith("placeOrder(OrderRequest)") })
+    }
+
+    // Walks, worked out by hand from the source of each sample.
+
+    fun `test a walk through POST orders`() {
+        val asked = mutableListOf<List<String>>()
+        assertWalk(
+            """
+            OrderController#create
+              OrderService#placeOrder, 1/1, passed 7
+                OrderService#validate, 1/6, passed 1
+                PriceCalculator#total, 2/6
+                  PriceCalculator#total, 1/1
+                    PriceCalculator#lineTotal, 1/1, method reference, passed 2
+                JdbcOrderRepository#save, 3/6, through OrderRepository#save, passed 2
+                PaymentMethods#forType, 4/6, passed 3
+                ? BankTransfer#pay | CardPayment#pay | WalletPayment#pay
+                CardPayment#pay, 5/6, through PaymentMethod#pay, passed 1
+                  PaymentClient#send, 1/1
+                OrderService#reserve, 6/6, lambda, passed 3
+                  Reservation#hold, 1/1
+            """,
+            walk("POST /orders") { choice -> asked += choice.called; choice.options.single { "CardPayment" in it } },
+        )
+        assertEquals(listOf(listOf("shop.payment.PaymentMethod#pay(long)")), asked)
+    }
+
+    fun `test a walk adds nothing to the map`() {
+        val map = openChanges(Scope.Uncommitted)
+        val before = map.model
+        assertEquals(1, background { map.walkFrom("shop.order.controller.OrderController#cancel(long)", Toggles()::shows)!!.describe() }.count { "find" in it })
+        assertEquals(before, map.model)
+        assertNull("deleted", background { map.walkFrom("shop.order.LegacyExport#export(Order)", Toggles()::shows) })
+    }
+
+    fun `test a walk with recursion`() = assertEquals(
+        listOf("Category#depth", "  Category#depth, 1/1, if, again"),
+        openAt("src/main/java/shop/catalog/Category.java", "return parent").let { map -> background { map.walkFrom(map.model.start!!, Toggles()::shows)!!.describe() } },
+    )
+
+    fun `test a walk through a sample arranged by layer`() = assertEquals(
+        listOf("BookController#show", "  BookService#title, 1/1", "    BookRepository#load, 1/1"),
+        openAt("src/main/java/library/controller/BookController.java", "return books").let { map -> background { map.walkFrom(map.model.start!!, Toggles()::shows)!!.describe() } },
+    )
+
+    fun `test walks in Kotlin`() {
+        // `label` is a property with code of its own, so it is a stop like any method.
+        assertWalk(
+            """
+            CakeController#order
+              CakeService#order, 1/1
+                ? Oven#bake | StoneOven#bake
+                StoneOven#bake, 1/2, through Oven#bake
+                  Oven#bake, 1/2, passed 1
+                    Cake#label, 1/2, passed 2
+                      kt#Long.euros, 1/1
+                    OvenLog#record, 2/2
+                  OvenLog#record, 2/2
+                JdbcCakeOrders#save, 2/2, through CakeOrders#save, passed 2
+            """,
+            walk("POST /cakes") { choice -> choice.options.single { "StoneOven" in it } },
+        )
+        assertWalk(
+            """
+            CakeController#cancel
+              CakeService#cancel, 1/1, passed 2
+                JdbcCakeOrders#find, 1/3, through CakeOrders#find
+                kt#String.slug, 2/3
+                JdbcCakeOrders#save, 3/3, through CakeOrders#save, passed 2
+            """,
+            walk("DELETE /cakes/{id}"),
+        )
+    }
+
+    fun `test a walk through Java and Kotlin`() = assertWalk(
+        """
+        GarageController#repair, passed 1
+          kt#clean, 1/3
+          GarageService#repair, 2/3, passed 3
+            MemoryStore#load, 1/3, through CarStore#load, passed 1
+            kt#clean, 2/3
+            Car#park, 3/3
+              Places#taken, 1/1
+          Companion#report, 3/3
+            Places#taken, 1/1
+        """,
+        walk("GET /repair"),
+    )
+
+    fun `test walks in TypeScript`() {
+        assertWalk("""
+            ts#GET /books/:id
+              ts#findBook, 1/1
+                ts:Shelf#find, 1/1
+            """, walk("GET /books/:id"))
+        assertWalk("""
+            ts#create
+              ts#addBook, 1/1
+                ts:Shelf#add, 1/1
+            """, walk("POST /books"))
+    }
+
+    fun `test walks in Python`() {
+        assertWalk("""
+            py#add_book
+              ? py:Shelf#add | py:LockedShelf#add
+              py:Shelf#add, 1/1, passed 1
+            """, walk("POST /books") { choice -> choice.options.single { ":Shelf" in it } })
+        assertWalk("""
+            py#top-level code, passed 1
+              py:Till#take, 1/2
+                py:Till#keep, 1/1
+              py#load, 2/2
+                ? py:Shelf#add | py:LockedShelf#add
+                py:LockedShelf#add, 1/1, loop, through py:Shelf#add
+            """, walk("Runs start.py") { choice -> choice.options.single { "Locked" in it } })
+    }
+
+    fun `test walks in Groovy`() {
+        // `new Show(title: title, price: 900, row: 3)` sets three properties.
+        assertWalk("""
+            ShowController#sell, passed 4
+              BoxOffice#sell, 1/1, passed 1
+                Till#charge, 1/1
+            """, walk("POST /shows/{title}"))
+        val all = openAt("src/main/groovy/cinema/BoxOffice.groovy", "shows.each { refund").let { map -> background { map.walkFrom(map.model.start!!, Toggles()::shows)!!.describe { it.options.first() } } }
+        // `refund` is called twice, with another method in between.
+        assertEquals(listOf("refund", "label", "refund"), all.drop(1).filter { it.startsWith("  ") && it[2] != ' ' }.map { it.substringAfter('#').substringBefore(',') })
+        assertEquals(listOf("1/3", "2/3", "3/3"), all.drop(1).filter { it.startsWith("  ") && it[2] != ' ' }.map { it.split(", ")[1] })
+    }
+
+    private fun assertWalk(expected: String, walked: String) = assertEquals(expected.trimIndent().trim(), walked)
+
+    private fun walk(flow: String, pick: (Choice) -> String = { throw AssertionError("asked for $it") }): String {
+        val map = openChanges(Scope.Uncommitted)
+        background { map.findFlows() }
+        val start = map.model.flows.singleOrNull { it.label == flow }?.steps?.first() ?: throw AssertionError("$flow in ${map.model.flows.map { it.label }}")
+        return background { map.walkFrom(start, Toggles()::shows)!!.describe(pick) }.joinToString("\n")
     }
 
     fun `test flows from the caret are searched when asked`() {

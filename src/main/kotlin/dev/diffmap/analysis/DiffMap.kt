@@ -2,6 +2,8 @@ package dev.diffmap.analysis
 
 import com.intellij.openapi.vfs.VirtualFile
 import dev.diffmap.model.MapModel
+import dev.diffmap.model.MemberKind
+import dev.diffmap.walk.Walk
 
 /** A map that can grow by one step at a time. Only one step may run at once. */
 interface DiffMap {
@@ -20,6 +22,12 @@ interface DiffMap {
 
     /** Adds the steps of a flow that are not on the map yet, with the calls between them. */
     suspend fun showFlow(id: String)
+
+    /**
+     * A walk through the calls of a member, which stops at the kinds of members that [stopsAt] accepts. Adds nothing to the map.
+     * Null when the member is not in the working code.
+     */
+    suspend fun walkFrom(id: String, stopsAt: (MemberKind) -> Boolean): Walk?
 
     /** The code of a member on the map, as the map shows it. Null when it is not there any more or has changed since. */
     suspend fun sourceOf(id: String): Source?

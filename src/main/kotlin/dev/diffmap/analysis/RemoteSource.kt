@@ -86,6 +86,8 @@ internal class RemoteSource(
         Implementing(found.count, if (onlySingle && found.count != 1) emptyList() else found.members.map(::box))
     }
 
+    override suspend fun hasBody(handle: Handle): Boolean = members.get(handle.id)?.member?.hasBody == true
+
     override suspend fun steps(handles: List<Handle>): List<Step> {
         members.prepare(handles.map { it.id })
         return handles.mapNotNull { members.get(it.id)?.let(::stepTo) }

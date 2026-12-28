@@ -73,7 +73,7 @@ public class Answers
   {
     id = it.Id, classId = it.Owner.Id, kind = it.Kind, signature = it.Signature, hash = it.Hash, returns = it.Returns,
     reasons = it.Owner.File.IsTest ? [] : _lookHard.ReasonsIn(it), entryLabel = Web.EntryLabel(it), facts = whole ? Facts.Of(it) : null,
-    tokens = whole ? it.Tokens : [], bodyTokens = whole ? it.BodyTokens : [], code = whole ? it.Code : "",
+    tokens = whole ? it.Tokens : [], bodyTokens = whole ? it.BodyTokens : [], code = whole ? it.Code : "", hasBody = it.BodyTokens.Count > 0,
   };
 
   private object Box(CodeMember it) => Box(new Target(it.Owner, it));
@@ -95,7 +95,7 @@ public class Answers
         to = Box(edge.To), kind = edge.Kind, order = i + 1,
         // An arrow only carries a condition when none of its calls run without one.
         context = edge.Sites.Any(it => it.Context == null) ? null : edge.Sites[0].Context,
-        callSites = edge.Sites.Select(it => new { line = it.Line }),
+        callSites = edge.Sites.Select(it => new { line = it.Line, order = it.Order, context = it.Context }),
       }),
       unresolved = calls.Unresolved.Select(it => new { from = member.Id, text = it.Text, line = it.Line }),
       libraryCalls = calls.Library,

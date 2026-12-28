@@ -26,7 +26,10 @@ public class Calls
   private readonly Dictionary<(string, string), Edge> _found = new();
   private readonly HashSet<string> _library = [];
 
-  public record Edge(Target To, string Kind, List<(int Line, string? Context)> Sites);
+  private int _order;
+
+  /// <summary>The order counts all the calls of the member, where edges only count arrows.</summary>
+  public record Edge(Target To, string Kind, List<(int Line, int Order, string? Context)> Sites);
 
   public List<Edge> Edges { get; } = [];
   public List<(string Text, int Line)> Unresolved { get; } = [];
@@ -157,7 +160,7 @@ public class Calls
       _found[(to.Id, kind)] = edge = new Edge(to, kind, []);
       Edges.Add(edge);
     }
-    edge.Sites.Add((LineOf(node), context ?? ContextOf(node)));
+    edge.Sites.Add((LineOf(node), ++_order, context ?? ContextOf(node)));
   }
 
   private void InLibrary(string name)

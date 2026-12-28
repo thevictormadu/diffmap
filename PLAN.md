@@ -853,7 +853,7 @@ Asked for after trying version 1 in IntelliJ IDEA and Rider.
   is pointed at. That one is thicker, and a thin outline marks where it leads. See [the picture](docs/walk/arrow-under-pointer.png).
   The pop-up with the explanation comes back after a click. One click on an arrow still goes to the call. The tree view does the same as the map.
 
-**Walk through the calls: proposed, not approved**
+**Walk through the calls: step 1 is done, steps 2 and 3 are not approved yet**
 
 Start at any method and follow its calls one at a time, like stepping in the debugger, but without running anything.
 
@@ -893,8 +893,16 @@ hidden. The bar always says `Likely path, from code`.
 
 *Steps, each with approval:*
 
-- [ ] Step 1, the path: keep every call's place and condition in all languages, and build the walk without any buttons.
+- [x] Step 1, the path: keep every call's place and condition in all languages, and build the walk without any buttons.
   **Done when:** walks worked out by hand match for all sample projects, with a repeated call, a condition, recursion and several implementations, and every existing map is unchanged.
+
+  Done. The seven sample maps for IntelliJ IDEA and the three for C# hold the same arrows as before. The walks are in `SampleProjectTest`,
+  and the C# ones were read in Rider 2026.3.1. What the comparison with the hand-worked walks showed:
+  - A property that computes something, such as `label` in the Kotlin and C# samples, is a stop. The View menu shows it as a method too.
+  - `super.bake()` goes straight to the parent's method and does not ask, although the caller overrides it.
+  - Implementations that are only in tests are left out, but counted, unless the walk starts in a test.
+  - In Python, the order of the boxes can differ each time the same map is made. It did before this step as well, and the contents are the same.
+    It has to be fixed in step 2, so that ending a walk leaves the map as it was.
 - [ ] Step 2, the controls: the button, bar, keys and marks on the map, with methods added on the way and taken off at the end.
   **Done when:** `POST /orders` can be walked to the end and back with the buttons alone and the keys alone, and the map is the same afterwards.
 - [ ] Step 3, dependable: large maps, a flow shown on its own, collapsed boxes, slow lookups that can be cancelled, Rider, and the tree view. Then release it as 1.1.0.

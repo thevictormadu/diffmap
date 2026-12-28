@@ -115,8 +115,12 @@ data class MapEdge(
     val callSites: List<CallSite> = emptyList(),
 )
 
+/**
+ * One place in the code that calls. [order] counts all the calls of a member in the order they run, where the order of an
+ * arrow only counts arrows. Places with the same order are one call that may lead to several methods. It is 0 when not known.
+ */
 @Serializable
-data class CallSite(val line: Int)
+data class CallSite(val line: Int, val order: Int = 0, val context: String? = null)
 
 /**
  * The likely path from reading the code, not a recorded run. [steps] are methods in source order, and may not be on

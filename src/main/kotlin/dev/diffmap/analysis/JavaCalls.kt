@@ -22,7 +22,6 @@ import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiSwitchBlock
 import com.intellij.psi.PsiWhileStatement
 import com.intellij.psi.util.PsiUtil
-import dev.diffmap.model.CallSite
 import dev.diffmap.model.EdgeKind
 import dev.diffmap.model.UnresolvedCall
 
@@ -41,19 +40,12 @@ internal fun javaOutgoing(member: CodeMember, inProject: (PsiElement) -> Boolean
 }
 
 private class JavaCallCollector(private val member: CodeMember, private val inProject: (PsiElement) -> Boolean) {
-    private class Site(val line: Int, val context: String?)
-
-    private val targets = LinkedHashMap<Pair<String, EdgeKind>, Pair<Target, MutableList<Site>>>()
+    private val found = FoundCalls()
     private val unresolved = mutableListOf<UnresolvedCall>()
     private val library = LinkedHashSet<String>()
 
     fun result() = Outgoing(
-        edges = targets.entries.mapIndexed { i, (key, value) ->
-            val (target, sites) = value
-            // An arrow only carries a condition when none of its calls run without one.
-            val context = if (sites.any { it.context == null }) null else sites.first().context
-            OutgoingEdge(target, key.second, i + 1, context, sites.map { CallSite(it.line) })
-        },
+        edges = found.edges(),
         unresolved = unresolved,
         libraryCalls = library.toList(),
     )
@@ -134,8 +126,7 @@ private class JavaCallCollector(private val member: CodeMember, private val inPr
     }
 
     private fun record(target: Target, kind: EdgeKind, at: PsiElement, context: String?) {
-        val sites = targets.getOrPut(target.id to kind) { target to mutableListOf() }.second
-        sites += Site(lineOf(at), context ?: contextOf(at))
+        found.add(target, kind, at, context ?: contextOf(at))
     }
 
     private fun unresolved(call: PsiElement) {

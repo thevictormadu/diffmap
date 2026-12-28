@@ -195,6 +195,14 @@ class PyCallsTest : BasePlatformTestCase() {
     }
 
     private var count = 0
+    fun `test every call keeps its own place`() {
+        val found = outgoing(add("twice.py", "def one(): pass\ndef two(): pass\ndef f(n):\n    one()\n    two()\n    if n:\n        one()")).edges
+        assertEquals(
+            listOf("1 one", "2 two", "3 one if"),
+            found.flatMap { edge -> edge.callSites.map { site -> listOfNotNull(site.order, edge.target.id.substringAfterLast('#').substringBefore('('), site.context).joinToString(" ") } }.sorted(),
+        )
+    }
+
     private fun add(name: String, code: String): PsiFile = myFixture.addFileToProject(name, code)
     private fun file(name: String) = psiManager.findFile(myFixture.findFileInTempDir(name))!!
     private fun find(file: PsiFile, name: String, at: Int = 0): CodeMember =

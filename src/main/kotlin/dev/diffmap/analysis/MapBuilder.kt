@@ -17,6 +17,7 @@ import dev.diffmap.flow.Callee
 import dev.diffmap.flow.Callers
 import dev.diffmap.flow.FlowFinder
 import dev.diffmap.lookUp
+import dev.diffmap.model.CallSite
 import dev.diffmap.model.Certainty
 import dev.diffmap.model.EdgeKind
 import dev.diffmap.model.MapClass
@@ -28,9 +29,15 @@ import dev.diffmap.model.MapModel
 import dev.diffmap.model.MemberKind
 import dev.diffmap.model.Status
 import dev.diffmap.model.UnresolvedCall
+import dev.diffmap.walk.CallTo
+import dev.diffmap.walk.Called
+import dev.diffmap.walk.Inside
+import dev.diffmap.walk.Runs
+import dev.diffmap.walk.Walk
+import dev.diffmap.walk.WalkSource
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 
 private val LOG = logger<MapBuilder>()
 
@@ -381,6 +388,46 @@ class MapBuilder(private val project: Project) {
                 part.calls.orEmpty().filter { it.to in reached }.forEach(::add)
             }
             countImplementations()
+        }
+
+        // Walking
+
+        /** What a walk came across. */
+        private val walked = mutableMapOf<String, Handle>()
+        private fun handleOf(id: String) = handles[id] ?: walked[id] ?: parts[id]?.step?.handle
+
+        override suspend fun walkFrom(id: String, stopsAt: (MemberKind) -> Boolean): Walk? {
+            val start = handleOf(id) ?: return null
+            val inTest = sources.of(start).box(start)?.file?.test == true
+            return Walk.from(id, WalkedCode(inTest), stopsAt)
+        }
+
+        private inner class WalkedCode(private val inTest: Boolean) : WalkSource {
+            override suspend fun callsIn(id: String): Inside? {
+                val handle = handleOf(id) ?: return null
+                val found = sources.of(handle).calls(handle) ?: return null
+                val places = found.calls.filter { it.isCall() }
+                    .flatMap { call -> call.callSites.ifEmpty { listOf(CallSite(0)) }.map { site -> (site.order.takeIf { it > 0 } ?: call.order) to (call to site) } }
+                    .groupBy({ it.first }, { it.second }).toSortedMap().values
+                val calls = places.mapNotNull { place ->
+                    val targets = place.mapNotNull { (call) -> call.box.handle?.let { walked.putIfAbsent(it.id, it); Called(it.id, it.kind) } }
+                    if (targets.isEmpty()) null else place.first().second.let { CallTo(targets, it.line, it.context) }
+                }
+                return Inside(calls, places.size - calls.size, found.libraryCalls.size, found.unresolved.size)
+            }
+
+            /** Reading a property can run code too. Reading a field cannot. */
+            private fun Call.isCall() = kind != EdgeKind.READS && kind != EdgeKind.WRITES || box.member?.kind == MemberKind.PROPERTY
+
+            override suspend fun runs(id: String): Runs {
+                val handle = handleOf(id) ?: return Runs(hasBody = true, emptyList(), 0, 0)
+                val source = sources.of(handle)
+                val found = source.implementations(handle, onlySingle = false)
+                val boxes = found?.boxes.orEmpty()
+                boxes.forEach { box -> box.handle?.let { walked.putIfAbsent(it.id, it) } }
+                val (tests, others) = boxes.filter { box -> box.handle?.let { sources.of(it).hasBody(it) } == true }.partition { it.file.test && !inTest }
+                return Runs(source.hasBody(handle), others.map { it.handle!!.id }.sorted(), tests.size, (found?.count ?: 0) - boxes.size)
+            }
         }
 
         override suspend fun sourceOf(id: String): Source? {

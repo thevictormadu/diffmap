@@ -30,6 +30,9 @@ internal interface CodeSource {
     /** Fills in the boxes only if there is no more than one, when [onlySingle] is true. */
     suspend fun implementations(of: Handle, onlySingle: Boolean): Implementing?
 
+    /** Whether there is code in a member, and not only its declaration, as in an interface. */
+    suspend fun hasBody(handle: Handle): Boolean
+
     /** What the flows need to know. A member that is gone is left out. */
     suspend fun steps(handles: List<Handle>): List<Step>
     suspend fun follow(from: Handle): Followed?

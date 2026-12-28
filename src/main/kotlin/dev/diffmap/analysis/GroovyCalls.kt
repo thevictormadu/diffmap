@@ -11,7 +11,6 @@ import com.intellij.psi.PsiPolyVariantReference
 import com.intellij.psi.PsiRecursiveElementWalkingVisitor
 import com.intellij.psi.util.InheritanceUtil
 import com.intellij.psi.util.PsiTreeUtil
-import dev.diffmap.model.CallSite
 import dev.diffmap.model.Certainty
 import dev.diffmap.model.EdgeKind
 import dev.diffmap.model.UnresolvedCall
@@ -47,21 +46,12 @@ internal fun groovyOutgoing(member: CodeMember, inProject: (PsiElement) -> Boole
 }
 
 private class GroovyCallCollector(private val member: CodeMember, private val inProject: (PsiElement) -> Boolean) {
-    private class Site(val line: Int, val context: String?, val certainty: Certainty)
-
-    private val found = LinkedHashMap<Pair<String, EdgeKind>, Pair<Target, MutableList<Site>>>()
+    private val found = FoundCalls()
     private val unresolved = mutableListOf<UnresolvedCall>()
     private val library = LinkedHashSet<String>()
 
     fun result() = Outgoing(
-        edges = found.entries.mapIndexed { i, (key, value) ->
-            val (target, all) = value
-            // One call that can only go here makes the arrow exact.
-            val certainty = if (all.any { it.certainty == Certainty.EXACT }) Certainty.EXACT else Certainty.POSSIBLE
-            // An arrow only carries a condition when none of its calls run without one.
-            val context = if (all.any { it.context == null }) null else all.first().context
-            OutgoingEdge(target, key.second, i + 1, context, all.map { CallSite(it.line) }, certainty)
-        },
+        edges = found.edges(),
         unresolved = unresolved,
         libraryCalls = library.toList(),
     )
@@ -208,7 +198,7 @@ private class GroovyCallCollector(private val member: CodeMember, private val in
     }
 
     private fun record(target: Target, kind: EdgeKind, at: PsiElement, context: String?, certainty: Certainty) {
-        found.getOrPut(target.id to kind) { target to mutableListOf() }.second += Site(lineOf(at), context ?: contextOf(at), certainty)
+        found.add(target, kind, at, context ?: contextOf(at), certainty)
     }
 
     private fun unresolved(call: PsiElement) {

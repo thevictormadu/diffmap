@@ -144,6 +144,14 @@ class JsCallsTest : BasePlatformTestCase() {
         assertEquals(listOf("calls pay", "calls refund"), arrows(add("a.js", "const old = require('./old');\nfunction f() { old.pay(1); old.refund() }")))
     }
 
+    fun `test every call keeps its own place`() {
+        val found = outgoing(add("twice.ts", "function one() { }\nfunction two() { }\nexport function f(n: boolean) { one(); two(); if (n) one() }")).edges
+        assertEquals(
+            listOf("1 one", "2 two", "3 one if"),
+            found.flatMap { edge -> edge.callSites.map { site -> listOfNotNull(site.order, edge.target.id.substringAfterLast('#').substringBefore('('), site.context).joinToString(" ") } }.sorted(),
+        )
+    }
+
     private fun add(name: String, code: String): PsiFile = myFixture.addFileToProject(name, code)
     private fun file(name: String) = psiManager.findFile(myFixture.findFileInTempDir(name))!!
     private fun find(file: PsiFile, name: String, at: Int = 0): CodeMember = js.classesIn(file).flatMap { it.members }.filter { it.name == name }.sortedBy { it.elements.first().textOffset }[at]

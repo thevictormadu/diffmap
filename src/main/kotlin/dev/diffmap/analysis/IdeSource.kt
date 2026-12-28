@@ -137,6 +137,8 @@ internal class IdeSource(
         Implementing(found.count, if (onlySingle && found.count != 1) emptyList() else found.members.map(::box))
     }
 
+    override suspend fun hasBody(handle: Handle): Boolean = read { handle.find()?.bodyTokens?.isNotEmpty() == true }
+
     override suspend fun steps(handles: List<Handle>): List<Step> = read { handles.mapNotNull { it.find()?.let(::stepOf) } }
 
     private fun stepOf(member: CodeMember) = Step(code.pointerTo(member), member.language.entryLabel(member), isTest(member))

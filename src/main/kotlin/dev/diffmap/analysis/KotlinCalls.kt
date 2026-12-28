@@ -8,7 +8,6 @@ import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiRecursiveElementWalkingVisitor
 import com.intellij.psi.util.PsiTreeUtil
-import dev.diffmap.model.CallSite
 import dev.diffmap.model.EdgeKind
 import dev.diffmap.model.MemberKind
 import dev.diffmap.model.UnresolvedCall
@@ -51,19 +50,12 @@ internal fun kotlinOutgoing(member: CodeMember, inProject: (PsiElement) -> Boole
 }
 
 private class KotlinCallCollector(private val member: CodeMember, private val inProject: (PsiElement) -> Boolean) {
-    private class Site(val line: Int, val context: String?)
-
-    private val found = LinkedHashMap<Pair<String, EdgeKind>, Pair<Target, MutableList<Site>>>()
+    private val found = FoundCalls()
     private val unresolved = mutableListOf<UnresolvedCall>()
     private val library = LinkedHashSet<String>()
 
     fun result() = Outgoing(
-        edges = found.entries.mapIndexed { i, (key, value) ->
-            val (target, sites) = value
-            // An arrow only carries a condition when none of its calls run without one.
-            val context = if (sites.any { it.context == null }) null else sites.first().context
-            OutgoingEdge(target, key.second, i + 1, context, sites.map { CallSite(it.line) })
-        },
+        edges = found.edges(),
         unresolved = unresolved,
         libraryCalls = library.toList(),
     )
@@ -202,7 +194,7 @@ private class KotlinCallCollector(private val member: CodeMember, private val in
     }
 
     private fun record(target: Target, kind: EdgeKind, at: KtElement, context: String?) {
-        found.getOrPut(target.id to kind) { target to mutableListOf() }.second += Site(lineOf(at), context ?: contextOf(at))
+        found.add(target, kind, at, context ?: contextOf(at))
     }
 
     private fun unresolved(call: KtElement) {

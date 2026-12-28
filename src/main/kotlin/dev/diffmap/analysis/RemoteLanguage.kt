@@ -77,7 +77,7 @@ internal class RemoteClass(
 /**
  * [tokens], [bodyTokens], [facts] and [code] are only filled in by [RemoteLanguage.read]. The [hash] is always there and is the same
  * whichever question it answers. [reasons] say why to look hard at the code itself, and [entryLabel] what a flow that
- * starts here is called.
+ * starts here is called. [hasBody] is false for what is only declared, as in an interface.
  */
 @Serializable
 internal class RemoteMember(
@@ -85,7 +85,7 @@ internal class RemoteMember(
     override val hash: String, override val returns: String? = null, val reasons: List<String> = emptyList(), val entryLabel: String? = null,
     val facts: RemoteFacts? = null,
     override val tokens: List<String> = emptyList(), override val bodyTokens: List<String> = emptyList(), val code: String = "",
-    override val declared: List<String> = listOf(signature),
+    override val declared: List<String> = listOf(signature), val hasBody: Boolean = true,
 ) : MemberVersion
 
 /**

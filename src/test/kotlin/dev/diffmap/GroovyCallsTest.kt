@@ -79,6 +79,24 @@ class GroovyCallsTest : JavaCodeInsightFixtureTestCase() {
         assertEquals(listOf("one()", "two()"), callers(languageOf(file)!!.classesIn(file).single().members.first()).sorted())
     }
 
+    fun `test every call keeps its own place`() {
+        val file = add("Twice.groovy", "class Twice { def f(n) { one(); two(); if (n) { one() } }\n def one() { }\n def two() { } }")
+        val java = add("Again.java", "class Again { void f(boolean n) { one(); two(); if (n) one(); } void one() { } void two() { } }")
+        val kotlin = add("Thrice.kt", "class Thrice { fun f(n: Boolean) { one(); two(); if (n) one() }\n fun one() { }\n fun two() { } }")
+        for (found in listOf(outgoing(file, "f").edges, outgoing(java, "f").edges, outgoing(kotlin, "f").edges)) placesOf(found)
+        // What one call may lead to shares its place.
+        add("Open.java", "class Open { void go(long n) { } void go(String s) { } void stop() { } }")
+        val open = outgoing(add("O.groovy", "class O { def f(Open open, x) { open.go(x); open.stop() } }"), "f").edges
+        assertEquals(listOf("go 1", "go 1", "stop 2"), open.flatMap { edge -> edge.callSites.map { "${edge.target.id.substringAfter('#').substringBefore('(')} ${it.order}" } }.sorted())
+    }
+
+    private fun placesOf(found: List<dev.diffmap.analysis.OutgoingEdge>) {
+        assertEquals(
+            listOf("1 one", "2 two", "3 one if"),
+            found.flatMap { edge -> edge.callSites.map { site -> listOfNotNull(site.order, edge.target.id.substringAfterLast('#').substringBefore('('), site.context).joinToString(" ") } }.sorted(),
+        )
+    }
+
     private fun add(name: String, code: String): PsiFile = myFixture.addFileToProject("a/$name", "package a${if (name.endsWith("java")) ";" else ""}\n$code")
 
     private fun find(file: PsiFile, name: String, at: Int = 0): CodeMember = languageOf(file)!!.classesIn(file).flatMap { it.members }
