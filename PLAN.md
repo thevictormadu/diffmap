@@ -928,7 +928,8 @@ Each is its own commit. They come before step 2 of the walk.
   when to show an open or a closed hand, and the plugin sets it with two small pictures of its own. They are drawn in code, sharp on fine
   screens, and white with a dark edge. The real cursor was read in both IDEA versions at each step: pressing, dragging, releasing, Escape
   and losing the focus. The other cursors of the page are all on the browser's list. IDEA 2025.3.1 shows none of those, with or without this change.
-- [ ] **Move the map by dragging an empty part of it.**
+- [x] **Move the map by dragging an empty part of it.** No key and no click before it. The inside of a group counts as empty, and its header does not.
+  A press that moves less than 4 pixels is still a click. Space still moves the map from anywhere, and Shift still zooms to an area.
 - [ ] **Say what a plus found when the View menu hides it.**
 
 ## Testing, risks and open decisions

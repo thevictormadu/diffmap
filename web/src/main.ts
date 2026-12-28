@@ -2,7 +2,7 @@ import { drawEdge, drawMap, drawNames, endRingOf, lineOf, outlineOf } from './dr
 import { nextBox, type Direction } from './keys';
 import { placeNames } from './names';
 import { noteFor, Popup } from './popup';
-import { layoutMap, type Layout, type PlacedEdge, type Rect, type TextStyle } from './layout';
+import { HEADER, layoutMap, type Layout, type PlacedEdge, type Rect, type TextStyle } from './layout';
 import { routeCounted } from './routes';
 import type { Placement } from './placement';
 import type { Picture } from './picture';
@@ -518,6 +518,13 @@ const drags = new Drags(map, zoomButtons.querySelector('[data-area]')!, {
     pointAt(null);
   },
   zoomTo,
+  // The inside of an open group holds nothing itself. Its header does.
+  isEmpty: (event) => {
+    const target = event.target as Element;
+    if (target.closest('.member, .class, .file, .edge, .button, .name-of, .collapsed')) return false;
+    const group = target.closest('.group');
+    return !group || event.clientY - boxOf(group).top > HEADER * scale;
+  },
   hand: (hand) => send({ type: 'hand', hand: hand ?? null }),
   // For the keyboard, what resting the pointer does.
   tapped: () => {

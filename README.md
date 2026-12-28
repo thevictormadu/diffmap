@@ -25,7 +25,7 @@ If you have Code Map, as DiffMap was called before, uninstall it first. The IDE 
 | Zoom | Pinch, or hold Cmd or Ctrl and scroll. The buttons at the bottom right do the same |
 | Read a name that is cut off | Hover over it. Names keep their size at every zoom, so long ones are shortened |
 | Zoom to an area | Hold Shift and drag over it, or use the button with the dashed frame |
-| Move the map | Scroll, or click the map once, then hold Space and drag |
+| Move the map | Scroll, or drag an empty part of it. To drag from anywhere, click the map once, then hold Space |
 | Open the code | Double-click a method, or click an arrow to go to the call. One click only selects |
 | See more options | Right-click a box |
 | Follow one request | Choose it under **All flows**. Only its steps are shown. **Show whole map** below the map goes back, and the eye button can keep the rest in view, dimmed |

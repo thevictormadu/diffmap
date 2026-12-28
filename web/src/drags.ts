@@ -2,6 +2,8 @@ import { areaBetween, type Area, type Point } from './zoom';
 
 /** How long Space can be held and still count as a tap. */
 const TAP = 400;
+/** How far the pointer moves, in pixels, before pressing an empty part becomes a drag and is no longer a click. */
+const DRAG = 4;
 
 interface Actions {
   /** Space was tapped, and nothing was dragged. */
@@ -9,12 +11,14 @@ interface Actions {
   zoomTo(area: Area): void;
   /** The IDE has to show the hand, because its browser cannot. */
   hand(hand: 'open' | 'closed' | undefined): void;
+  /** Whether there is nothing under the pointer that could be clicked. */
+  isEmpty(event: PointerEvent): boolean;
   /** A drag begins. */
   started(): void;
 }
 
 /**
- * Holding Space and dragging moves the map. Holding Shift, or pressing the button first, and dragging zooms to an area.
+ * Dragging an empty part of the map moves it. Holding Space and dragging does that anywhere. Holding Shift, or pressing the button first, and dragging zooms to an area.
  * Neither is a click on what is under the pointer.
  */
 export class Drags {
@@ -24,6 +28,9 @@ export class Drags {
   private armed = false;
   private drag: { kind: 'move' | 'area'; pointer: number; from: Point; to: Point; scroll: Point } | undefined;
   private swallow = false;
+  /** Pressed on an empty part, which may still become a click. */
+  private pressed: { pointer: number; at: Point } | undefined;
+  private overEmpty = false;
   private hand: 'open' | 'closed' | undefined;
 
   constructor(private readonly map: HTMLElement, private readonly button: HTMLElement, private readonly actions: Actions) {
@@ -32,9 +39,19 @@ export class Drags {
     document.body.append(this.frame);
     // Before anything else on the map sees them.
     map.addEventListener('pointerdown', (event) => this.down(event), true);
+    // The browser would start to select text, and scroll by itself when the pointer leaves the panel.
+    map.addEventListener('mousedown', (event) => {
+      if (!this.pressed) return;
+      event.preventDefault();
+      map.focus();
+    }, true);
     map.addEventListener('pointermove', (event) => this.move(event), true);
     map.addEventListener('pointerup', (event) => this.up(event), true);
     map.addEventListener('pointercancel', () => this.stop(), true);
+    map.addEventListener('pointerleave', () => {
+      this.overEmpty = false;
+      this.look();
+    });
     map.addEventListener('click', (event) => {
       if (this.swallow) event.stopImmediatePropagation();
       this.swallow = false;
@@ -74,15 +91,25 @@ export class Drags {
   private down(event: PointerEvent): void {
     this.swallow = false;
     const kind = event.button !== 0 ? undefined : this.space ? 'move' : event.shiftKey || this.armed ? 'area' : undefined;
-    if (!kind || onScrollbar(this.map, event)) return;
+    this.pressed = undefined;
+    if (onScrollbar(this.map, event)) return;
+    const at = { x: event.clientX, y: event.clientY };
+    if (!kind) {
+      if (event.button === 0 && this.actions.isEmpty(event)) this.pressed = { pointer: event.pointerId, at };
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
     this.map.focus();
-    this.swallow = true;
     if (this.space) this.space.dragged = true;
-    const at = { x: event.clientX, y: event.clientY };
-    this.drag = { kind, pointer: event.pointerId, from: at, to: at, scroll: { x: this.map.scrollLeft, y: this.map.scrollTop } };
-    this.map.setPointerCapture(event.pointerId);
+    this.begin(kind, event.pointerId, at);
+  }
+
+  private begin(kind: 'move' | 'area', pointer: number, at: Point): void {
+    this.pressed = undefined;
+    this.swallow = true;
+    this.drag = { kind, pointer, from: at, to: at, scroll: { x: this.map.scrollLeft, y: this.map.scrollTop } };
+    this.map.setPointerCapture(pointer);
     this.actions.started();
     this.look();
   }
@@ -93,7 +120,19 @@ export class Drags {
       this.shift = event.shiftKey;
       this.look();
     }
+    const { pressed } = this;
+    if (pressed && !(event.buttons & 1)) this.pressed = undefined; // Released outside the window.
+    else if (pressed && pressed.pointer === event.pointerId && Math.hypot(event.clientX - pressed.at.x, event.clientY - pressed.at.y) >= DRAG) {
+      this.begin('move', pressed.pointer, pressed.at);
+    }
     const { drag } = this;
+    if (!drag && event.buttons === 0) {
+      const overEmpty = !onScrollbar(this.map, event) && this.actions.isEmpty(event);
+      if (overEmpty !== this.overEmpty) {
+        this.overEmpty = overEmpty;
+        this.look();
+      }
+    }
     if (drag) {
       drag.to = { x: event.clientX, y: event.clientY };
       if (drag.kind === 'move') this.map.scrollTo(drag.scroll.x + drag.from.x - drag.to.x, drag.scroll.y + drag.from.y - drag.to.y);
@@ -103,6 +142,7 @@ export class Drags {
   }
 
   private up(event: PointerEvent): void {
+    this.pressed = undefined;
     const { drag } = this;
     if (!drag || event.pointerId !== drag.pointer) return;
     event.stopImmediatePropagation();
@@ -122,6 +162,7 @@ export class Drags {
   private stop(): void {
     const pointer = this.drag?.pointer;
     this.drag = undefined;
+    this.pressed = undefined;
     this.armed = false;
     if (pointer !== undefined && this.map.hasPointerCapture(pointer)) this.map.releasePointerCapture(pointer);
     this.look();
@@ -129,7 +170,7 @@ export class Drags {
 
   private look(): void {
     const { classList } = this.map;
-    const moving = this.drag ? this.drag.kind === 'move' : this.space !== undefined;
+    const moving = this.drag ? this.drag.kind === 'move' : this.space !== undefined || (this.overEmpty && !this.busy);
     classList.toggle('dragging', this.drag !== undefined || this.busy);
     classList.toggle('hand', moving);
     classList.toggle('grabbing', this.drag?.kind === 'move');
