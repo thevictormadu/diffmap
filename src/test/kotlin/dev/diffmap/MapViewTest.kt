@@ -5,6 +5,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.awt.RelativePoint
 import dev.diffmap.model.Status
 import dev.diffmap.ui.MapEvents
+import dev.diffmap.view.PictureWalk
 import dev.diffmap.view.GroupBy
 import dev.diffmap.view.Grouping
 import dev.diffmap.view.Picture
@@ -102,6 +103,23 @@ class MapViewTest : BasePlatformTestCase() {
         val row = view.tree.selectionRows!!.single()
         val shown = view.tree.cellRenderer.getTreeCellRendererComponent(view.tree, view.tree.getPathForRow(row).lastPathComponent, false, false, false, row, false)
         assertEquals("<html>AI explanation (Fake): a &lt; b<br>placeOrder()", (shown as javax.swing.JComponent).toolTipText)
+    }
+
+    fun `test a walk is shown in the tree`() {
+        val picture = picture()
+        val edge = picture.edges.first { e -> picture.members.any { it.id == e.from } && picture.members.any { it.id == e.to } }
+        val view = TreeMapView(Recorder())
+        Disposer.register(testRootDisposable, view)
+        view.show(picture.copy(walk = PictureWalk(listOf(edge.from, edge.to), listOf(edge.id))), fresh = true)
+        for (id in listOf(edge.from, edge.to)) {
+            view.select(id)
+            val entry = (view.tree.selectionPath!!.lastPathComponent as DefaultMutableTreeNode).userObject as TreeMapView.Entry
+            assertFalse("the method itself, not a call of it: ${entry.text}", entry.text.startsWith("calls "))
+            assertTrue(entry.detail, entry.onWay && entry.detail.startsWith("on the way"))
+        }
+        val marked = (view.tree.model.root as DefaultMutableTreeNode).depthFirstEnumeration().toList()
+            .mapNotNull { (it as DefaultMutableTreeNode).userObject as? TreeMapView.Entry }.filter { it.onWay }
+        assertEquals("both methods and the call between them", 3, marked.size)
     }
 
     fun `test a click in the tree selects a method and a double-click opens it`() {

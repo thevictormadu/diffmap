@@ -113,7 +113,8 @@ class TreeMapView(private val events: MapEvents) : MapView {
 
     override fun select(id: String) {
         val node = TreeUtil.treeNodeTraverser(treeModel.root as DefaultMutableTreeNode).filterIsInstance<DefaultMutableTreeNode>()
-            .firstOrNull { node -> (node.userObject as? Entry)?.let { it.id == id || it.fileId == id } == true } ?: return
+            .filter { node -> (node.userObject as? Entry)?.let { it.id == id || it.fileId == id } == true }
+            .minByOrNull { node -> (node.userObject as Entry).call } ?: return
         TreeUtil.selectPath(tree, TreeUtil.getPathFromRoot(node))
     }
 
@@ -127,6 +128,8 @@ class TreeMapView(private val events: MapEvents) : MapView {
         val fileId: String? = null,
         /** On the way of a walk. */
         val onWay: Boolean = false,
+        /** A line that only names what is called, which has a place of its own. */
+        val call: Boolean = false,
     )
 
     private class EntryRenderer : ColoredTreeCellRenderer() {
@@ -154,12 +157,13 @@ internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
     val members = picture.members.associateBy { it.id }
     val classes = picture.classes.associateBy { it.id }
     val way = picture.walk?.path.orEmpty().toSet()
+    val walked = picture.walk?.edges.orEmpty().toSet()
     val names = picture.groups.associate { it.id to it.name } + picture.files.associate { it.id to it.name } + classes.mapValues { it.value.named() } +
         members.mapValues { "${classes.getValue(it.value.classId).named()}.${it.value.label}" }
 
     fun calls(id: String) = picture.edges.filter { it.from == id }.map { edge ->
         val detail = listOfNotNull("possible".takeIf { edge.certainty == Certainty.POSSIBLE }, "×${edge.count}".takeIf { edge.count > 1 })
-        node(TreeMapView.Entry("calls ${names.getValue(edge.to)}", detail.joinToString(", "), edge.to, listOfNotNull(edge.explanation?.sentence(), members[edge.to]?.hover()).joinToString("\n").ifEmpty { null }, hasMenu = edge.to in members || edge.to in classes))
+        node(TreeMapView.Entry("calls ${names.getValue(edge.to)}", detail.joinToString(", "), edge.to, listOfNotNull(edge.explanation?.sentence(), members[edge.to]?.hover()).joinToString("\n").ifEmpty { null }, hasMenu = edge.to in members || edge.to in classes, onWay = edge.id in walked, call = true))
     }
 
     fun methodNode(member: PictureMember) =
