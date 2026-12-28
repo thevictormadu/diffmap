@@ -94,15 +94,22 @@ data class PictureMember(
     val canWalk: Boolean = false,
 )
 
-/** The [label] takes the place of the plus. [text] says what is hidden and why, and [names] which. With [shown], a click hides them again. */
+/**
+ * What stands next to a method in place of the plus, with the [count]. [label] and [text] say it in words, for places that can only show
+ * plain text, and [groups] has the same in parts. With [shown], a click hides them again.
+ */
 @Serializable
-data class PictureHidden(val label: String, val text: String, val names: String, val shown: Boolean)
+data class PictureHidden(val label: String, val text: String, val count: Int, val groups: List<HiddenGroup>, val shown: Boolean)
 
-/** Written by the AI tool [provider], and always labelled so by [title]. */
+/** `4 fields` and `hidden in View`, with the names of the first ones and how many [more] there are. */
+@Serializable
+data class HiddenGroup(val what: String, val why: String, val names: List<String>, val more: Int)
+
+/** Written by the AI tool [provider]. The map shows that with its logo or name, and [title] says it in words. [text] and [warning] can have code in backticks. */
 @Serializable
 data class PictureExplanation(val title: String, val text: String, val warning: String?, val provider: String) {
     /** For places that can only show plain text. */
-    fun sentence() = "$title ($provider): $text" + warning?.let { "\nAI warning: $it" }.orEmpty()
+    fun sentence() = ("$title ($provider): $text" + warning?.let { "\nAI warning: $it" }.orEmpty()).replace("`", "")
 }
 
 /** A short word after the name, or on its own line below it when [kind] is `flag`. One with an [action] can be clicked. */

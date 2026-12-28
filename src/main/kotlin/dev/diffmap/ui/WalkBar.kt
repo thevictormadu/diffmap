@@ -167,7 +167,7 @@ internal fun DiffMapService.walkCard(): WalkCard? {
         options = walking.options.mapIndexed { i, (id, name) -> Crumb(if (i < 9) "${i + 1}. $name" else name, name, id) },
         buttons = if (lookingUp) cancelOnly() else Press.entries.map { WalkButton(it.name, "${it.text}: ${it.does.replaceFirstChar(Char::lowercase)} (${it.keyName})", it.enabled(walking)) },
         following = followsInEditor,
-        explanation = explanationOf(stop.id)?.sentence(),
+        explanation = explanationOf(stop.id),
         waiting = lookingUp,
     )
 }

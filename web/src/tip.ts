@@ -18,8 +18,8 @@ export class Tip {
   private opening: number | undefined;
   private over: Element | undefined;
 
-  /** `hasPopup` tells which boxes open the pop-up, which says more. */
-  constructor(hasPopup: (id: string) => boolean) {
+  /** `hasPopup` tells which boxes open the pop-up, which says more. `inParts` gives a tooltip that is more than a line of text. */
+  constructor(hasPopup: (id: string) => boolean, private readonly inParts: (part: Element) => HTMLElement[] | undefined) {
     this.element.id = 'tip';
     this.element.hidden = true;
     this.element.setAttribute('aria-hidden', 'true');
@@ -47,7 +47,9 @@ export class Tip {
 
   private open(text: string, near: DOMRect): void {
     if (!this.over?.isConnected) return this.close();
-    this.element.textContent = text;
+    const parts = this.inParts(this.over);
+    this.element.classList.toggle('parts', parts !== undefined);
+    this.element.replaceChildren(...(parts ?? [text]));
     this.element.hidden = false;
     const { offsetWidth: width, offsetHeight: height } = this.element;
     const gap = 6;

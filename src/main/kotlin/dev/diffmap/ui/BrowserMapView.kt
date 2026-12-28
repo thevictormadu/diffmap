@@ -10,6 +10,7 @@ import com.intellij.ui.components.ZoomableViewport
 import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.ui.jcef.JBCefJSQuery
+import dev.diffmap.explain.providers.PROVIDERS
 import dev.diffmap.view.Picture
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
@@ -131,6 +132,7 @@ class BrowserMapView(private val events: MapEvents) : MapView {
             is FromPage.Ready -> {
                 ready = true
                 sendTheme()
+                send(ToPage.ShowLogos(PROVIDERS.mapNotNull { tool -> tool.logo?.let { tool.name to it } }.toMap()))
                 picture?.let { send(ToPage.ShowPicture(it, fresh = true)) }
                 selection?.let { send(ToPage.Select(it)) }
                 offer?.let { send(ToPage.ShowOffer(it)) }

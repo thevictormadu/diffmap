@@ -5,6 +5,7 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.jcef.JBCefApp
 import dev.diffmap.view.Picture
+import dev.diffmap.view.PictureExplanation
 import kotlinx.serialization.Serializable
 import javax.swing.JComponent
 
@@ -34,7 +35,7 @@ interface MapView : Disposable {
 @Serializable
 data class WalkCard(
     val way: List<Crumb>, val place: String, val notEntered: Int, val details: String, val options: List<Crumb>, val buttons: List<WalkButton>,
-    val following: Boolean, val explanation: String?, val waiting: Boolean = false,
+    val following: Boolean, val explanation: PictureExplanation?, val waiting: Boolean = false,
 )
 
 /** One name on a card. [id] is what a click on it sends back, or null when there is nothing to click. */

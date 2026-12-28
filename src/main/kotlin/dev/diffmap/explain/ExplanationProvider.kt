@@ -8,6 +8,9 @@ interface ExplanationProvider {
     val id: String
     val name: String
 
+    /** The shape of the tool's logo, as SVG path data in a box of 24 by 24. It stands for the [name] where there is little room. */
+    val logo: String? get() = null
+
     /** Whether the developer has to write the arguments. */
     val takesArguments: Boolean get() = false
 

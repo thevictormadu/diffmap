@@ -2,6 +2,7 @@ import { drawBulb, drawEdge, drawMap, drawNames, endRingOf, lineOf, outlineOf } 
 import { nextBox, type Direction } from './keys';
 import { placeNames } from './names';
 import { noteFor, Popup } from './popup';
+import { hiddenTip, useLogos } from './prose';
 import { Tip } from './tip';
 import { HEADER, callsOf, layoutMap, type Layout, type PlacedEdge, type Rect, type TextStyle } from './layout';
 import { routeCounted } from './routes';
@@ -16,6 +17,7 @@ interface Theme { dark: boolean; colors: Record<string, string>; fontFamily: str
 /** Mirrors `Messages.kt`. */
 type FromPlugin =
   | { type: 'theme'; theme: Theme }
+  | { type: 'logos'; logos: Record<string, string> }
   | { type: 'picture'; picture: Picture; fresh: boolean }
   | { type: 'select'; id: string }
   | { type: 'offer'; offer: Offer | null }
@@ -438,7 +440,13 @@ function select(id: string, center: boolean): void {
 }
 
 const popup = new Popup((id) => (shown ? noteFor(shown, id) : undefined));
-const tip = new Tip((id) => shown !== undefined && noteFor(shown, id) !== undefined);
+const tip = new Tip((id) => shown !== undefined && noteFor(shown, id) !== undefined, (part) => {
+  const direction = part.getAttribute('data-hidden');
+  const id = part.closest<SVGGElement>('.member')?.dataset['id'];
+  const member = direction === null ? undefined : shown?.members.find((m) => m.id === id);
+  const hidden = direction === 'callers' ? member?.hiddenCallers : member?.hiddenCallees;
+  return hidden ? hiddenTip(hidden, direction === 'callers') : undefined;
+});
 
 /**
  * Pointing at an arrow marks it and the boxes at its ends. The arrows that stood out until then step back, because there is
@@ -658,6 +666,7 @@ const diffMap = {
   },
   receive(message: FromPlugin): void {
     if (message.type === 'theme') applyTheme(message.theme);
+    else if (message.type === 'logos') useLogos(message.logos);
     else if (message.type === 'picture') void show(message.picture, message.fresh);
     else if (message.type === 'offer') {
       offer = message.offer;

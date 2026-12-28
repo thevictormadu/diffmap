@@ -41,7 +41,7 @@ If you have Code Map, as DiffMap was called before, uninstall it first. The IDE 
 | Hide tests or fields, or change the grouping | The eye button above the map |
 | Find a name | The magnifying glass above the map |
 | Add callers or callees | Click **+** on a method. If nothing appears, a message says why |
-| See what the eye button hides next to a method | Point at the method and click its `2 hidden` label. It shows them for that method only, and **Hide 2** hides them again |
+| See what the eye button hides next to a method | Point at the method and click the circled plus with a number on its upper edge. It shows them for that method only, and the circled minus hides them again. A plus without a number looks for more in the code |
 | Keep track of a review | Tick methods as you go. A tick clears when that method's code changes |
 
 A circled I marks an interface and a circled A an abstract class. A solid arrow is a certain call. A dashed one is possible, such as a call through an interface.
@@ -60,7 +60,7 @@ Then rest on a method or an arrow to read what it does.
 - Before anything is sent for the first time, you see exactly what it is and have to agree.
 - Paths you exclude under **Settings > Tools > DiffMap** are never sent. The list starts empty, so fill it in first.
 - Obvious secrets are masked, but not every kind can be recognised.
-- AI text is always labelled, can be wrong, and never adds or changes an arrow.
+- AI text always carries the logo or name of the tool that wrote it, can be wrong, and never adds or changes an arrow.
 
 Without explanations, the plugin makes no network requests. [PRIVACY.md](PRIVACY.md) says what is sent and what is kept.
 

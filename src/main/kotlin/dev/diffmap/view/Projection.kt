@@ -401,13 +401,23 @@ private class Projector(
         val shown = revealedFor[around].orEmpty().filter { it in fileOf && !(options.tests || !fileOf.getValue(it).test) || it in allBefore || it in allIdle || members[it]?.let(::kindIsOn) == false }
         val ids = hidden.ifEmpty { shown }
         if (ids.isEmpty()) return null
-        val names = ids.take(MAX_NAMES).joinToString("\n") { nameOf(it) } + if (ids.size > MAX_NAMES) "\nand ${ids.size - MAX_NAMES} more" else ""
-        val words = (if (around.callers) "Called by " else "Calls ") + hiddenInWords(ids)
-        return PictureHidden(if (hidden.isEmpty()) "Hide ${ids.size}" else "${ids.size} hidden", words + (if (hidden.isEmpty()) ". Shown for this method only" else ""), names, shown = hidden.isEmpty())
+        val reasons = whyHidden(ids)
+        val words = (if (around.callers) "Called by " else "Calls ") + reasons.joinToString("; ") { it.what + (if (it.why.startsWith("hidden")) ", " else " ") + it.why }
+        var room = MAX_NAMES
+        val groups = reasons.map { (what, why, some) ->
+            val named = some.take(room).also { room -= it.size }
+            HiddenGroup(what, why, named.map(::nameOf), some.size - named.size)
+        }
+        return PictureHidden(
+            if (hidden.isEmpty()) "Hide ${ids.size}" else "${ids.size} hidden", words + (if (hidden.isEmpty()) ". Shown for this method only" else ""),
+            ids.size, groups, shown = hidden.isEmpty(),
+        )
     }
 
-    /** `1 constructor and 2 fields, hidden in View`. Each is counted once, under the first thing that hides it. */
-    private fun hiddenInWords(ids: List<String>): String {
+    private data class Reason(val what: String, val why: String, val ids: List<String>)
+
+    /** `1 constructor and 2 fields`, `hidden in View`. Each is counted once, under the first thing that hides it. */
+    private fun whyHidden(ids: List<String>): List<Reason> {
         fun kinds(some: List<String>, before: String = "") = some.groupingBy { members[it]?.kind?.name?.lowercase() ?: "class" }.eachCount().toSortedMap().map { (kind, n) -> count(n, before + kind) }
             .let { if (it.size < 2) it.joinToString() else it.dropLast(1).joinToString(", ") + " and " + it.last() }
         val (tests, others) = ids.partition { !options.tests && fileOf.getValue(it).test }
@@ -416,12 +426,12 @@ private class Projector(
         val (old, later) = rest.partition { it in allBefore }
         val (unchanged, notInFlow) = later.partition { it in allIdle }
         return listOfNotNull(
-            kindOff.takeIf { it.isNotEmpty() }?.let { kinds(it) + ", hidden in View" },
-            tests.takeIf { it.isNotEmpty() }?.let { kinds(it) + " in test files, hidden in View" },
-            old.takeIf { it.isNotEmpty() }?.let { kinds(it) + " left out by Since My Last Review" },
-            unchanged.takeIf { it.isNotEmpty() }?.let { (if (aboutChanges) kinds(it, "unchanged ") else count(it.size, "unchanged caller")) + ", hidden in View" },
-            notInFlow.takeIf { it.isNotEmpty() }?.let { kinds(it) + " not in this flow" },
-        ).joinToString("; ")
+            kindOff.takeIf { it.isNotEmpty() }?.let { Reason(kinds(it), "hidden in View", it) },
+            tests.takeIf { it.isNotEmpty() }?.let { Reason(kinds(it) + " in test files", "hidden in View", it) },
+            old.takeIf { it.isNotEmpty() }?.let { Reason(kinds(it), "left out by Since My Last Review", it) },
+            unchanged.takeIf { it.isNotEmpty() }?.let { Reason(if (aboutChanges) kinds(it, "unchanged ") else count(it.size, "unchanged caller"), "hidden in View", it) },
+            notInFlow.takeIf { it.isNotEmpty() }?.let { Reason(kinds(it), "not in this flow", it) },
+        )
     }
 
     /** Existing members that call something on the map while nothing on the map calls them. */

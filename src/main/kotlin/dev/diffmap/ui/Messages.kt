@@ -12,6 +12,11 @@ sealed interface ToPage {
     @SerialName("theme")
     data class ThemeChanged(val theme: MapTheme) : ToPage
 
+    /** The logos of the AI tools by their names, as SVG path data. */
+    @Serializable
+    @SerialName("logos")
+    data class ShowLogos(val logos: Map<String, String>) : ToPage
+
     /** [fresh] starts a new map. Otherwise every file keeps its place. */
     @Serializable
     @SerialName("picture")

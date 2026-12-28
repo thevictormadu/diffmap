@@ -1,3 +1,4 @@
+import { plain } from './prose';
 import ELK from 'elkjs/lib/elk.bundled.js';
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
 import { betweenRoom, layoutBetween } from './between';
@@ -481,8 +482,8 @@ function nearLines(m: PictureMember, measure: Measure): { text: string; kind: Pl
     (text ? wrap(text, measure, room ? NEAR_WIDTH - BULB_ROOM : NEAR_WIDTH).map((part, i, all) => ({ text: part, kind, ...(room && i === all.length - 1 ? { room } : {}) })) : []);
   const { inOut, explanation } = m;
   return [
-    ...lines(inOut, 'in-out', !explanation), ...lines(explanation?.title, 'ai-title', true), ...lines(explanation?.text, 'ai'),
-    ...lines(explanation?.warning && `Warning: ${explanation.warning}`, 'ai'),
+    ...lines(inOut, 'in-out', !explanation), ...lines(explanation?.title, 'ai-title', true), ...lines(explanation && plain(explanation.text), 'ai'),
+    ...lines(explanation?.warning && `Warning: ${plain(explanation.warning)}`, 'ai'),
   ];
 }
 

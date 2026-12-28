@@ -1,3 +1,6 @@
+import type { Explanation } from './picture';
+import { element, explained } from './prose';
+
 /** Mirrors `WalkCard` in `MapView.kt`. */
 export interface Crumb { name: string; tip: string; id: string | null }
 export interface WalkCard {
@@ -8,7 +11,7 @@ export interface WalkCard {
   options: Crumb[];
   buttons: { press: string; tip: string; enabled: boolean }[];
   following: boolean;
-  explanation: string | null;
+  explanation: Explanation | null;
   /** The next stop is still being looked up. */
   waiting: boolean;
 }
@@ -22,13 +25,6 @@ const ICONS: Record<string, string> = {
   END: 'M4 4l8 8M12 4l-8 8',
   follow: 'M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5',
 };
-
-function element(tag: string, attributes: Record<string, string>, ...content: (Node | string)[]): HTMLElement {
-  const made = document.createElement(tag);
-  for (const [name, value] of Object.entries(attributes)) made.setAttribute(name, value);
-  made.append(...content);
-  return made;
-}
 
 /** The controls of a walk, which float over the map beside the zoom buttons. `press` is told what was clicked. */
 export class WalkControls {
@@ -68,7 +64,7 @@ export class WalkControls {
       ...(way.length > 0 ? [element('div', { class: 'way' }, ...way)] : []),
       element('div', { class: 'place', 'data-tip': card.details, 'aria-live': 'polite' }, place),
       ...(card.options.length > 0 && !card.waiting ? [element('div', { class: 'options' }, ...card.options.map((option) => link('choose', option)))] : []),
-      ...(card.explanation ? [element('div', { class: 'explained' }, card.explanation)] : []),
+      ...(card.explanation ? [explained(card.explanation)] : []),
       element('div', { class: 'keys' }, ...buttons),
     ];
   }

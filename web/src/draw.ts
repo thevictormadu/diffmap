@@ -1,6 +1,6 @@
 import { BUTTON, HEADER, NOTE, ROW, callsOf, callsText, leadRoom, tickRoom, type Layout, type PlacedCalls, type PlacedEdge, type PlacedLine, type PlacedMember, type Point, type Rect } from './layout';
 import { type NameKind, type PlacedName } from './names';
-import type { Hidden, Picture, PictureClass, Status } from './picture';
+import type { Hidden, Picture, PictureClass, PictureMember, Status } from './picture';
 
 type Attributes = Record<string, string | number>;
 
@@ -42,13 +42,19 @@ const aiMark = (x: number, y: number, attributes: Attributes = {}) =>
   svg('g', { class: 'ai-mark', transform: `translate(${x} ${y})`, ...attributes },
     svg('path', { d: 'M0 -8 Q1.3 -1.3 8 0 Q1.3 1.3 0 8 Q-1.3 1.3 -8 0 Q-1.3 -1.3 0 -8 z' }));
 
+/** How wide the count of what is hidden next to a method is. */
+const countWidth = (hidden: Hidden) => String(hidden.count).length * 6.5 + 22;
+/** The count of hidden calls is at the right end of the upper edge, where the calls leave. The mark or bulb and the walk move left of it. */
+const countRoom = (member: PictureMember) => (member.moreCallees || !member.hiddenCallees ? 0 : countWidth(member.hiddenCallees) + 2);
+
 /**
  * Offers to explain the view. It takes the place of the mark: on the edge of the box, or from close by where the explanation will be.
  * So it covers nothing, and there is never one with the other.
  */
-export function drawBulb({ x, y, width, lines }: Rect & { lines: PlacedLine[] }, text: string): SVGGElement {
+export function drawBulb({ member, x, y, width, lines }: Rect & { member: PictureMember; lines: PlacedLine[] }, text: string): SVGGElement {
   const line = lines.find((l) => l.room);
-  return svg('g', { class: 'button bulb', 'data-explain': '', transform: line ? `translate(${x + width - 14} ${line.y + 6})` : `translate(${x + width - 16} ${y - 2})` },
+  const end = x + width - countRoom(member);
+  return svg('g', { class: 'button bulb', 'data-explain': '', transform: line ? `translate(${x + width - 14} ${line.y + 6})` : `translate(${end - 16} ${y - 2})` },
     svg('desc', {}, text),
     svg('circle', { r: 9, class: 'hit' }),
     svg('path', { transform: 'scale(.85)', d: 'M-2.4 4 V3 C-2.4 1.8 -4.8 .6 -4.8 -2.6 A4.8 4.8 0 0 1 4.8 -2.6 C4.8 .6 2.4 1.8 2.4 3 V4 Z M-2 5.4 H2 V6.8 H-2 Z' }));
@@ -227,18 +233,25 @@ function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember):
       svg('desc', {}, (direction === 'callers' ? 'Show what calls this' : 'Show what this calls') + hiddenNote(direction === 'callers' ? member.hiddenCallers : member.hiddenCallees)),
       svg('circle', { cx, cy: y + height / 2, r: 7 }),
       svg('path', { d: `M${cx - 3.5} ${y + height / 2} h7 M${cx} ${y + height / 2 - 3.5} v7` }));
-  /** In place of the plus when there is nothing more to find, only something hidden. */
+  /**
+   * In place of the plus when there is nothing more to find, only something hidden: a plus or a minus in a circle, and how many.
+   * It is on the upper edge and within the width of the box, because arrows leave and arrive at the sides.
+   */
   const hidden = (direction: 'callers' | 'callees', what: Hidden) => {
-    const wide = what.label.length * 5.5 + 12;
-    const left = direction === 'callers' ? x - wide + 6 : x + width - 6;
+    const wide = countWidth(what);
+    const left = direction === 'callers' ? x + 4 : x + width - 4 - wide;
+    const middle = y - 3;
     return svg('g', { class: 'button more hidden-count', 'data-hidden': direction },
-      svg('desc', {}, `${what.text}\n${what.names}\n${what.shown ? 'Click to hide them again' : 'Click to show them'}`),
-      svg('rect', { x: left, y: y + height / 2 - 8, width: wide, height: 16, rx: 8 }),
-      svg('text', { x: left + wide / 2, y: y + height / 2 + 3.5, 'text-anchor': 'middle' }, what.label));
+      svg('desc', {}, `${what.text}. ${what.shown ? 'Click to hide them again' : 'Click to show them'}`),
+      svg('rect', { x: left, y: middle - 8, width: wide, height: 16, rx: 8 }),
+      svg('circle', { cx: left + 9, cy: middle, r: 5 }),
+      svg('path', { d: `M${left + 6.5} ${middle} h5${what.shown ? '' : ` M${left + 9} ${middle - 2.5} v5`}` }),
+      svg('text', { x: left + 17, y: middle + 3.75 }, String(what.count)));
   };
   const side = (direction: 'callers' | 'callees', canFindMore: boolean, what: Hidden | null | undefined, cx: number) =>
     canFindMore ? [more(direction, cx)] : what ? [hidden(direction, what)] : [];
   const box: Rect = { x, y, width, height };
+  const end = x + width - countRoom(member);
   const isRow = typeof member.folded === 'boolean';
   return svg('g', {
     class: `member nav ${statusClass(member.status)}${member.reviewed ? ' reviewed' : ''}${isRow ? ' fold' : ''}`, 'data-id': member.id, role: 'button',
@@ -253,8 +266,8 @@ function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember):
       svg('text', { x: tag.x + 6, y: tag.y + tag.height / 2 + 4 }, tag.text))),
     ...lines.map((line) => svg('text', { x: line.x, y: line.y + 10, class: `detail ${line.kind}` }, line.text)),
     // On the edge of the box, so it covers nothing. Not needed where the text itself is shown.
-    ...(member.explanation && lines.length === 0 ? [aiMark(x + width - 16, y, { 'data-in': member.classId })] : []),
-    ...(member.canWalk ? [walkButton(member.id, x + width - 36, y)] : []),
+    ...(member.explanation && lines.length === 0 ? [aiMark(end - 16, y, { 'data-in': member.classId })] : []),
+    ...(member.canWalk ? [walkButton(member.id, end - 36, y)] : []),
     ...side('callers', member.moreCallers, member.hiddenCallers, x),
     ...side('callees', member.moreCallees, member.hiddenCallees, x + width));
 }

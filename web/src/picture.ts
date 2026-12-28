@@ -29,7 +29,7 @@ export interface PictureClass {
 
 export interface Tag { text: string; kind: 'status' | 'info' | 'flag' | 'start' | 'step'; action: string | null }
 
-/** Written by the AI tool `provider`. `title` always says so. */
+/** Written by the AI tool `provider`. `title` says so in words. `text` and `warning` can have code in backticks. */
 export interface Explanation { title: string; text: string; warning: string | null; provider: string }
 
 export interface PictureMember {
@@ -55,8 +55,10 @@ export interface PictureMember {
   canWalk?: boolean;
 }
 
-/** The label takes the place of the plus. With `shown`, a click hides them again. */
-export interface Hidden { label: string; text: string; names: string; shown: boolean }
+/** Takes the place of the plus, with the count. `text` says it in words, and `groups` has the same in parts. With `shown`, a click hides them again. */
+export interface Hidden { label: string; text: string; count: number; groups: HiddenGroup[]; shown: boolean }
+/** `4 fields`, `hidden in View`, and which. */
+export interface HiddenGroup { what: string; why: string; names: string[]; more: number }
 
 /** `from` and `to` can be a member, a class, a collapsed file or a collapsed group. */
 export interface PictureEdge { id: string; from: string; to: string; certainty: 'exact' | 'possible'; count: number; tooltip: string; explanation: Explanation | null;

@@ -1,7 +1,9 @@
 import type { Explanation, Picture } from './picture';
+import { codeLine, element, explained } from './prose';
 
 /** What the pop-up says about a method, a class or an arrow. */
-export interface Note { heading: string; explanations: { name: string | null; explanation: Explanation }[]; facts: string[] }
+/** `code` says which parts are signatures. */
+export interface Note { heading: string; code?: 'heading' | 'facts'; explanations: { name: string | null; explanation: Explanation }[]; facts: string[] }
 
 export function noteFor(picture: Picture, id: string): Note | undefined {
   const member = picture.members.find((m) => m.id === id);
@@ -9,7 +11,7 @@ export function noteFor(picture: Picture, id: string): Note | undefined {
     const [heading = member.label, ...facts] = member.tooltip.split('\n');
     const { flow } = picture;
     return {
-      heading, facts,
+      heading, facts, code: typeof member.folded === 'boolean' ? 'facts' : 'heading',
       explanations: [
         ...(member.explanation ? [{ name: null, explanation: member.explanation }] : []),
         ...(flow?.start === id && flow.explanation ? [{ name: `The flow ${flow.label}`, explanation: flow.explanation }] : []),
@@ -97,21 +99,14 @@ export class Popup {
   }
 }
 
-/** Only ever plain text, whatever the AI tool wrote. */
-function content(note: Note): Node[] {
-  const line = (kind: string, text: string) => {
-    const element = document.createElement('div');
-    element.className = kind;
-    element.textContent = text;
-    return element;
-  };
+/** The name of what is pointed at, then what the AI tool wrote, then the facts from the code. */
+function content({ heading, code, explanations, facts }: Note): Node[] {
   return [
-    line('heading', note.heading),
-    ...note.explanations.flatMap(({ name, explanation: e }, i) => [
-      ...(i === 0 || e.title !== note.explanations[i - 1]!.explanation.title ? [line('ai-title', `${e.title} · ${e.provider}`)] : []),
-      ...(name ? [line('name', name)] : []),
-      line('ai', e.text), ...(e.warning ? [line('ai warning', `Warning: ${e.warning}`)] : []),
-    ]),
-    ...note.facts.map((fact) => line('fact', fact)),
+    code === 'heading' ? codeLine('heading', heading) : element('div', { class: 'heading' }, heading),
+    ...explanations.flatMap(({ name, explanation }, i) => {
+      const before = explanations[i - 1]?.explanation;
+      return [...(name ? [element('div', { class: 'name' }, name)] : []), explained(explanation, before?.provider === explanation.provider && before.title === explanation.title)];
+    }),
+    ...(facts.length === 0 ? [] : [element('div', { class: 'facts' }, ...facts.map((fact) => (code === 'facts' ? codeLine('fact', fact) : element('div', { class: 'fact' }, fact))))]),
   ];
 }

@@ -15,7 +15,7 @@
 #map, #popup { scrollbar-color: color-mix(in srgb, var(--foreground) 30%, var(--background)) transparent; }
 html, body { margin: 0; height: 100%; background: var(--background); color: var(--foreground); }
 /* The IDE's own border colour can be too faint to show a boundary, so it is mixed with the text colour. */
-:root { --line: color-mix(in srgb, var(--foreground) 22%, var(--border)); }
+:root { --line: color-mix(in srgb, var(--foreground) 22%, var(--border)); --rule: color-mix(in srgb, var(--foreground) 14%, var(--surface)); --code: ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace; }
 body { font: 13px var(--font, system-ui, sans-serif); }
 /* The room at the end keeps the last boxes clear of the zoom buttons. */
 #map { box-sizing: border-box; height: 100%; padding-bottom: 48px; overflow: auto; }
@@ -145,12 +145,15 @@ svg .tag.step text { fill: var(--surface); font-weight: 600; }
 .more { visibility: hidden; transition: visibility 0s 0.25s; }
 .hidden-count rect { fill: var(--surface); stroke: var(--line); }
 .hidden-count:hover rect { stroke: var(--foreground); }
-svg .hidden-count text { font-size: 10px; fill: var(--muted); }
+svg .hidden-count text { font-size: 10.5px; font-weight: 600; fill: var(--muted); }
 svg .hidden-count:hover text { fill: var(--foreground); }
 .member:hover .more, .member.selected .more { visibility: visible; transition-delay: 0s; }
 .more circle { fill: var(--surface); stroke: var(--selection); }
 .more:hover circle { fill: color-mix(in srgb, var(--selection) 25%, var(--surface)); }
 .more path { fill: none; stroke: var(--foreground); stroke-width: 1.25; }
+.hidden-count circle, .hidden-count:hover circle { fill: none; stroke: var(--muted); }
+.hidden-count path { stroke: var(--muted); }
+.hidden-count:hover :is(circle, path) { stroke: var(--foreground); }
 
 .ai-mark { visibility: hidden; pointer-events: none; }
 .ai-mark.on, .member:hover .ai-mark, .member.selected .ai-mark, .edge:hover .ai-mark { visibility: visible; }
@@ -188,12 +191,13 @@ svg text.detail.ai-title { font-weight: 600; }
   border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 2px 8px rgb(0 0 0 / 15%); font-size: 12px; line-height: 1.5;
 }
 #walk[hidden] { display: none; }
-#walk .way, #walk .place, #walk .options, #walk .explained { padding: 0 6px; }
-#walk .way { display: flex; flex-wrap: wrap; column-gap: 5px; }
+#walk .way, #walk .place, #walk .options { padding: 0 6px; }
+#walk .way { display: flex; flex-wrap: wrap; column-gap: 5px; font: 11px/1.5 var(--code); }
 #walk .way > :last-child { font-weight: 600; }
 #walk .then, #walk .place { color: var(--muted); }
+#walk .place { font-size: 11px; }
 #walk .options { display: flex; flex-direction: column; align-items: flex-start; }
-#walk .explained { max-height: 4.5em; overflow: auto; white-space: pre-line; }
+#walk .explained { max-height: 8.5em; overflow: auto; margin: 6px 0 4px; padding: 6px 6px 0; border-top: 1px solid var(--rule); }
 #walk .link { padding: 0; border: 0; background: none; color: var(--link, var(--focus)); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 #walk .link:hover { text-decoration: underline; }
 #walk .keys { display: flex; margin-top: 2px; }
@@ -221,9 +225,33 @@ svg text.detail.ai-title { font-weight: 600; }
   border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--foreground); box-shadow: 0 3px 10px rgb(0 0 0 / 25%);
   font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-line;
 }
-#popup .heading, #popup .name { font-weight: 600; }
-#popup .ai-title { margin-top: 8px; color: var(--muted); font-size: 11px; }
-#popup .ai { font-size: 13px; }
-#popup .name { margin-top: 4px; }
-#popup .fact { color: var(--muted); }
-#popup .ai + .fact, #popup .heading + .fact { margin-top: 8px; }
+#tip.parts { max-width: min(380px, calc(100vw - 12px)); padding: 8px 10px; }
+#tip :is(.title, .why, .foot) { color: var(--muted); font-size: 11px; }
+#tip .reason { margin-top: 6px; }
+#tip .reason b { font-weight: 600; }
+#tip .reason div > .why { margin-left: 6px; }
+/* A long name goes on further in, so it does not look like the next one. */
+#tip .item { margin-top: 2px; padding-left: 22px; text-indent: -12px; }
+#tip .foot { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--rule); }
+
+/* Signatures, with the name itself in full colour. */
+.code { color: var(--muted); font: 11px/1.45 var(--code); }
+.code b { color: var(--foreground); font-weight: 600; }
+
+/* What an AI tool wrote: its logo in a column of its own, and all text beside it. */
+.explained { display: grid; grid-template-columns: 14px 1fr; gap: 6px 8px; }
+.explained > :is(.ai, .by) { grid-column: 2; min-width: 0; }
+.explained > svg { grid-column: 1; width: 14px; height: 14px; margin-top: 2px; }
+.explained > .logo { fill: var(--muted); }
+.explained > .alert { fill: none; stroke: var(--flag); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.explained .by { color: var(--muted); font-size: 11px; line-height: 18px; }
+.explained .by + .ai { margin-top: -4px; }
+.explained .warning { font-size: 12px; }
+.explained code { padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--foreground) 10%, var(--surface)); font: .92em var(--code); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.explained strong { font-weight: 600; }
+#popup .heading:not(.code) { color: var(--muted); font-size: 11px; }
+#popup .name { margin-top: 10px; font: 600 11px/1.45 var(--code); }
+#popup .explained { margin-top: 8px; font-size: 13px; }
+#popup .name + .explained { margin-top: 3px; }
+#popup .facts { margin-top: 10px; padding-top: 7px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 11px; }
+#popup .fact + .fact { margin-top: 3px; }

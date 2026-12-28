@@ -132,7 +132,9 @@ class ProjectionTest {
         val calls = plain.run().hiddenCallees!!
         assertEquals("2 hidden", calls.label)
         assertEquals("Calls 1 field and 1 property, hidden in View", calls.text)
-        assertEquals("The constructor is not hidden, because its arrow ends at its class", listOf("Order.total", "Order.total"), calls.names.lines())
+        assertEquals("The constructor is not hidden, because its arrow ends at its class", listOf("Order.total", "Order.total"), calls.groups.flatMap { it.names })
+        assertEquals(listOf("1 field and 1 property" to "hidden in View"), calls.groups.map { it.what to it.why })
+        assertEquals(2, calls.count)
         assertNull(plain.run().hiddenCallers)
         assertTrue(plain.summary, "1 constructor, 2 fields, 1 property off" in plain.summary)
 

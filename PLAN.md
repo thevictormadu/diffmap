@@ -334,7 +334,7 @@ AI is off until the developer turns it on for that project. At work, use only th
 - Ask for one plain sentence on what the method does, plus one optional warning. Aim for 20 words and no jargon.
 - Accept only IDs already in the model. Discard anything else, and never let AI add an arrow.
 - Cache by content hash. If the code changes, mark the text `Out of date`.
-- Label all of it `AI explanation`.
+- Label all of it. In the pop-up and on the walk, the logo of the AI tool does that, and pointing at it says `AI explanation` and the tool’s name. A tool without a logo is named. Everywhere else the words are `AI explanation`.
 
 ### Works with any AI command-line tool
 
@@ -1006,6 +1006,17 @@ changed methods among dozens of plain ones. This is display only: the arrows sta
   without a visible reason. Its class says so, such as `1 changed constructor hidden, calls 8 methods`, and a click shows them.
 - [x] **One switch for unchanged methods.** In the eye menu, **Unchanged Methods** replaces **Unchanged Callers** and covers both directions.
   Off, they are left out and counted. A method between two changed ones stays, or those would look unconnected.
+
+## Quieter labels and readable explanations
+
+Asked for after trying 1.1.0 at work, and part of the same version.
+
+- [x] **Hidden calls as a number.** `2 hidden` and **Hide 2** are now a circled plus or minus with the number. They sit on the upper edge of the box,
+  within its width, because arrows leave and arrive at its sides. A plus without a number still looks for more in the code.
+- [x] **A tooltip in parts.** Each reason is a heading with its names below it, and what a click does is set apart at the end.
+- [x] **Explanations with structure.** The signature is small, code is shown as code, a warning has its own sign, and the facts from the code are apart below.
+  The walk shows the same. The AI tool is asked to put code in backticks, so explanations written before this have none until they are made again.
+- [x] **The logo of the AI tool** in place of a heading. Each provider brings its own, from Simple Icons (CC0). Pointing at it says who wrote the text.
 
 ## Explaining from the map
 
