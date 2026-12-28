@@ -30,6 +30,9 @@
   <depends optional="true" config-file="diffmap-javascript.xml">JavaScript</depends>
   <depends optional="true" config-file="diffmap-python.xml">PythonCore</depends>
   <depends optional="true" config-file="diffmap-rider.xml">com.intellij.modules.rider</depends>
+  <!-- These tell DiffMap when the project is still being loaded. -->
+  <depends optional="true" config-file="diffmap-gradle.xml">com.intellij.gradle</depends>
+  <depends optional="true" config-file="diffmap-maven.xml">org.jetbrains.idea.maven</depends>
   <!-- A separate bundled plugin since 2026.2. Part of the platform before that. -->
   <depends>com.intellij.modules.vcs</depends>
   <depends>Git4Idea</depends>
@@ -39,6 +42,7 @@
   <extensionPoints>
     <extensionPoint qualifiedName="dev.diffmap.language" interface="dev.diffmap.analysis.LanguageAnalyzer" dynamic="true"/>
     <extensionPoint qualifiedName="dev.diffmap.remoteLanguage" interface="dev.diffmap.analysis.RemoteLanguage" dynamic="true"/>
+    <extensionPoint qualifiedName="dev.diffmap.buildTool" interface="dev.diffmap.loading.BuildTool" dynamic="true"/>
   </extensionPoints>
 
   <extensions defaultExtensionNs="com.intellij">

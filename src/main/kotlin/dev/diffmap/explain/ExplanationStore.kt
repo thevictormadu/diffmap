@@ -21,8 +21,8 @@ data class Found(val explanation: Explanation, val outOfDate: Boolean)
 
 private const val MAX_KEPT = 5_000
 
-/** The explanations of one project, kept in the IDE's own cache folder and never in the project. */
-class ExplanationStore(private val file: Path) {
+/** The explanations of one project, kept in the IDE's own cache folder and never in the project. Without a [file] they are not saved. */
+class ExplanationStore(private val file: Path?) {
     @Serializable
     private class Saved(val explanations: Map<String, Explanation>)
 
@@ -44,6 +44,7 @@ class ExplanationStore(private val file: Path) {
             kept[id] = explanation
         }
         while (kept.size > MAX_KEPT) kept.remove(kept.keys.first())
+        if (file == null) return
         file.parent.createDirectories()
         val next = Files.createTempFile(file.parent, "explanations", ".json")
         next.writeText(Json.encodeToString(Saved.serializer(), Saved(kept)))
@@ -53,11 +54,11 @@ class ExplanationStore(private val file: Path) {
     @Synchronized
     fun clear() {
         kept.clear()
-        file.deleteIfExists()
+        file?.deleteIfExists()
     }
 
     private fun read(): LinkedHashMap<String, Explanation> = try {
-        if (file.exists()) LinkedHashMap(Json.decodeFromString(Saved.serializer(), file.readText()).explanations) else LinkedHashMap()
+        if (file != null && file.exists()) LinkedHashMap(Json.decodeFromString(Saved.serializer(), file.readText()).explanations) else LinkedHashMap()
     } catch (_: SerializationException) {
         LinkedHashMap()
     } catch (_: IOException) {

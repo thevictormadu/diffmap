@@ -17,8 +17,11 @@ interface DiffMap {
     suspend fun listCallers(id: String): List<Caller>
     suspend fun addCaller(id: String, callerId: String)
 
-    /** Fills in the flows of [model] and which methods no test reaches. Adds nothing else to the map. */
-    suspend fun findFlows()
+    /**
+     * Fills in the flows of [model] and which methods no test reaches. Adds nothing else to the map. When the search is over,
+     * [canTrust] says whether what was not found is really not there.
+     */
+    suspend fun findFlows(canTrust: () -> Boolean = { true })
 
     /** Adds the steps of a flow that are not on the map yet, with the calls between them. */
     suspend fun showFlow(id: String)

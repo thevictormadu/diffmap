@@ -1,0 +1,8 @@
+<idea-plugin>
+  <extensions defaultExtensionNs="dev.diffmap">
+    <buildTool implementation="dev.diffmap.loading.Maven"/>
+  </extensions>
+  <applicationListeners>
+    <listener class="dev.diffmap.loading.MavenSync" topic="org.jetbrains.idea.maven.project.MavenSyncListener"/>
+  </applicationListeners>
+</idea-plugin>

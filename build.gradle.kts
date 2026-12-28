@@ -27,6 +27,9 @@ dependencies {
         bundledPlugin("org.intellij.groovy")
         bundledPlugin("JavaScript")
         bundledPlugin("Git4Idea")
+        // Part of the IDE, and only used to know when a project is still being loaded. Nothing of them is in our ZIP.
+        bundledPlugin("com.intellij.gradle")
+        bundledPlugin("org.jetbrains.idea.maven")
         // JetBrains' free Python plugin, 80 MB. IntelliJ IDEA does not bundle it. It is only compiled and tested against, and is
         // not part of our ZIP. Marketplace lists it under the JetBrains user agreement.
         plugin("PythonCore", providers.gradleProperty("pythonPluginVersion").get())

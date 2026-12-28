@@ -28,6 +28,9 @@ interface MapEvents {
     fun openArrow(id: String, at: RelativePoint)
     fun openMenu(id: String, at: RelativePoint)
     fun toggleReviewed(id: String)
+
+    /** Clicked, moved or zoomed, or used with the keyboard. */
+    fun used()
 }
 
 fun createMapView(parent: Disposable, events: MapEvents, browserAvailable: Boolean = JBCefApp.isSupported()): MapView {

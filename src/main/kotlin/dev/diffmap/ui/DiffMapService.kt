@@ -48,6 +48,7 @@ import dev.diffmap.analysis.MapBuilder
 import dev.diffmap.analysis.NO_LANGUAGES
 import dev.diffmap.analysis.Source
 import dev.diffmap.analysis.anyOf
+import dev.diffmap.analysis.languageFor
 import dev.diffmap.analysis.languageNames
 import dev.diffmap.changes.ChangeSet
 import dev.diffmap.changes.ChangesException
@@ -73,6 +74,9 @@ import dev.diffmap.explain.countMasks
 import dev.diffmap.explain.mask
 import dev.diffmap.explain.prepare
 import dev.diffmap.explain.prepareComparison
+import dev.diffmap.loading.LoadState
+import dev.diffmap.loading.Loaded
+import dev.diffmap.loading.ProjectLoading
 import dev.diffmap.model.MapEdge
 import dev.diffmap.model.MapFlow
 import dev.diffmap.model.MapGroup
@@ -127,8 +131,14 @@ sealed interface Start {
 /** Why the last request for explanations failed. */
 class ExplainNote(val text: String)
 
+private const val CHECK_WAITS = "The check for missing tests waits until then."
+private const val CHECK_LEFT_OUT = "The check for missing tests was left out."
+
 /** How many maps Back can return to. */
 private const val MAX_HISTORY = 20
+
+/** Why the map may not be complete, and whether drawing it again helps. */
+class LoadNote(val text: String, val canRefresh: Boolean)
 
 /** What the window shows besides the map itself. */
 interface DiffMapListener {
@@ -155,6 +165,15 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         /** The last edit and the last change in Git that this map can know about. */
         var editsSeen = 0L
         var gitChangesSeen = 0L
+
+        /** How far the project was loaded when the code was read. */
+        var loaded = Loaded(LoadState.DONE, 0)
+
+        /** The developer has done something here that would be lost if the map were drawn again. */
+        var used = false
+
+        /** What the AI tool said about a map that may not be complete. It is gone when the map is. */
+        val unsaved = ExplanationStore(null)
 
         /** Something on it could not be found again. */
         var broken = false
@@ -189,6 +208,40 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
             return open.broken || open.start is Start.Changes && gitChanges > open.gitChangesSeen ||
                 edited.any { (file, edit) -> edit > open.editsSeen && VfsUtilCore.isAncestor(open.changes.root, file, false) }
         }
+    private val loading = ProjectLoading.of(project)
+
+    /** Only languages with source folders and libraries need a build tool to tell them what belongs to the project. */
+    private val Open.needsLoading get() = model.files.any { languageFor(it.path)?.inSourceFolders == true }
+    private val Open.mayMissCalls get() = loaded.state != LoadState.DONE && needsLoading
+
+    /** The project has been loaded since the code was read, so reading it again may find more. */
+    private val Open.canBeCompleted get() = needsLoading && loading.loaded.value.let { it.state == LoadState.DONE && it != loaded }
+
+    val loadNote: LoadNote?
+        get() {
+            val open = open?.takeIf { it.needsLoading } ?: return null
+            val missing = open.mayMissCalls
+            return when (loading.loaded.value.state) {
+                LoadState.RUNNING ->
+                    LoadNote(if (missing) "Project is still loading, so calls may be missing. $CHECK_WAITS" else "Project is loading again. The map may change.", false)
+                LoadState.DONE -> if (!open.canBeCompleted) null else LoadNote(if (missing) "Project has loaded. Refresh to add the missing calls." else "Project was loaded again.", true)
+                LoadState.FAILED ->
+                    LoadNote("Loading the project failed or was cancelled, so " + if (missing) "calls may be missing. $CHECK_LEFT_OUT" else "the map may be out of date.", false)
+                LoadState.NOT_LOADED ->
+                    if (missing) LoadNote("Project is not loaded from its build files, so calls may be missing. $CHECK_LEFT_OUT", false) else null
+            }
+        }
+
+    /** Explaining or comparing now would be about a map that is about to be completed. */
+    internal val waitsForLoading get() = open?.mayMissCalls == true && loading.loaded.value.state.let { it == LoadState.RUNNING || it == LoadState.DONE }
+
+    /** Draws the map again once the project has loaded, unless that would undo something the developer did. */
+    private fun loadingChanged() {
+        val open = open
+        if (open != null && open.canBeCompleted && !open.used && !(busy && reading) && !explainingNow) refresh()
+        listener?.stateChanged()
+    }
+
     private var foundRepository = false
     private var reading = false
     private val settings = ExplainSettings.get()
@@ -225,6 +278,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         set(value) {
             field = value
             val open = open ?: return
+            open.used = true
             open.grouping = Grouping.of(open.model, value)
             open.groups = emptyList()
             redraw()
@@ -247,6 +301,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
                 if (open == null) repositoryFound() else listener?.stateChanged()
             }
         })
+        scope.launch { loading.loaded.collect { withContext(Dispatchers.EDT) { loadingChanged() } } }
         // The change above can arrive just before the repository is listed. This one comes after.
         bus.subscribe(VcsRepositoryManager.VCS_REPOSITORY_MAPPING_UPDATED, VcsRepositoryMappingListener { onEdt { repositoryFound() } })
     }
@@ -321,6 +376,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         val previous = history.removeLastOrNull() ?: return
         work?.cancel()
         open = previous
+        previous.used = true
         requested = previous.start
         redraw(fresh = true)
         previous.model.start?.let { listener?.select(it) }
@@ -362,6 +418,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
                 FileDocumentManager.getInstance().saveAllDocuments()
                 edits.get() to gitChanges
             }
+            val loadedBefore = loading.now()
             val started = System.nanoTime()
             val next = try {
                 when (start) {
@@ -377,6 +434,8 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
                 }
                 return@launchWork
             }
+            // Loading that began or ended meanwhile was only seen by some of the reading.
+            next.loaded = loading.now().let { if (it == loadedBefore) it else Loaded(LoadState.RUNNING, loadedBefore.times) }
             LOG.info("Map read in ${(System.nanoTime() - started) / 1_000_000} ms: ${next.model.members.size} members, ${next.model.edges.size} arrows")
             val findFlows = withContext(Dispatchers.EDT) {
                 if (next.model.files.isEmpty()) {
@@ -388,6 +447,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
                 next.editsSeen = editsBefore
                 // When the IDE finds the repository, that also arrives as a change.
                 next.gitChangesSeen = if (foundRepository) gitChanges else gitChangesBefore
+                next.used = keep?.used == true
                 foundRepository = false
                 reading = false
                 open = next
@@ -401,6 +461,8 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
                 start is Start.Changes || next.options.flow != null
             }
             if (findFlows) searchFlows(next)
+            // It may have ended while the code was being read.
+            onEdt { loadingChanged() }
         }
     }
 
@@ -457,6 +519,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         val open = open
         lastOptions = update(options)
         if (open == null) return
+        open.used = true
         open.options = lastOptions
         redraw()
     }
@@ -480,6 +543,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     /** Adds a step to the map in the background, then draws it with every file kept in place. [added] finds what the step is about on the map. */
     private fun grow(id: String, select: String? = null, added: (MapModel) -> Collection<String>, step: suspend (DiffMap) -> Unit) {
         val target = open ?: return
+        target.used = true
         keepOpenMap()
         launchWork(growing = true) {
             step(target.map)
@@ -512,7 +576,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     /** A flow that was chosen before a refresh stays chosen if it is still there. */
     private suspend fun searchFlows(target: Open) {
         val started = System.nanoTime()
-        target.map.findFlows()
+        target.map.findFlows { target.loaded.state == LoadState.DONE && target.loaded == loading.loaded.value || !target.needsLoading }
         val chosen = withContext(Dispatchers.EDT) { target.options.flow }
         if (chosen != null) target.map.showFlow(chosen)
         val model = target.map.model
@@ -611,6 +675,10 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
 
     // What the developer does on the map
 
+    override fun used() {
+        open?.used = true
+    }
+
     override fun toggle(id: String) = change { options ->
         fun Set<String>.flipped() = if (id in this) this - id else this + id
         if (isDeletedRow(id)) options.copy(unfolded = options.unfolded.flipped()) else options.collapsing { it.flipped() }
@@ -629,6 +697,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     override fun open(id: String, focus: Boolean) {
         val map = open?.map ?: return
         val model = open?.model ?: return
+        used()
         val gone = model.members.firstOrNull { it.id == id }?.status == Status.DELETED ||
             model.classes.firstOrNull { it.id == id }?.status == Status.DELETED || model.files.firstOrNull { it.id == id }?.status == Status.DELETED
         if (gone) return showDifference(id)
@@ -712,6 +781,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
 
     override fun toggleReviewed(id: String) {
         val what = toReview[id] ?: return
+        used()
         review.log.setReviewed(what, toReview.values, !review.log.isReviewed(what))
         redraw()
     }
@@ -743,7 +813,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     val explanationsOn get() = connect() != null && settings.isOn(project)
     val explainingNow get() = explaining?.isActive == true
 
-    private fun explanationOf(what: Explainable): Found? = if (explanationsOn) explanations.find(what.id, what.hash) else null
+    private fun explanationOf(what: Explainable): Found? = if (explanationsOn) open?.unsaved?.find(what.id, what.hash) ?: explanations.find(what.id, what.hash) else null
 
     /** What the current view shows that has no explanation of its current code: its methods, the calls between them, and the chosen flow. */
     internal class Unexplained(val methods: List<MapMember>, val connections: List<MapEdge>, val flow: MapFlow?, val leftOut: Int = 0) {
@@ -783,7 +853,9 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         val target = open ?: return
         val connection = connect() ?: return openSettings()
         val wanted = unexplained
-        if (wanted.isEmpty || explainingNow) return
+        if (wanted.isEmpty || explainingNow || waitsForLoading) return
+        used()
+        val keep = if (target.mayMissCalls) target.unsaved else explanations
         val model = target.model
         val members = model.members.associateBy { it.id }
         val fileOf = model.fileOfAnchor()
@@ -807,7 +879,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
                 val explainer = explainer(connection, "Explaining with ${connection.provider.name}", settings.state.alwaysShow)
                 val done = mutableSetOf<String>()
                 val outcome = explainer.explain(connection, prepared) { found ->
-                    explanations.add(found)
+                    keep.add(found)
                     done += found.keys
                     withContext(Dispatchers.EDT) { redraw() }
                 }
@@ -857,7 +929,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     internal var taskResult: TaskResult? = null
         private set
     private var taskPopup: JBPopup? = null
-    val canCompare get() = open != null && progress.total > 0 && !busy && !stale && !explainingNow
+    val canCompare get() = open != null && progress.total > 0 && !busy && !stale && !explainingNow && !waitsForLoading
 
     /** Asks for the task, then what differs between it and the whole change, whatever part of that is in view. */
     fun compareWithTask() {
@@ -974,6 +1046,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
 
     fun forgetExplanations() {
         scope.launch {
+            withContext(Dispatchers.EDT) { (history + listOfNotNull(open)).forEach { it.unsaved.clear() } }
             withContext(Dispatchers.IO) { explanations.clear() }
             withContext(Dispatchers.EDT) { redraw() }
         }

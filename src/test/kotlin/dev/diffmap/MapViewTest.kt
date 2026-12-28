@@ -148,5 +148,6 @@ class MapViewTest : BasePlatformTestCase() {
         override fun openArrow(id: String, at: RelativePoint) = Unit
         override fun openMenu(id: String, at: RelativePoint) = Unit
         override fun toggleReviewed(id: String) = Unit
+        override fun used() = Unit
     }
 }

@@ -908,6 +908,26 @@ hidden. The bar always says `Likely path, from code`.
 - [ ] Step 3, dependable: large maps, a flow shown on its own, collapsed boxes, slow lookups that can be cancelled, Rider, and the tree view. Then release it as 1.1.0.
   **Done when:** it works in both IDEA versions and in Rider, and a press takes under 200 ms when the next method is already known.
 
+## Four fixes after trying it on a real project
+
+Each is its own commit. They come before step 2 of the walk.
+
+- [x] **Say when the project is still loading.** A map drawn while Gradle or Maven is still loading the project has no source folders
+  or libraries to go by, so most calls lead nowhere and every method seems untested. In a small Kotlin project such a map had 18 methods
+  and no arrows. The complete one has 30 methods and 36 arrows.
+  - A bar above the map says so, in the map and the tree view. When loading ends, an untouched map is drawn again by itself. One that was
+    clicked, moved, zoomed, expanded, ticked or explained stays, and the bar offers **Refresh**.
+  - `No test found calling this` is held back until then, and the bar says so. **Explain with AI** waits too. After a failure it can be used,
+    but what it says is not kept for later maps.
+  - After a failed or cancelled load the bar stays and says that. It also says when a project was never loaded, such as one that is not trusted.
+  - A project without a build tool, or one that was loaded before, shows nothing.
+  - Loading is known from the public listeners of Gradle and Maven. The IDE's general sign for a project being set up (`Observation`) also
+    stands for reading Git's history and stayed on for 22 seconds after loading had ended, so it only covers the seconds before a build tool starts.
+  - Tried in 2026.3.2 with an empty cache: Gradle and Maven, both working and broken, no build tool, and a project opened again.
+- [ ] **Show the hand while Space is held.**
+- [ ] **Move the map by dragging an empty part of it.**
+- [ ] **Say what a plus found when the View menu hides it.**
+
 ## Testing, risks and open decisions
 
 The plugin succeeds if it helps you review real changes faster without missing more. Everything else supports that test.

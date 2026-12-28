@@ -60,6 +60,8 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
         createActionLabel("Refresh") { service.refresh() }
         isVisible = false
     }
+    private val loadBar = EditorNotificationPanel(EditorNotificationPanel.Status.Warning).apply { isVisible = false }
+    private val loadLink = loadBar.createActionLabel("Refresh") { service.refresh() }
     private val explainBar = ExplainBar(service)
     // Long counts wrap in a narrow panel rather than being cut off.
     private val summary = WrappingText().apply {
@@ -134,7 +136,8 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
         add(JPanel(BorderLayout()).apply {
             add(controls, BorderLayout.NORTH)
             add(JPanel(BorderLayout()).apply {
-                add(staleBar, BorderLayout.NORTH)
+                add(loadBar, BorderLayout.NORTH)
+                add(staleBar, BorderLayout.CENTER)
                 add(explainBar, BorderLayout.SOUTH)
             }, BorderLayout.CENTER)
         }, BorderLayout.NORTH)
@@ -215,6 +218,11 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
 
     override fun stateChanged() {
         staleBar.isVisible = service.stale
+        val load = service.loadNote
+        loadBar.isVisible = load != null
+        loadBar.text = load?.text.orEmpty()
+        loadLink.isVisible = load?.canRefresh == true
+        view.component.accessibleContext.accessibleDescription = load?.text
         explainBar.update()
         updateToolbars()
     }

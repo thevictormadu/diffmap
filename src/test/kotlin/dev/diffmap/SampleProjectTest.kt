@@ -42,6 +42,8 @@ import dev.diffmap.model.Certainty
 import dev.diffmap.model.EdgeKind
 import dev.diffmap.model.Status
 import dev.diffmap.model.MapFlow
+import dev.diffmap.attention.UNTESTED
+import dev.diffmap.loading.ProjectLoading
 import dev.diffmap.model.MapModel
 import dev.diffmap.model.MemberKind
 import com.intellij.ui.awt.RelativePoint
@@ -372,6 +374,66 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         service.refresh()
         service.cancel()
         assertTrue("Cancelling a refresh keeps the warning", service.stale)
+    }
+
+    fun `test a map drawn while the project loads says so and is completed afterwards`() {
+        val service = DiffMapService.of(project)
+        val loading = ProjectLoading.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        fun untested() = service.model!!.members.filter { UNTESTED in it.attention?.reasons.orEmpty() }.map { it.id }
+
+        service.attach(window)
+        settle("No map") { service.model?.flowsSearched == true }
+        val really = untested()
+        assertFalse("The sample has methods without a test", really.isEmpty())
+        assertNull("Nothing to say about a project that is loaded", service.loadNote)
+
+        // Drawn during loading.
+        loading.started("a")
+        settle("Loading is not noticed") { service.loadNote != null }
+        assertFalse("The map was drawn before", "missing" in service.loadNote!!.text)
+        service.mapChanges(Scope.Uncommitted)
+        settle("No map during loading") { service.model?.flowsSearched == true && "calls may be missing" in service.loadNote?.text.orEmpty() }
+        assertEquals("Not finding a test means nothing yet", emptyList<String>(), untested())
+        assertFalse(service.loadNote!!.canRefresh)
+        assertTrue(service.waitsForLoading)
+
+        // Nothing was done with it, so it is drawn again by itself.
+        loading.ended("a", true)
+        settle("The map is not completed") { service.loadNote == null && service.model?.flowsSearched == true }
+        assertEquals(really, untested())
+        assertFalse(service.waitsForLoading)
+
+        // A map that was used stays as it is until the developer asks.
+        loading.started("a")
+        settle("Loading is not noticed again") { service.loadNote != null }
+        service.mapChanges(Scope.Uncommitted)
+        settle("No second map") { service.model?.flowsSearched == true && "calls may be missing" in service.loadNote?.text.orEmpty() }
+        val model = service.model
+        service.used()
+        loading.ended("a", true)
+        settle("Refresh is not offered") { service.loadNote?.canRefresh == true }
+        assertSame("The map was replaced", model, service.model)
+        service.refresh()
+        settle("Refresh does not complete it") { service.loadNote == null && service.model?.flowsSearched == true }
+        assertEquals(really, untested())
+
+        // Loading that fails does not leave the map waiting.
+        loading.started("a")
+        settle("Loading is not noticed a third time") { service.loadNote != null }
+        service.mapChanges(Scope.Uncommitted)
+        settle("No third map") { service.model?.flowsSearched == true && "calls may be missing" in service.loadNote?.text.orEmpty() }
+        loading.ended("a", false)
+        settle("The failure is not shown") { "failed or was cancelled" in service.loadNote?.text.orEmpty() }
+        assertEquals(emptyList<String>(), untested())
+        assertFalse("The AI tool can still be asked", service.waitsForLoading)
+        loading.started("a")
+        loading.ended("a", true)
+        settle("A later success is not noticed") { service.loadNote == null && service.model?.flowsSearched == true }
+        assertEquals(really, untested())
     }
 
     fun `test a flow is shown on its own and leaving it brings back the same map`() {

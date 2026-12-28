@@ -75,6 +75,11 @@ sealed interface FromPage {
     @SerialName("tick")
     data class Tick(val id: String) : FromPage
 
+    /** Sent once for each new map. */
+    @Serializable
+    @SerialName("used")
+    data object Used : FromPage
+
     companion object {
         fun parse(json: String): FromPage = MapJson.decodeFromString(serializer(), json)
     }

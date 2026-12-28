@@ -29,6 +29,7 @@ type ToPlugin =
   | { type: 'menu'; id: string; x: number; y: number }
   | { type: 'callers'; id: string; x: number; y: number }
   | { type: 'arrow'; id: string; x: number; y: number }
+  | { type: 'used' }
   | { type: 'failed'; message: string };
 
 const map = document.getElementById('map')!;
@@ -55,6 +56,13 @@ let shown: Picture | undefined;
 /** The flow that is shown on its own, and how the whole map was when it was left for a flow. */
 let onlyFlow: string | undefined;
 let whole: { placement: Placement; scale: number; zoomed: boolean; near: boolean; left: number; top: number; selected: string | undefined } | undefined;
+
+/** The plugin only draws a map again by itself while the reader has done nothing with it. */
+let used = false;
+function use(): void {
+  if (!used) send({ type: 'used' });
+  used = true;
+}
 
 function setScale(next: number): void {
   if (next !== scale) popup.close();
@@ -166,7 +174,10 @@ async function show(picture: Picture, fresh: boolean): Promise<void> {
   shown = picture;
   popup.close();
   const flow = picture.flow?.only ? picture.flow.start : undefined;
-  if (fresh) whole = undefined;
+  if (fresh) {
+    whole = undefined;
+    used = false;
+  }
   else if (flow !== onlyFlow && onlyFlow === undefined) {
     whole = placement && { placement, scale, zoomed, near, left: map.scrollLeft, top: map.scrollTop, selected };
   }
@@ -406,6 +417,7 @@ map.addEventListener('pointerleave', () => {
   }
 });
 map.addEventListener('pointerdown', () => {
+  use();
   popup.close();
   map.classList.remove('keys');
 });
@@ -470,6 +482,7 @@ map.addEventListener('contextmenu', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (zoomButtons.contains(event.target as Node)) return; // They have their own use for Enter and Space.
+  if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) use();
   if (drags.key(event)) return;
   if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) map.classList.add('keys');
   const boxes = [...map.querySelectorAll<SVGGElement>('.nav')];
@@ -498,6 +511,7 @@ for (const type of ['focus', 'blur']) window.addEventListener(type, () => map.cl
 const zoomButtons = document.getElementById('zoom')!;
 const drags = new Drags(map, zoomButtons.querySelector('[data-area]')!, {
   started: () => {
+    use();
     popup.close();
     markIn(undefined);
     pointAt(null);
@@ -514,13 +528,17 @@ const drags = new Drags(map, zoomButtons.querySelector('[data-area]')!, {
 });
 zoomButtons.addEventListener('click', (event) => {
   const step = (event.target as Element).closest('button')?.dataset['step'];
-  if (step) zoom(step);
+  if (step) {
+    use();
+    zoom(step);
+  }
 });
 
 new ResizeObserver(fitWidth).observe(map);
 
 /** Cmd or Ctrl with the wheel zooms around the pointer. A pinch comes from the IDE, which does not pass it on to the page. */
 map.addEventListener('wheel', (event) => {
+  use();
   if (!event.ctrlKey && !event.metaKey) return;
   event.preventDefault();
   zoomAt(scale * Math.exp(-event.deltaY / 300), event.clientX, event.clientY);
@@ -535,7 +553,10 @@ const diffMap = {
   receive(message: FromPlugin): void {
     if (message.type === 'theme') applyTheme(message.theme);
     else if (message.type === 'picture') void show(message.picture, message.fresh);
-    else if (message.type === 'zoom') zoomAt(scale * message.by, message.x, message.y);
+    else if (message.type === 'zoom') {
+      use();
+      zoomAt(scale * message.by, message.x, message.y);
+    }
     else {
       if (drawing) centerNext = message.id;
       select(message.id, true);

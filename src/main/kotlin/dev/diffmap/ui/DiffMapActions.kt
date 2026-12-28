@@ -259,10 +259,11 @@ internal class ExplainAction(private val service: DiffMapService, private val ro
         event.presentation.isVisible = room.explainInWords == withText
         event.presentation.icon = if (service.explainingNow) AllIcons.Actions.Suspend else AllIcons.Actions.IntentionBulb
         event.presentation.text = if (service.explainingNow) "Stop the AI Tool" else EXPLAIN
-        event.presentation.isEnabled = service.explainingNow || !left.isEmpty
+        event.presentation.isEnabled = service.explainingNow || !left.isEmpty && !service.waitsForLoading
         event.presentation.description = when {
             service.explainingNow -> "Waiting for the AI tool"
             service.model == null -> "There is no map to explain"
+            service.waitsForLoading -> "Waits until the project has loaded and the map is complete"
             left.isEmpty -> "Everything in this view that can be explained is explained" + if (left.leftOut > 0) ". ${left.leftOut} left out." else ""
             else -> "Explains this view: $left"
         }

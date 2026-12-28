@@ -357,13 +357,13 @@ class MapBuilder(private val project: Project) {
             override fun isMethod(id: String) = parts[id]?.step?.handle?.kind == MemberKind.METHOD
         }
 
-        override suspend fun findFlows() {
+        override suspend fun findFlows(canTrust: () -> Boolean) {
             val roots = if (start != null) listOf(start)
             else labels.members.values.filter { it.status != Status.DELETED && !labels.files.getValue(labels.classes.getValue(it.classId).fileId).test }.map { it.id }
             parts.clear()
             for (handle in roots.mapNotNull { handles[it] }) sources.of(handle).steps(listOf(handle)).forEach { parts[handle.id] = FlowPart(it) }
             val found = FlowFinder(source, roots.filter { it in parts }, members.keys.toSet(), MAX_FLOW_MEMBERS).find()
-            for (id in found.untested) update(id) { it.copy(attention = attentionOf(it.attention?.reasons.orEmpty() + UNTESTED)) }
+            if (canTrust()) for (id in found.untested) update(id) { it.copy(attention = attentionOf(it.attention?.reasons.orEmpty() + UNTESTED)) }
             reachedBy.clear()
             flows = found.flows.map { flow ->
                 val id = "flow:${flow.start}"

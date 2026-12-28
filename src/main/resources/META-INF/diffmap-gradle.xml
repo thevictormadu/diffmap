@@ -1,0 +1,12 @@
+<idea-plugin>
+  <extensions defaultExtensionNs="dev.diffmap">
+    <buildTool implementation="dev.diffmap.loading.Gradle"/>
+  </extensions>
+  <extensions defaultExtensionNs="com.intellij">
+    <externalSystemTaskNotificationListener implementation="dev.diffmap.loading.BuildFilesRead"/>
+  </extensions>
+  <projectListeners>
+    <listener class="dev.diffmap.loading.FoldersFilledIn"
+              topic="com.intellij.openapi.externalSystem.service.project.manage.ProjectDataImportListener"/>
+  </projectListeners>
+</idea-plugin>

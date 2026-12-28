@@ -49,6 +49,7 @@ class TreeMapView(private val events: MapEvents) : MapView {
         tree.toggleClickCount = 0 // A double-click opens code. The arrows open and close.
         ToolTipManager.sharedInstance().registerComponent(tree)
         tree.addMouseListener(object : MouseAdapter() {
+            override fun mousePressed(event: MouseEvent) = events.used()
             override fun mouseClicked(event: MouseEvent) {
                 if (event.button != MouseEvent.BUTTON1 || tree.getPathForLocation(event.x, event.y) == null) return
                 if (event.clickCount == 2) openSelected(focus = false) else if (event.clickCount == 1) activate(event.point)
@@ -62,6 +63,7 @@ class TreeMapView(private val events: MapEvents) : MapView {
         })
         tree.addKeyListener(object : KeyAdapter() {
             override fun keyPressed(event: KeyEvent) {
+                events.used()
                 if (event.keyCode != KeyEvent.VK_ENTER) return
                 event.consume()
                 if (!activate(tree.getPathBounds(tree.selectionPath ?: return)!!.location)) openSelected(focus = true)
