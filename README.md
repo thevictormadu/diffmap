@@ -34,7 +34,8 @@ If you have Code Map, as DiffMap was called before, uninstall it first. The IDE 
 | See the arrows on a large map | Point at a box that says `4 calls →`, or click that count to keep them |
 | Hide tests or fields, or change the grouping | The eye button above the map |
 | Find a name | The magnifying glass above the map |
-| Add callers or callees | Click **+** on a method |
+| Add callers or callees | Click **+** on a method. If nothing appears, a message says why |
+| See what the eye button hides next to a method | Point at the method and click its `2 hidden` label. It shows them for that method only, and **Hide 2** hides them again |
 | Keep track of a review | Tick methods as you go. A tick clears when that method's code changes |
 
 A circled I marks an interface and a circled A an abstract class. A solid arrow is a certain call. A dashed one is possible, such as a call through an interface.

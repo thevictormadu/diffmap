@@ -79,7 +79,14 @@ data class PictureMember(
     val reviewed: Boolean? = null,
     /** Only set on the row that stands for the deleted methods of a class: whether they are folded into it, or listed below it. */
     val folded: Boolean? = null,
+    /** Known callers and calls that the view hides, or that are only shown because they were asked for here. */
+    val hiddenCallers: PictureHidden? = null,
+    val hiddenCallees: PictureHidden? = null,
 )
+
+/** The [label] takes the place of the plus. [text] says what is hidden and why, and [names] which. With [shown], a click hides them again. */
+@Serializable
+data class PictureHidden(val label: String, val text: String, val names: String, val shown: Boolean)
 
 /** Written by the AI tool [provider], and always labelled so by [title]. */
 @Serializable

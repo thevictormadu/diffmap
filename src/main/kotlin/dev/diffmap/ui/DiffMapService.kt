@@ -89,9 +89,11 @@ import dev.diffmap.review.Reviewable
 import dev.diffmap.review.StartHere
 import dev.diffmap.review.reviewablesOf
 import dev.diffmap.review.whereToStart
+import dev.diffmap.view.Around
 import dev.diffmap.view.Explainable
 import dev.diffmap.view.GroupBy
 import dev.diffmap.view.Grouping
+import dev.diffmap.view.PictureHidden
 import dev.diffmap.view.Projection
 import dev.diffmap.view.Toggles
 import dev.diffmap.view.ViewOptions
@@ -265,6 +267,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     /** Replaced in tests. */
     internal var connect: () -> Connection? = settings::connection
     internal var confirm: (Preview, Boolean) -> Boolean = { preview, first -> PreviewDialog(project, preview, first).showAndGet() }
+    internal var tell: (text: String, link: HintLink?, at: RelativePoint) -> Unit = ::showHint
     internal var notify: (title: String, text: String) -> Unit = { title, text -> showNotification(project, title, text) }
     val start: Start get() = requested
     val busy get() = work?.isActive == true
@@ -487,7 +490,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         start, map, changes, Grouping.of(map.model, groupBy), emptyList(),
         options.copy(
             collapsed = if (refreshed == null) initiallyCollapsed(map.model, options) else collapsedAfterRefresh(options.collapsed, refreshed, map.model, options),
-            absent = emptySet(),
+            absent = emptySet(), revealed = if (refreshed == null) emptyMap() else options.revealed,
         ), branches,
     )
 
@@ -541,7 +544,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     }
 
     /** Adds a step to the map in the background, then draws it with every file kept in place. [added] finds what the step is about on the map. */
-    private fun grow(id: String, select: String? = null, added: (MapModel) -> Collection<String>, step: suspend (DiffMap) -> Unit) {
+    private fun grow(id: String, select: String? = null, added: (MapModel) -> Collection<String>, then: () -> Unit = {}, step: suspend (DiffMap) -> Unit) {
         val target = open ?: return
         target.used = true
         keepOpenMap()
@@ -562,6 +565,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
                 if (open !== target) return@withContext
                 redraw()
                 select?.let(::reveal)
+                then()
             }
         }
     }
@@ -683,8 +687,49 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         fun Set<String>.flipped() = if (id in this) this - id else this + id
         if (isDeletedRow(id)) options.copy(unfolded = options.unfolded.flipped()) else options.collapsing { it.flipped() }
     }
-    override fun showCallers(id: String) = grow(id, added = { it.callersOf(id) }) { it.addCallers(id) }
-    override fun showCallees(id: String) = grow(id, added = { it.calledBy(id) }) { it.addCallees(id) }
+    override fun showCallers(id: String, at: RelativePoint) {
+        val before = drawnAround(id, callers = true)
+        grow(id, added = { it.callersOf(id) }, then = { tellAbout(id, true, before, at) }) { it.addCallers(id) }
+    }
+    override fun showCallees(id: String, at: RelativePoint) {
+        val before = drawnAround(id, callers = false)
+        grow(id, added = { it.calledBy(id) }, then = { tellAbout(id, false, before, at) }) { it.addCallees(id) }
+    }
+
+    private fun drawnAround(id: String, callers: Boolean): Set<String> =
+        projection?.arrows.orEmpty().values.flatten().filter { (if (callers) it.to else it.from) == id }.map { if (callers) it.from else it.to }.toSet()
+
+    internal fun hiddenAround(id: String, callers: Boolean): PictureHidden? =
+        projection?.picture?.members?.firstOrNull { it.id == id }?.let { if (callers) it.hiddenCallers else it.hiddenCallees }
+
+    override fun toggleHidden(id: String, callers: Boolean) {
+        val around = Around(id, callers)
+        val hidden = projection?.hidden?.get(around).orEmpty()
+        fun Map<Around, Set<String>>.changed() = if (hidden.isEmpty()) this - around else this + (around to get(around).orEmpty() + hidden)
+        change { if (open?.showsOnlyFlow == true) it.copy(flowRevealed = it.flowRevealed.changed()) else it.copy(revealed = it.revealed.changed()) }
+    }
+
+    /** After a step that put nothing new on the screen, says why. */
+    private fun tellAbout(id: String, callers: Boolean, before: Set<String>, at: RelativePoint) {
+        val model = open?.model ?: return
+        if ((drawnAround(id, callers) - before).isNotEmpty()) return
+        val hidden = hiddenAround(id, callers)?.takeIf { !it.shown }
+        val none = if (callers) model.callersOf(id).isEmpty() else model.calledBy(id).isEmpty()
+        val text = when {
+            hidden != null -> "${hidden.text}."
+            !none -> if (callers) "Everything that calls it is already on the map." else "Everything it calls is already on the map."
+            callers -> "Nothing in this project calls it."
+            else -> {
+                val others = listOfNotNull(
+                    model.members.firstOrNull { it.id == id }?.libraryCalls?.size?.takeIf { it > 0 }?.let { count(it, "library call") },
+                    model.unresolved.count { it.from == id }.takeIf { it > 0 }?.let { count(it, "unresolved call") },
+                )
+                "No calls to code in this project" + (if (others.isEmpty()) "" else ", only ${others.joinToString(" and ")}") + "."
+            }
+        }
+        val loading = if (none && open?.mayMissCalls == true) " Some may be missing, because the project was not fully loaded." else ""
+        tell(text + loading, hidden?.let { HintLink(if (it.label.startsWith("1 ")) "Show it" else "Show them") { toggleHidden(id, callers) } }, at)
+    }
     override fun showImplementations(id: String) = grow(id, added = { it.calledBy(id) }) { it.addImplementations(id) }
 
     private fun MapModel.callersOf(id: String) = edges.filter { it.to == id }.map { it.from }

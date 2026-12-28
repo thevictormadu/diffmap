@@ -23,7 +23,8 @@ type ToPlugin =
   | { type: 'rendered'; methods: number; arrows: number; millis: number; scale: number }
   | { type: 'open'; id: string; focus: boolean }
   | { type: 'toggle'; id: string }
-  | { type: 'more'; id: string; direction: string }
+  | { type: 'more'; id: string; direction: string; x: number; y: number }
+  | { type: 'hidden'; id: string; direction: string }
   | { type: 'action'; id: string; action: string; x: number; y: number }
   | { type: 'tick'; id: string }
   | { type: 'menu'; id: string; x: number; y: number }
@@ -446,7 +447,7 @@ map.addEventListener('click', (event) => {
     send({ type: 'open', id: first, focus: false });
     return;
   }
-  const part = target.closest<SVGGElement>('[data-calls], [data-toggle], [data-tick], [data-menu], [data-more], [data-action], [data-edge]');
+  const part = target.closest<SVGGElement>('[data-calls], [data-toggle], [data-tick], [data-menu], [data-more], [data-hidden], [data-action], [data-edge]');
   const box = target.closest<SVGGElement>('[data-id]');
   const data = part?.dataset;
   if (data?.['calls']) select(data['calls'], false);
@@ -456,7 +457,10 @@ map.addEventListener('click', (event) => {
   else if (data?.['edge']) send({ type: 'arrow', id: data['edge'], ...at });
   else if (data?.['more']) {
     select(box!.dataset['id']!, false);
-    send({ type: 'more', id: selected!, direction: data['more'] });
+    send({ type: 'more', id: selected!, direction: data['more'], ...at });
+  } else if (data?.['hidden']) {
+    select(box!.dataset['id']!, false);
+    send({ type: 'hidden', id: selected!, direction: data['hidden'] });
   } else if (data?.['action']) {
     select(box!.dataset['id']!, false);
     send({ type: 'action', id: selected!, action: data['action'], ...at });

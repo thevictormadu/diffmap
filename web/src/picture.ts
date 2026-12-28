@@ -48,7 +48,13 @@ export interface PictureMember {
   reviewed: boolean | null;
   /** Only set on the row that stands for the deleted methods of a class: whether they are folded into it, or listed below it. */
   folded?: boolean | null;
+  /** Known callers and calls that the view hides, or that are only shown because they were asked for here. */
+  hiddenCallers?: Hidden | null;
+  hiddenCallees?: Hidden | null;
 }
+
+/** The label takes the place of the plus. With `shown`, a click hides them again. */
+export interface Hidden { label: string; text: string; names: string; shown: boolean }
 
 /** `from` and `to` can be a member, a class, a collapsed file or a collapsed group. */
 export interface PictureEdge { id: string; from: string; to: string; certainty: 'exact' | 'possible'; count: number; tooltip: string; explanation: Explanation | null;

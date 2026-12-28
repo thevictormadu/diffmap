@@ -20,8 +20,11 @@ interface MapView : Disposable {
 interface MapEvents {
     fun open(id: String, focus: Boolean)
     fun toggle(id: String)
-    fun showCallers(id: String)
-    fun showCallees(id: String)
+    fun showCallers(id: String, at: RelativePoint)
+    fun showCallees(id: String, at: RelativePoint)
+
+    /** Shows what the view hides next to one method, or hides it again. */
+    fun toggleHidden(id: String, callers: Boolean)
     fun showImplementations(id: String)
     fun listUnresolved(id: String, at: RelativePoint)
     fun listCallers(id: String, at: RelativePoint)

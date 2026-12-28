@@ -297,9 +297,13 @@ internal fun showMapMenu(service: DiffMapService, id: String, at: RelativePoint)
         group.addSeparator()
         if (member.kind != MemberKind.FIELD) group.add(Do("Start from Here") { service.startFrom(id) })
         group.add(Do("Add Its Callers", enabled = { !member.callersShown && member.callerCount != 0 || service.offersCallers(id) }) {
-            if ((member.callerCount ?: 0) > MAX_SHOWN_CALLERS) service.listCallers(id, at) else service.showCallers(id)
+            if ((member.callerCount ?: 0) > MAX_SHOWN_CALLERS) service.listCallers(id, at) else service.showCallers(id, at)
         })
-        if (callable) group.add(Do("Add What It Calls", enabled = { !member.calleesShown || service.offersCallees(id) }) { service.showCallees(id) })
+        if (callable) group.add(Do("Add What It Calls", enabled = { !member.calleesShown || service.offersCallees(id) }) { service.showCallees(id, at) })
+        for (callers in listOf(true, false)) service.hiddenAround(id, callers)?.let { hidden ->
+            val what = if (callers) "Callers" else "Calls"
+            group.add(Do(if (hidden.shown) "Hide Its ${hidden.label.removePrefix("Hide ")} Hidden $what Again" else "Show Its ${hidden.label.removeSuffix(" hidden")} Hidden $what") { service.toggleHidden(id, callers) })
+        }
         if (member.implementationCount > 1) {
             group.add(Do("Add Its ${member.implementationCount} Implementations", enabled = { !member.implementationsShown }) { service.showImplementations(id) })
         }

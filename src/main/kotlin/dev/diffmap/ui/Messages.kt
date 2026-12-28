@@ -53,7 +53,11 @@ sealed interface FromPage {
 
     @Serializable
     @SerialName("more")
-    data class More(val id: String, val direction: String) : FromPage
+    data class More(val id: String, val direction: String, val x: Double, val y: Double) : FromPage
+
+    @Serializable
+    @SerialName("hidden")
+    data class Hidden(val id: String, val direction: String) : FromPage
 
     @Serializable
     @SerialName("action")

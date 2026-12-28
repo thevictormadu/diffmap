@@ -44,6 +44,7 @@ data class Toggles(val constructors: Boolean = false, val fields: Boolean = fals
  * So the whole map is still as it was when the flow is left. [absent] holds what only came onto the map for a flow.
  *
  * [unfolded] holds the rows of deleted methods that were opened, by [deletedRow].
+ * [revealed] holds what is shown for one method although the view hides it, and [flowRevealed] the same for a flow on its own.
  */
 data class ViewOptions(
     val toggles: Toggles = Toggles(),
@@ -58,17 +59,26 @@ data class ViewOptions(
     val flowAdded: Set<String> = emptySet(),
     val absent: Set<String> = emptySet(),
     val unfolded: Set<String> = emptySet(),
+    val revealed: Map<Around, Set<String>> = emptyMap(),
+    val flowRevealed: Map<Around, Set<String>> = emptyMap(),
 ) {
     fun togglesOf(classId: String) = classToggles[classId] ?: toggles
 
-    fun withFlow(id: String?) = copy(flow = id, flowCollapsed = emptySet(), flowAdded = emptySet())
+    fun withFlow(id: String?) = copy(flow = id, flowCollapsed = emptySet(), flowAdded = emptySet(), flowRevealed = emptyMap())
 }
+
+/** What calls the member [id], or what it calls. */
+data class Around(val id: String, val callers: Boolean)
 
 /**
  * [arrows] leads from a drawn arrow back to the calls behind it. [summary] counts what is not on the screen.
  * [flowNote] is set when only a flow is shown, and says what that leaves out.
+ * [hidden] holds the known callers and calls of the members on the screen that the view hides.
  */
-class Projection(val picture: Picture, val arrows: Map<String, List<MapEdge>>, val summary: String, val flowNote: String? = null)
+class Projection(
+    val picture: Picture, val arrows: Map<String, List<MapEdge>>, val summary: String, val flowNote: String? = null,
+    val hidden: Map<Around, List<String>> = emptyMap(),
+)
 
 private const val DELETED_ROW = "deleted:"
 
@@ -139,25 +149,36 @@ private class Projector(
     private val stepOf = flow?.steps.orEmpty().withIndex().associate { (i, id) -> id to i + 1 }
     private val flowOnly = flow != null && options.onlyFlow
     private val collapsed = if (flowOnly) options.flowCollapsed else options.collapsed
+    private val revealedFor = if (flowOnly) options.flowRevealed else options.revealed
+    /** Shown because someone asked for it at one method, whatever the view hides. */
+    private val revealed = revealedFor.values.flatten().toSet()
+    private val filesRevealed = revealed.mapNotNull { fileOf[it]?.id }.toSet()
+    private val classesRevealed = revealed.mapNotNull { members[it]?.classId }.toSet()
     /** Not part of this view: outside the flow, or only ever added for a flow. */
-    private val outside = if (flowOnly) members.keys - stepOf.keys - options.flowAdded else options.absent - stepOf.keys
+    private val outside = (if (flowOnly) members.keys - stepOf.keys - options.flowAdded else options.absent - stepOf.keys) - revealed
     /** Left out because only the changes since the last review are wanted. */
-    private val before = options.since?.takeIf { !flowOnly }?.let { since -> members.keys - around(model, since) - stepOf.keys - outside }.orEmpty()
+    private val allBefore = options.since?.takeIf { !flowOnly }?.let { since -> members.keys - around(model, since) - stepOf.keys - outside }.orEmpty()
+    private val before = allBefore - revealed
     private val off = outside + before
     /** With these, a change is shown only when it was asked for. */
     private val limited = flowOnly || options.since != null
     private val deleted = deletedTogether(model.members.filter { it.id !in off })
     private val rowOf = deleted.filterKeys { deletedRow(it) !in options.unfolded }.flatMap { (cls, own) -> own.map { it.id to deletedRow(cls) } }.toMap()
     private val inView = model.edges.filter { it.from !in outside && it.to !in outside }
-    private val idleCallers = if (options.unchangedCallers || flowOnly) emptySet() else unchangedCallers()
+    private val allIdle = if (options.unchangedCallers || flowOnly) emptySet() else unchangedCallers()
+    private val idleCallers = allIdle - revealed
+    private val callsOf = model.edges.filter { it.from != it.to }.groupBy({ it.from }, { it.to })
+    private val callersOf = model.edges.filter { it.from != it.to }.groupBy({ it.to }, { it.from })
     /** Whose callers, and what whose calls, are known but not part of this view. */
     private val callersOutside = model.edges.filter { it.to !in outside && it.from in outside && canShow(it.from) }.map { it.to }.toSet()
     private val calleesOutside = model.edges.filter { it.from !in outside && it.to in outside && canShow(it.to) }.map { it.from }.toSet()
 
-    private fun canShow(id: String) = !fileOff(fileOf.getValue(id)) && members[id]?.let(::isOn) == true
+    private fun canShow(id: String) = !testOff(id) && members[id]?.let(::isOn) == true
     private fun groupCollapsed(file: MapFile) = file.groupId != null && file.groupId in collapsed
     private fun fileCollapsed(file: MapFile) = file.id in collapsed
-    private fun fileOff(file: MapFile) = file.test && !options.tests
+    private fun fileOff(file: MapFile) = file.test && !options.tests && file.id !in filesRevealed
+    /** In a test file that is off, also when something else in it is shown. */
+    private fun testOff(id: String) = !options.tests && fileOf.getValue(id).test && id !in revealed && id !in classesRevealed
 
     fun run(): Projection {
         val arrows = LinkedHashMap<Pair<String, String>, MutableList<MapEdge>>()
@@ -218,7 +239,9 @@ private class Projector(
                 busy.map { Link(callersId(it), fileOf.getValue(it.id).id) }).distinct(),
             flow = pictureFlow,
         )
-        return Projection(picture, ids, summary(counted.size), if (flowOnly) flowNote(flow!!) else null)
+        val hidden = open.filter { it.status != Status.DELETED }.flatMap { listOf(Around(it.id, callers = true), Around(it.id, callers = false)) }
+            .associateWith(::hiddenAround).filterValues { it.isNotEmpty() }
+        return Projection(picture, ids, summary(counted.size), if (flowOnly) flowNote(flow!!) else null, hidden)
     }
 
     /** A file that only came onto the map for a flow. */
@@ -259,7 +282,7 @@ private class Projector(
         val file = fileOf.getValue(id)
         val member = members[id]
         return when {
-            fileOff(file) || id in idleCallers || id in off -> null
+            testOff(id) || id in idleCallers || id in off -> null
             member != null && !isOn(member) && member.kind != MemberKind.CONSTRUCTOR -> null
             groupCollapsed(file) -> file.groupId
             fileCollapsed(file) -> file.id
@@ -268,20 +291,55 @@ private class Projector(
         }
     }
 
-    private fun isOn(member: MapMember) = options.togglesOf(member.classId).shows(member.kind)
+    private fun isOn(member: MapMember) = member.id in revealed || kindIsOn(member)
+    private fun kindIsOn(member: MapMember) = options.togglesOf(member.classId).shows(member.kind)
+
+    private fun known(around: Around) = (if (around.callers) callersOf else callsOf)[around.id].orEmpty().distinct()
+
+    /** What the view hides here. What is only outside the flow is not in it, because the plus still adds that. */
+    private fun hiddenAround(around: Around) = known(around).filter { anchorOf(it) == null && !(it in outside && canShow(it)) }
+
+    private fun pictureHidden(around: Around): PictureHidden? {
+        val hidden = hiddenAround(around)
+        // Only what would be hidden again. The view may show it by now.
+        val shown = revealedFor[around].orEmpty().filter { it in fileOf && !(options.tests || !fileOf.getValue(it).test) || it in allBefore || it in allIdle || members[it]?.let(::kindIsOn) == false }
+        val ids = hidden.ifEmpty { shown }
+        if (ids.isEmpty()) return null
+        val names = ids.take(MAX_NAMES).joinToString("\n") { nameOf(it) } + if (ids.size > MAX_NAMES) "\nand ${ids.size - MAX_NAMES} more" else ""
+        val words = (if (around.callers) "Called by " else "Calls ") + hiddenInWords(ids)
+        return PictureHidden(if (hidden.isEmpty()) "Hide ${ids.size}" else "${ids.size} hidden", words + (if (hidden.isEmpty()) ". Shown for this method only" else ""), names, shown = hidden.isEmpty())
+    }
+
+    /** `1 constructor and 2 fields, hidden in View`. Each is counted once, under the first thing that hides it. */
+    private fun hiddenInWords(ids: List<String>): String {
+        fun kinds(some: List<String>) = some.groupingBy { members[it]?.kind?.name?.lowercase() ?: "class" }.eachCount().toSortedMap().map { (kind, n) -> count(n, kind) }
+            .let { if (it.size < 2) it.joinToString() else it.dropLast(1).joinToString(", ") + " and " + it.last() }
+        val (tests, others) = ids.partition { !options.tests && fileOf.getValue(it).test }
+        // A constructor that is off is still shown by an arrow to its class, so something else hides it.
+        val (kindOff, rest) = others.partition { id -> members[id]?.let { it.kind != MemberKind.CONSTRUCTOR && !kindIsOn(it) } == true }
+        val (old, later) = rest.partition { it in allBefore }
+        val (idle, notInFlow) = later.partition { it in allIdle }
+        return listOfNotNull(
+            kindOff.takeIf { it.isNotEmpty() }?.let { kinds(it) + ", hidden in View" },
+            tests.takeIf { it.isNotEmpty() }?.let { kinds(it) + " in test files, hidden in View" },
+            old.takeIf { it.isNotEmpty() }?.let { kinds(it) + " left out by Since My Last Review" },
+            idle.takeIf { it.isNotEmpty() }?.let { count(it.size, "unchanged caller") + ", hidden in View" },
+            notInFlow.takeIf { it.isNotEmpty() }?.let { kinds(it) + " not in this flow" },
+        ).joinToString("; ")
+    }
 
     /** Existing members that call something on the map while nothing on the map calls them. */
     private fun unchangedCallers(): Set<String> {
         val called = inView.filter { it.from != it.to }.map { it.to }.toSet()
         val calling = inView.map { it.from }.toSet()
-        return model.members.filter { it.status == Status.EXISTING && it.id != model.start && !fileOff(fileOf.getValue(it.id)) && it.id in calling && it.id !in called && it.id !in stepOf }.map { it.id }.toSet()
+        return model.members.filter { it.status == Status.EXISTING && it.id != model.start && !testOff(it.id) && it.id in calling && it.id !in called && it.id !in stepOf }.map { it.id }.toSet()
     }
 
     private fun methodsIn(file: MapFile) =
-        membersIn[file.id].orEmpty().filter { it.kind == MemberKind.METHOD && it.id !in idleCallers && it.id !in off }
+        membersIn[file.id].orEmpty().filter { it.kind == MemberKind.METHOD && !testOff(it.id) && it.id !in idleCallers && it.id !in off }
 
     private fun hiddenChanges(cls: MapClass): List<String> =
-        membersOf[cls.id].orEmpty().filter { !isOn(it) && it.status != Status.EXISTING && it.id !in off }
+        membersOf[cls.id].orEmpty().filter { !isOn(it) && !testOff(it.id) && it.status != Status.EXISTING && it.id !in off }
             .groupBy { it.kind }.toSortedMap(compareBy { it.name })
             .map { (kind, hidden) -> count(hidden.size, "changed ${kind.name.lowercase()}") + " hidden" }
 
@@ -335,6 +393,8 @@ private class Projector(
             inOut = if (expandable) member.inOut() else null,
             explanation = explained(member.explainable())?.toPicture(),
             reviewed = reviewed(member.id),
+            hiddenCallers = if (gone) null else pictureHidden(Around(member.id, callers = true)),
+            hiddenCallees = if (gone) null else pictureHidden(Around(member.id, callers = false)),
         )
     }
 
@@ -385,8 +445,9 @@ private class Projector(
     private fun nameOf(id: String) = members[id]?.let { "${classes.getValue(it.classId).name}.${it.label()}" } ?: classes.getValue(id).name
 
     private fun summary(counted: Int): String {
-        val visible = model.members.filter { !fileOff(fileOf.getValue(it.id)) && it.id !in off }
-        val left = model.members.filter { it.id in before && !fileOff(fileOf.getValue(it.id)) }.partition { it.status != Status.EXISTING }
+        val visible = model.members.filter { !testOff(it.id) && it.id !in off }
+        val testsLeft = model.members.count { testOff(it.id) && !fileOff(fileOf.getValue(it.id)) && it.id !in off }
+        val left = model.members.filter { it.id in before && !testOff(it.id) }.partition { it.status != Status.EXISTING }
         val boxed = visible.filter { groupCollapsed(fileOf.getValue(it.id)) || fileCollapsed(fileOf.getValue(it.id)) }
         val kindsOff = (visible - boxed.toSet()).filter { !isOn(it) }.groupingBy { it.kind }.eachCount().toSortedMap(compareBy { it.name })
         return listOfNotNull(
@@ -404,6 +465,7 @@ private class Projector(
             left.second.size.takeIf { it > 0 }?.let { count(it, "unchanged member") + " off" },
             idleCallers.size.takeIf { it > 0 }?.let { count(it, "unchanged caller") + " off" },
             model.files.count { fileOff(it) }.takeIf { it > 0 }?.let { count(it, "test file") + " off" },
+            testsLeft.takeIf { it > 0 }?.let { count(it, "other member") + " of test files off" },
             model.unresolved.size.takeIf { it > 0 }?.let { count(it, "unresolved call") },
             model.otherChangedFiles.takeIf { it > 0 }?.let { count(it, "changed file") + (if (it == 1) " that is" else " that are") + " not ${anyOf(model.languages)}" },
         ).joinToString(" · ")

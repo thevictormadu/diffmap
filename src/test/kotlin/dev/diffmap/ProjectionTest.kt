@@ -21,6 +21,7 @@ import dev.diffmap.model.MemberKind.METHOD
 import dev.diffmap.model.MemberKind.PROPERTY
 import dev.diffmap.model.Status
 import dev.diffmap.model.UnresolvedCall
+import dev.diffmap.view.Around
 import dev.diffmap.view.GroupBy
 import dev.diffmap.view.Grouping
 import dev.diffmap.view.PictureExplanation
@@ -113,6 +114,83 @@ class ProjectionTest {
         assertTrue(since.summary, "3 changes from before your last review off · 4 unchanged members off" in since.summary)
         val flowToo = project(model.copy(flows = listOf(flow)), ViewOptions(since = setOf("Pay#pay()"), flow = "w"))
         assertTrue("A chosen flow stays complete", flowToo.picture.members.map { it.id }.containsAll(flow.steps))
+    }
+
+    private val asked = model.copy(members = model.members.map { if (it.id == "Api#run()") it.copy(calleesShown = true, callersShown = true, callerCount = 2) else it })
+    private fun Projection.run() = picture.members.single { it.id == "Api#run()" }
+    private fun Projection.ids() = picture.members.map { it.id }.toSet()
+
+    @Test
+    fun `a method says what the view hides next to it, and shows only that when asked`() {
+        val plain = project(asked, ViewOptions())
+        val calls = plain.run().hiddenCallees!!
+        assertEquals("2 hidden", calls.label)
+        assertEquals("Calls 1 field and 1 property, hidden in View", calls.text)
+        assertEquals("The constructor is not hidden, because its arrow ends at its class", listOf("Order.total", "Order.total"), calls.names.lines())
+        assertNull(plain.run().hiddenCallers)
+        assertTrue(plain.summary, "1 constructor, 2 fields, 1 property off" in plain.summary)
+
+        val around = Around("Api#run()", callers = false)
+        val shown = project(asked, ViewOptions(revealed = mapOf(around to plain.hidden.getValue(around).toSet())))
+        assertEquals(setOf("Order#total", "Order#property:total"), shown.ids() - plain.ids())
+        assertTrue("Order#id is not next to the method", "Order#id" !in shown.ids())
+        assertTrue(shown.picture.edges.map { it.id }.containsAll(listOf("Api#run() -> Order#total", "Api#run() -> Order#property:total")))
+        assertTrue(shown.summary, "1 constructor, 1 field off" in shown.summary)
+        assertEquals("Hide 2", shown.run().hiddenCallees!!.label)
+        assertTrue(shown.run().hiddenCallees!!.shown)
+
+        val all = Toggles(constructors = true, fields = true, accessors = true)
+        assertNull("The view shows them by now", project(asked, ViewOptions(all, revealed = mapOf(around to setOf("Order#total")))).run().hiddenCallees)
+    }
+
+    @Test
+    fun `each thing that hides a neighbour is named`() {
+        fun callers(options: ViewOptions) = project(asked, options).run().hiddenCallers?.text
+        assertEquals("Called by 1 method in test files, hidden in View", callers(ViewOptions(tests = false)))
+        assertEquals("Called by 2 unchanged callers, hidden in View", callers(ViewOptions(unchangedCallers = false)))
+        assertEquals("Called by 1 method in test files, hidden in View; 1 unchanged caller, hidden in View", callers(ViewOptions(tests = false, unchangedCallers = false)))
+        val since = project(asked, ViewOptions(since = setOf("Pay#pay()"))).run()
+        assertEquals("Called by 2 methods left out by Since My Last Review", since.hiddenCallers!!.text)
+        assertEquals("Calls 1 field and 1 property, hidden in View; 1 constructor and 1 method left out by Since My Last Review", since.hiddenCallees!!.text)
+        val inFlow = project(asked.copy(flows = listOf(flow)), ViewOptions(flow = "w")).run()
+        assertTrue("What is only outside the flow is added with the plus", inFlow.moreCallers && inFlow.hiddenCallers == null)
+        assertEquals("Calls 1 field and 1 property, hidden in View; 1 constructor not in this flow", inFlow.hiddenCallees!!.text)
+    }
+
+    @Test
+    fun `whatever hides a neighbour, showing it works and every count stays right`() {
+        val views = listOf(
+            ViewOptions(tests = false), ViewOptions(unchangedCallers = false), ViewOptions(since = setOf("Pay#pay()")), ViewOptions(tests = false, unchangedCallers = false),
+            ViewOptions(flow = "w"), ViewOptions(flow = "w", onlyFlow = false, tests = false),
+        )
+        val withFlow = asked.copy(flows = listOf(flow))
+        for (view in views) for (callers in listOf(true, false)) {
+            val around = Around("Api#run()", callers)
+            val before = project(withFlow, view)
+            val hidden = before.hidden[around]?.toSet() ?: continue
+            val after = project(withFlow, if (view.flow != null && view.onlyFlow) view.copy(flowRevealed = mapOf(around to hidden)) else view.copy(revealed = mapOf(around to hidden)))
+            assertEquals("$view", hidden, after.ids() - before.ids())
+            assertEquals("$view", emptySet<String>(), before.ids() - after.ids())
+            assertNull("$view", after.hidden[around])
+            assertTrue("$view", (if (callers) after.run().hiddenCallers else after.run().hiddenCallees)!!.shown)
+            assertTrue(after.summary, "${after.picture.members.count { ')' in it.id && "Order()" !in it.id }} methods shown" in after.summary)
+        }
+        val run = Around("Api#run()", callers = true)
+        val off = project(asked, ViewOptions(tests = false))
+        assertTrue(off.summary, "1 test file off" in off.summary)
+        assertFalse("test" in project(asked, ViewOptions(tests = false, revealed = mapOf(run to setOf("ApiTest#runs()")))).summary)
+        val two = asked.copy(members = asked.members + member("ApiTest#other()", METHOD))
+        val one = project(two, ViewOptions(tests = false, revealed = mapOf(run to setOf("ApiTest#runs()"))))
+        assertFalse("ApiTest#other()" in one.ids())
+        assertTrue(one.summary, "1 other member of test files off" in one.summary)
+    }
+
+    @Test
+    fun `the plus stays while there may be more to find, and leaving a flow hides what was shown in it`() {
+        val run = project(model, ViewOptions()).run()
+        assertTrue(run.moreCallees && run.hiddenCallees != null)
+        val around = Around("Api#run()", callers = false)
+        assertEquals(emptyMap<Around, Set<String>>(), ViewOptions(flow = "w", flowRevealed = mapOf(around to setOf("Order#total"))).withFlow(null).flowRevealed)
     }
 
     @Test

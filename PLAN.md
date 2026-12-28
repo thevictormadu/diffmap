@@ -930,7 +930,14 @@ Each is its own commit. They come before step 2 of the walk.
   and losing the focus. The other cursors of the page are all on the browser's list. IDEA 2025.3.1 shows none of those, with or without this change.
 - [x] **Move the map by dragging an empty part of it.** No key and no click before it. The inside of a group counts as empty, and its header does not.
   A press that moves less than 4 pixels is still a click. Space still moves the map from anywhere, and Shift still zooms to an area.
-- [ ] **Say what a plus found when the View menu hides it.**
+- [x] **Say what a plus found when the View menu hides it.** Before, a plus that only found fields or getters did nothing and disappeared.
+  - A step that puts nothing new on the screen says why: what is hidden and by what, that it is all on the map already, or that there is
+    nothing, with a count of library and unresolved calls. If something is hidden, the message offers to show it.
+  - A method with hidden callers or calls has a grey label such as `2 hidden` in place of the plus. Pointing at it names them, and a click shows
+    them for that method only. **Hide 2** hides them again. While there may be more to find, the plus stays and its tooltip says what is hidden.
+  - The reasons are the View menu (fields, getters and setters, tests, unchanged callers), **Since My Last Review**, and the flow that is shown.
+    Constructors are not counted when they are off, because the arrow to their class still shows the call.
+  - The right-click menu offers the same, which also serves the keyboard and the tree view. The tree and screen readers name what is hidden.
 
 ## Testing, risks and open decisions
 

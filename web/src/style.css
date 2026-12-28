@@ -136,8 +136,13 @@ svg .tag.step text { fill: var(--surface); font-weight: 600; }
 .edge.on-flow:not(.on):not(:hover) { --stroke: var(--foreground); }
 
 /* Shown on the box under the pointer and on the selected one. Its menu offers the same. */
-.more { visibility: hidden; }
-.member:hover .more, .member.selected .more { visibility: visible; }
+/* They linger, so that a quick pointer can reach one that sticks out of its box. */
+.more { visibility: hidden; transition: visibility 0s 0.25s; }
+.hidden-count rect { fill: var(--surface); stroke: var(--line); }
+.hidden-count:hover rect { stroke: var(--foreground); }
+svg .hidden-count text { font-size: 10px; fill: var(--muted); }
+svg .hidden-count:hover text { fill: var(--foreground); }
+.member:hover .more, .member.selected .more { visibility: visible; transition-delay: 0s; }
 .more circle { fill: var(--surface); stroke: var(--selection); }
 .more:hover circle { fill: color-mix(in srgb, var(--selection) 25%, var(--surface)); }
 .more path { fill: none; stroke: var(--foreground); stroke-width: 1.25; }

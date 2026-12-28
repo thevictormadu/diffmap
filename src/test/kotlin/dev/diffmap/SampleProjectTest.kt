@@ -59,6 +59,7 @@ import dev.diffmap.ui.DiffMapListener
 import dev.diffmap.ui.DiffMapService
 import dev.diffmap.review.reviewablesOf
 import dev.diffmap.ui.ExplainSettings
+import dev.diffmap.ui.HintLink
 import dev.diffmap.ui.ReviewState
 import dev.diffmap.ui.Start
 import dev.diffmap.view.Picture
@@ -70,6 +71,7 @@ import dev.diffmap.walk.describe
 import git4idea.repo.GitRepositoryChangeListener
 import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryManager
+import javax.swing.JPanel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -338,8 +340,8 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertTrue(service.canGoBack)
         val before = window.methods
         val placeOrder = "shop.order.service.OrderService#placeOrder(OrderRequest)"
-        service.showCallees(placeOrder)
-        service.showCallers(placeOrder)
+        service.showCallees(placeOrder, nowhere)
+        service.showCallers(placeOrder, nowhere)
         settle("Two quick steps must both be added") {
             window.methods.containsAll(listOf("shop.order.service.OrderService#validate(OrderRequest)", "shop.order.controller.OrderController#create(OrderRequest)"))
         }
@@ -436,6 +438,41 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertEquals(really, untested())
     }
 
+    fun `test a step that shows nothing new says why, and can show what is hidden`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        val told = mutableListOf<Pair<String, HintLink?>>()
+        service.tell = { text, link, _ -> told += text to link }
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        service.attach(window)
+        settle("No map") { service.model?.flowsSearched == true }
+
+        // Every step on the map is tried. Each either shows something new or gives a reason.
+        val reasons = mutableSetOf<String>()
+        for (id in window.methods.toList()) for (callers in listOf(true, false)) {
+            val member = window.picture!!.members.singleOrNull { it.id == id } ?: continue
+            if (!(if (callers) member.moreCallers else member.moreCallees)) continue
+            val before = window.picture!!.edges.map { it.id }.toSet()
+            told.clear()
+            if (callers) service.showCallers(id, nowhere) else service.showCallees(id, nowhere)
+            settle("The step does not end") { true }
+            val added = window.picture!!.edges.map { it.id }.toSet() - before
+            assertTrue("$id: ${told.map { it.first }} and $added", added.isNotEmpty() || told.size == 1)
+            val (text, link) = told.singleOrNull() ?: continue
+            reasons += text.substringBefore(' ')
+            assertEquals(text, "hidden in View" in text, link != null)
+            if (link == null) continue
+            val members = window.members
+            link.run()
+            assertTrue("Show them shows nothing for $id", (window.members - members).isNotEmpty())
+            service.toggleHidden(id, callers)
+            assertEquals("They can be hidden again", members, window.members)
+        }
+        assertTrue("$reasons", reasons.isNotEmpty())
+    }
+
     fun `test a flow is shown on its own and leaving it brings back the same map`() {
         val service = DiffMapService.of(project)
         val window = Window()
@@ -463,7 +500,7 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         val methods = service.model!!.members.filter { it.kind == MemberKind.METHOD }.map { it.id }.toSet()
         val known = service.model!!.edges.first { it.to in post.steps && it.from in methods - post.steps.toSet() }
         assertTrue("Known callers outside the flow are offered", window.picture!!.members.single { it.id == known.to }.moreCallers)
-        service.showCallers(known.to)
+        service.showCallers(known.to, nowhere)
         settle("Nothing was added") { window.methods.size > post.steps.size }
         val added = window.methods - post.steps.toSet()
         assertTrue(window.picture!!.members.filter { it.id in added }.none { m -> m.tags.any { it.kind == "step" } })
@@ -532,9 +569,9 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertNull("It has a class that is not shown", first[shared])
 
         for (id in window.methods.toList()) {
-            service.showCallers(id)
+            service.showCallers(id, nowhere)
             settle("No callers of $id") { true }
-            service.showCallees(id)
+            service.showCallees(id, nowhere)
             settle("Nothing called by $id") { true }
         }
         assertTrue(drawn().size > first.size)
@@ -865,6 +902,8 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertTrue(source.code, source.code.lines().last() == "}")
         assertTrue(source.calls.toString(), source.calls.any { it.label.startsWith("OrderRepository.") })
     }
+
+    private val nowhere = RelativePoint(JPanel(), Point())
 
     private class Window : DiffMapListener {
         var explained = emptyMap<String, PictureExplanation>()

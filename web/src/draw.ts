@@ -1,6 +1,6 @@
 import { BUTTON, HEADER, NOTE, ROW, callsText, leadRoom, tickRoom, type Layout, type PlacedCalls, type PlacedEdge, type PlacedMember, type Point, type Rect } from './layout';
 import { type NameKind, type PlacedName } from './names';
-import type { Picture, PictureClass, Status } from './picture';
+import type { Hidden, Picture, PictureClass, Status } from './picture';
 
 type Attributes = Record<string, string | number>;
 
@@ -190,17 +190,31 @@ function drawCalls(calls: PlacedCalls): SVGGElement {
     svg('text', { x: calls.x, y: calls.y + 10 }, callsText(calls).join('\u2003')));
 }
 
+const hiddenNote = (hidden: Hidden | null | undefined) => (hidden && !hidden.shown ? `\n${hidden.text}` : '');
+
 function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember): SVGGElement {
   const more = (direction: 'callers' | 'callees', cx: number) =>
     svg('g', { class: 'button more', 'data-more': direction },
-      svg('title', {}, direction === 'callers' ? 'Show what calls this' : 'Show what this calls'),
+      svg('title', {}, (direction === 'callers' ? 'Show what calls this' : 'Show what this calls') + hiddenNote(direction === 'callers' ? member.hiddenCallers : member.hiddenCallees)),
       svg('circle', { cx, cy: y + height / 2, r: 7 }),
       svg('path', { d: `M${cx - 3.5} ${y + height / 2} h7 M${cx} ${y + height / 2 - 3.5} v7` }));
+  /** In place of the plus when there is nothing more to find, only something hidden. */
+  const hidden = (direction: 'callers' | 'callees', what: Hidden) => {
+    const wide = what.label.length * 5.5 + 12;
+    const left = direction === 'callers' ? x - wide + 6 : x + width - 6;
+    return svg('g', { class: 'button more hidden-count', 'data-hidden': direction },
+      svg('title', {}, `${what.text}\n${what.names}\n${what.shown ? 'Click to hide them again' : 'Click to show them'}`),
+      svg('rect', { x: left, y: y + height / 2 - 8, width: wide, height: 16, rx: 8 }),
+      svg('text', { x: left + wide / 2, y: y + height / 2 + 3.5, 'text-anchor': 'middle' }, what.label));
+  };
+  const side = (direction: 'callers' | 'callees', canFindMore: boolean, what: Hidden | null | undefined, cx: number) =>
+    canFindMore ? [more(direction, cx)] : what ? [hidden(direction, what)] : [];
   const box: Rect = { x, y, width, height };
   const isRow = typeof member.folded === 'boolean';
   return svg('g', {
     class: `member nav ${statusClass(member.status)}${member.reviewed ? ' reviewed' : ''}${isRow ? ' fold' : ''}`, 'data-id': member.id, role: 'button',
-    'aria-label': [member.label, ...member.tags.map((t) => t.text), ...(member.reviewed === null ? [] : [member.reviewed ? 'reviewed' : 'not reviewed']), ...(member.explanation ? ['has an AI explanation'] : [])].join(', '),
+    'aria-label': [member.label, ...member.tags.map((t) => t.text), ...(member.reviewed === null ? [] : [member.reviewed ? 'reviewed' : 'not reviewed']), ...(member.explanation ? ['has an AI explanation'] : []),
+      ...[member.hiddenCallers, member.hiddenCallees].flatMap((h) => (h && !h.shown ? [h.text] : []))].join(', '),
   },
     svg('rect', { ...box, rx: 4, class: 'box' }),
     ...(isRow ? [chevron(member.id, member.folded!, x + 12, y + ROW / 2)] : tick(member.id, member.reviewed, x + 11, y + ROW / 2)),
@@ -211,8 +225,8 @@ function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember):
     ...lines.map((line) => svg('text', { x: line.x, y: line.y + 10, class: `detail ${line.kind}` }, line.text)),
     // On the edge of the box, so it covers nothing. Not needed where the text itself is shown.
     ...(member.explanation && lines.length === 0 ? [aiMark(x + width - 16, y, { 'data-in': member.classId })] : []),
-    ...(member.moreCallers ? [more('callers', x)] : []),
-    ...(member.moreCallees ? [more('callees', x + width)] : []));
+    ...side('callers', member.moreCallers, member.hiddenCallers, x),
+    ...side('callees', member.moreCallees, member.hiddenCallees, x + width));
 }
 
 /** From the edge of a selected box to the middle of its outline, to the middle of the focus ring, and to where arrows stop. */
