@@ -10,6 +10,7 @@ Checked against JetBrains' [approval guidelines](https://plugins.jetbrains.com/d
 - [x] Logo: SVG, 40 by 40
 - [x] Pictures, 2880 by 1800: [changes](1-changes.png), [one request](2-one-request.png), [from a method](3-from-a-method.png)
 - [x] [Recording](diffmap.gif), 1280 by 800 and 28 seconds. The [video](diffmap.mp4) is the same, for YouTube
+- [x] Shortcuts, Ctrl+Alt+Shift+5 and 6, that no built-in keymap uses in IntelliJ IDEA 2025.3.1 and 2026.3.2 or Rider 2026.3.1
 - [x] Signing reads its key from outside this repository
 
 ## Only the owner can do
@@ -17,10 +18,9 @@ Checked against JetBrains' [approval guidelines](https://plugins.jetbrains.com/d
 1. [ ] **Look through the repository before making it public.** The whole history becomes visible, with `PLAN.md`, the notes and about 80 pictures. The author's name and email are on every commit.
 2. [ ] **Create the public repository** `https://github.com/thevictormadu/diffmap` and push the `main` branch. The listing links to it, and JetBrains rejects links that do not work. If the address differs, change it in `plugin.xml`, then build again.
 3. [ ] **Check the name** for trademarks. Only Marketplace was searched.
-4. [ ] **Decide on the shortcuts.** See below.
-5. [ ] **Sign** (optional, but without it the IDE may warn). See below.
-6. [ ] **Upload** at [plugins.jetbrains.com](https://plugins.jetbrains.com): sign in, accept the developer agreement, create the vendor profile, and say whether you are a trader under EU law.
-7. [ ] **After the upload,** add the pictures and the recording under Media, and paste the text below.
+4. [ ] **Sign** (optional, but without it the IDE may warn). See below.
+5. [ ] **Upload** at [plugins.jetbrains.com](https://plugins.jetbrains.com): sign in, accept the developer agreement, create the vendor profile, and say whether you are a trader under EU law.
+6. [ ] **After the upload,** add the pictures and the recording under Media, and paste the text below.
 
 JetBrains reviews each plugin by hand, and suggests writing to them after 3 to 4 working days without news.
 
@@ -32,16 +32,9 @@ JetBrains reviews each plugin by hand, and suggests writing to them after 3 to 4
 - **Tags:** choose the closest to code review, version control and visualisation from the list in the form
 - **Getting started:**
   1. Open a project that has uncommitted changes.
-  2. Press Ctrl+Alt+Shift+G, or click DiffMap on the right side of the IDE.
+  2. Press Ctrl+Alt+Shift+5 (Cmd+Option+Shift+5 on a Mac), or click DiffMap on the right side of the IDE.
   3. Choose a request under All flows, or click a method to open its code.
   4. To start from any method, right-click it in the editor and choose Map from This Method.
-
-## Shortcuts that clash
-
-| Ours | Also used by |
-| --- | --- |
-| Map from This Method, Ctrl+Alt+Shift+M | Kotlin's Extract Function to Scope, and maximising a cell in database results |
-| Map Changes, Ctrl+Alt+Shift+G | Copy DDL in the database view, and Go to Related in Rider's ReSharper keymaps |
 
 ## Signing
 

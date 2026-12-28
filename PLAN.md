@@ -714,6 +714,7 @@ also compiles against the libraries of each. So a rebuild for every Rider releas
 - The names under which the IDE saves review ticks, AI settings, consent and explanations stay the same, so they carry over from Code Map.
 - The IDE sees DiffMap as another plugin. Uninstall Code Map by hand first, or both are there.
 - A shortcut the developer chose for one of the two actions, and the position of the window, have to be set again.
+- The shortcuts are Ctrl+Alt+Shift+5 for Map Changes and 6 for Map from This Method. The first ones, G and M, were also used by Kotlin, the database tools and Rider.
 - The folder of the repository keeps its name. No trademark check has been done.
 
 ## Moving around, large changes and readable names

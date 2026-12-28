@@ -19,8 +19,8 @@ If you have Code Map, as DiffMap was called before, uninstall it first. The IDE 
 
 | To | Do this |
 | --- | --- |
-| Map your changes | **Ctrl+Alt+Shift+G** (Cmd+Option+Shift+G on a Mac), or the button in the Commit view |
-| Map from a method | **Ctrl+Alt+Shift+M** (Cmd+Option+Shift+M), or right-click in the editor |
+| Map your changes | **Ctrl+Alt+Shift+5** (Cmd+Option+Shift+5 on a Mac), or the button in the Commit view |
+| Map from a method | **Ctrl+Alt+Shift+6** (Cmd+Option+Shift+6), or right-click in the editor |
 | Map staged changes or a branch | Choose it in the first menu above the map |
 | Zoom | Pinch, or hold Cmd or Ctrl and scroll. The buttons at the bottom right do the same |
 | Read a name that is cut off | Hover over it. Names keep their size at every zoom, so long ones are shortened |
