@@ -46,10 +46,12 @@ class TreeMapView(private val events: MapEvents) : MapView {
         tree.isRootVisible = false
         tree.showsRootHandles = true
         tree.cellRenderer = EntryRenderer()
+        tree.toggleClickCount = 0 // A double-click opens code. The arrows open and close.
         ToolTipManager.sharedInstance().registerComponent(tree)
         tree.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(event: MouseEvent) {
-                if (event.button == MouseEvent.BUTTON1 && tree.getPathForLocation(event.x, event.y) != null) activate(event.point, focus = false)
+                if (event.button != MouseEvent.BUTTON1 || tree.getPathForLocation(event.x, event.y) == null) return
+                if (event.clickCount == 2) openSelected(focus = false) else if (event.clickCount == 1) activate(event.point)
             }
         })
         tree.addMouseListener(object : PopupHandler() {
@@ -62,20 +64,27 @@ class TreeMapView(private val events: MapEvents) : MapView {
             override fun keyPressed(event: KeyEvent) {
                 if (event.keyCode != KeyEvent.VK_ENTER) return
                 event.consume()
-                activate(tree.getPathBounds(tree.selectionPath ?: return)!!.location, focus = true)
+                if (!activate(tree.getPathBounds(tree.selectionPath ?: return)!!.location)) openSelected(focus = true)
             }
         })
     }
 
     private fun selected() = (tree.selectionPath?.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? Entry
 
-    internal fun activate(at: Point, focus: Boolean) {
-        val entry = selected() ?: return
+    /** What a click does. Returns false when it only selects. */
+    internal fun activate(at: Point): Boolean {
+        val entry = selected() ?: return false
         when {
             entry.callersOf != null -> events.listCallers(entry.callersOf, RelativePoint(tree, at))
             entry.collapsed -> events.toggle(entry.id)
-            else -> events.open(entry.id, focus)
+            else -> return false
         }
+        return true
+    }
+
+    /** What a double-click does, or Enter where a click only selects. */
+    internal fun openSelected(focus: Boolean) {
+        selected()?.takeIf { it.callersOf == null && !it.collapsed }?.let { events.open(it.id, focus) }
     }
 
     override fun show(picture: Picture, fresh: Boolean) {

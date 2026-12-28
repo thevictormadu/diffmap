@@ -10,7 +10,7 @@
       <li><b>Know where to look hard.</b> Fixed rules mark methods to check, such as an empty catch block, a changed access rule or a missing test. Each mark gives its reason.</li>
       <li><b>Start from any method.</b> Right-click it to see what calls it and what it calls, then add more callers.</li>
       <li><b>Keep track of a review.</b> Tick methods as you go. A tick clears when that method's code changes.</li>
-      <li><b>Go to the code.</b> Click a method to open it, or an arrow to go to the call.</li>
+      <li><b>Go to the code.</b> Double-click a method to open it, or click an arrow to go to the call.</li>
     </ul>
     <p>Arrows come only from code analysis. A solid arrow is a certain call, and a dashed one is possible, such as a call through an interface.</p>
     <p><b>Languages:</b> Java, Kotlin, Groovy, JavaScript, TypeScript, Python and C#, where the IDE supports them. Python in IntelliJ IDEA needs JetBrains' Python plugin. C# is mapped in Rider only.</p>

@@ -38,7 +38,7 @@ class MapViewTest : BasePlatformTestCase() {
         for (folded in listOf(true, false)) {
             view.show(picture.copy(members = picture.members + row.copy(folded = folded)), fresh = true)
             view.select(row.id)
-            view.activate(Point(0, 0), focus = false)
+            view.activate(Point(0, 0))
         }
         assertEquals(listOf(row.id, row.id), toggled)
     }
@@ -102,13 +102,15 @@ class MapViewTest : BasePlatformTestCase() {
         assertEquals("<html>AI explanation (Fake): a &lt; b<br>placeOrder()", (shown as javax.swing.JComponent).toolTipText)
     }
 
-    fun `test selecting a method in the tree reports its id`() {
+    fun `test a click in the tree selects a method and a double-click opens it`() {
         val events = Recorder()
         val view = TreeMapView(events)
         Disposer.register(testRootDisposable, view)
         view.show(picture(), fresh = true)
         view.select("shop.OrderService#placeOrder(OrderRequest)")
-        view.activate(Point(), focus = true)
+        assertFalse("one click only selects", view.activate(Point()))
+        assertEquals(emptyList<String>(), events.opened)
+        view.openSelected(focus = true)
         assertEquals(listOf("shop.OrderService#placeOrder(OrderRequest)"), events.opened)
     }
 

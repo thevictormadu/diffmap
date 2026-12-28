@@ -79,6 +79,11 @@ svg .class-mark text { fill: var(--muted); font: 700 9.5px ui-monospace, Menlo, 
 /* A pale colour and not a see-through one, which would add up where arrows share a line. */
 .focused .edge:not(.on):not(:hover):not(.on-flow):not(.asked), .edge.off-flow:not(.on):not(:hover) { --stroke: color-mix(in srgb, var(--edge) 35%, var(--background)); }
 .arrow-head { fill: context-stroke; }
+/* The arrow under the pointer. Those that stood out step back, but stay clearer than the rest. */
+#map.pointing .edge:is(.on, .on-flow, .asked):not(.pointed) { --stroke: color-mix(in srgb, var(--selection) 45%, var(--background)); }
+#map.pointing .edge:is(.on, .on-flow, .asked):not(.pointed) .line { stroke-width: 1.5; }
+#map.pointing .edge.pointed { --stroke: var(--selection); }
+#map.pointing .edge.pointed .line { stroke-width: 3.25; marker-end: url(#arrow-on); }
 
 .member { cursor: pointer; --accent: var(--line); }
 .member.status-new { --accent: var(--new); }
@@ -89,6 +94,8 @@ svg .class-mark text { fill: var(--muted); font: 700 9.5px ui-monospace, Menlo, 
 .member.status-deleted:not(.fold) .name { text-decoration: line-through; }
 /* Outside the box, which keeps the border that says what changed. */
 .outline { fill: none; stroke: var(--selection); stroke-width: 2.5; pointer-events: none; }
+/* Thinner than the outline of the selected box. */
+.end-ring { fill: none; stroke: var(--selection); stroke-width: 1.5; pointer-events: none; }
 /* Around the outline while the map is used from the keyboard. */
 .focus-ring { fill: none; stroke: none; stroke-width: 1.5; pointer-events: none; }
 #map.keys:not(.away) .focus-ring { stroke: var(--focus); }

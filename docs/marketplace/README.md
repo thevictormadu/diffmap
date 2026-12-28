@@ -33,7 +33,7 @@ JetBrains reviews each plugin by hand, and suggests writing to them after 3 to 4
 - **Getting started:**
   1. Open a project that has uncommitted changes.
   2. Press Ctrl+Alt+Shift+5 (Cmd+Option+Shift+5 on a Mac), or click DiffMap on the right side of the IDE.
-  3. Choose a request under All flows, or click a method to open its code.
+  3. Choose a request under All flows, or double-click a method to open its code.
   4. To start from any method, right-click it in the editor and choose Map from This Method.
 
 ## Signing

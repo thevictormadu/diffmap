@@ -1,4 +1,4 @@
-import { drawEdge, drawMap, drawNames, lineOf, outlineOf } from './draw';
+import { drawEdge, drawMap, drawNames, endRingOf, lineOf, outlineOf } from './draw';
 import { nextBox, type Direction } from './keys';
 import { placeNames } from './names';
 import { noteFor, Popup } from './popup';
@@ -205,6 +205,8 @@ async function show(picture: Picture, fresh: boolean): Promise<void> {
     map.replaceChildren(drawMap(layout, picture.flow));
     routed.clear();
     marked = undefined;
+    pointedAt = null;
+    map.classList.remove('pointing');
     fitWidth();
     setScale(scale);
     if (fresh) map.scrollTo(0, 0);
@@ -284,18 +286,28 @@ function askAbout(id: string): void {
   }, 80);
 }
 
+/** The way of every arrow that is drawn. */
+let pointsOf = new Map<string, Point[]>();
+
+/** An arrow keeps clear of what is drawn around the boxes at its ends. */
+function drawLine(edge: SVGGElement): void {
+  const { from, to } = edge.dataset;
+  const pointed = edge.classList.contains('pointed');
+  const ends = pointed ? { from: true, to: true } : edge.classList.contains('on') ? { from: from === selected, to: to === selected } : undefined;
+  edge.querySelector('.line')!.setAttribute('d', lineOf(pointsOf.get(edge.dataset['edge']!)!, ends));
+}
+
 /** Marks the selected box with everything it calls and everything that calls it, and dims the other arrows. */
 function markSelected(): void {
   const related = new Set<string>();
   let hasArrows = false;
-  const pointsOf = new Map([...(layout?.edges ?? []), ...drawAsked()].map(({ edge, points }) => [edge.id, points]));
+  pointsOf = new Map([...(layout?.edges ?? []), ...drawAsked()].map(({ edge, points }) => [edge.id, points]));
   for (const edge of map.querySelectorAll<SVGGElement>('.edge')) {
     const { from, to } = edge.dataset;
     const on = selected !== undefined && (from === selected || to === selected);
-    if (on || edge.classList.contains('on')) {
-      edge.querySelector('.line')!.setAttribute('d', lineOf(pointsOf.get(edge.dataset['edge']!)!, on ? { from: from === selected, to: to === selected } : undefined));
-    }
+    const redraw = on || edge.classList.contains('on');
     edge.classList.toggle('on', on);
+    if (redraw) drawLine(edge);
     if (on) {
       hasArrows = true;
       related.add(from!).add(to!);
@@ -314,6 +326,10 @@ function markSelected(): void {
     const id = name.dataset['for']!;
     name.classList.toggle('related', id === selected || related.has(id));
   }
+  // Its line and the boxes at its ends are drawn anew.
+  const pointed = pointedAt?.dataset['edge'];
+  pointAt(null);
+  if (pointed !== undefined) pointAt(map.querySelector<SVGGElement>(`[data-edge="${CSS.escape(pointed)}"]`));
 }
 
 function select(id: string, center: boolean): void {
@@ -332,13 +348,30 @@ function select(id: string, center: boolean): void {
 
 const popup = new Popup((id) => (shown ? noteFor(shown, id) : undefined));
 
-/** Pointing at an arrow raises it once. */
+/**
+ * Pointing at an arrow marks it and the boxes at its ends. The arrows that stood out until then step back, because there is
+ * no colour left that is brighter than theirs and does not already mean something.
+ */
 let pointedAt: SVGGElement | null = null;
 function pointAt(edge: SVGGElement | null): void {
   if (edge === pointedAt) return;
-  raiseLit();
-  if (edge) raise(edge);
+  const last = pointedAt;
   pointedAt = edge;
+  map.querySelectorAll('.end-ring').forEach((e) => e.remove());
+  map.classList.toggle('pointing', edge !== null);
+  if (last?.isConnected) {
+    last.classList.remove('pointed');
+    drawLine(last);
+  }
+  raiseLit();
+  if (!edge) return;
+  raise(edge);
+  edge.classList.add('pointed');
+  drawLine(edge);
+  for (const id of new Set([edge.dataset['from']!, edge.dataset['to']!])) {
+    const box = id === selected ? undefined : find(id)?.querySelector<SVGRectElement>('.box');
+    box?.after(endRingOf(box));
+  }
 }
 
 /** Pointing at a class marks every method in it that has an explanation. */
@@ -378,18 +411,28 @@ map.addEventListener('pointerdown', () => {
 });
 map.addEventListener('scroll', () => popup.close());
 
-/** What a click, or Enter, does to a box as a whole. */
-function activate(box: SVGGElement, focus: boolean, x: number, y: number): void {
+/** What a click does to a box as a whole. Returns whether the box has code, which a double-click or Enter opens. */
+function activate(box: SVGGElement, x: number, y: number): boolean {
   const id = box.dataset['id']!;
   select(id, false);
   if (box.dataset['callers']) send({ type: 'callers', id: box.dataset['callers'], x, y });
   else if (box.matches('.collapsed, .fold')) send({ type: 'toggle', id });
-  else if (!box.classList.contains('group')) send({ type: 'open', id, focus });
+  else return !box.classList.contains('group');
+  return false;
 }
+
+/** The box with code that was clicked once. The map may have moved under the pointer by the second click. */
+let clicked: string | undefined;
 
 map.addEventListener('click', (event) => {
   const target = targetOf(event);
   const at = { x: event.clientX, y: event.clientY };
+  const first = clicked;
+  clicked = undefined;
+  if (event.detail === 2 && first !== undefined) {
+    send({ type: 'open', id: first, focus: false });
+    return;
+  }
   const part = target.closest<SVGGElement>('[data-calls], [data-toggle], [data-tick], [data-menu], [data-more], [data-action], [data-edge]');
   const box = target.closest<SVGGElement>('[data-id]');
   const data = part?.dataset;
@@ -404,8 +447,14 @@ map.addEventListener('click', (event) => {
   } else if (data?.['action']) {
     select(box!.dataset['id']!, false);
     send({ type: 'action', id: selected!, action: data['action'], ...at });
-  } else if (box) activate(box, false, at.x, at.y);
-  else {
+  } else if (box) {
+    // The rest of a double-click that opened or closed a box is not a click on what is there now.
+    if (event.detail > 1) return;
+    const id = box.dataset['id']!;
+    if (activate(box, at.x, at.y)) clicked = id;
+    // Pressing the button closed the pop-up. It comes back while the pointer stays, to be read.
+    if (box.matches('.member, .class')) popup.over(id, at.x, at.y);
+  } else {
     selected = undefined;
     markSelected();
   }
@@ -437,8 +486,9 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     const at = boxOf(current);
     const point = { x: Math.round(at.left + 12), y: Math.round(at.bottom) };
-    if (event.key === 'Enter') activate(current, true, point.x, point.y);
-    else send({ type: 'menu', id: selected!, ...point });
+    if (event.key === 'Enter') {
+      if (activate(current, point.x, point.y)) send({ type: 'open', id: selected!, focus: true });
+    } else send({ type: 'menu', id: selected!, ...point });
   }
 });
 

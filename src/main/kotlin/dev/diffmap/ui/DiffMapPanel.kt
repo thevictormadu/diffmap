@@ -85,7 +85,7 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
     /** The IDE shows it once, and remembers when it has been read. */
     private val tip = GotItTooltip(
         "dev.diffmap.first.map",
-        "Click a method to open its code, or + to see who calls it and what it calls. Right-click for more. To follow one request, choose it in the flow menu.",
+        "Double-click a method to open its code, or click + to see who calls it and what it calls. Right-click for more. To follow one request, choose it in the flow menu.",
         parent,
     ).withHeader("Reading the map")
 

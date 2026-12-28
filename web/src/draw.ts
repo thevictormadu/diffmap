@@ -223,10 +223,14 @@ const CLEAR = 7.5;
 const HEAD = 6;
 
 /** What is drawn around the selected box. */
-export function outlineOf(box: SVGRectElement): SVGRectElement[] {
+export const outlineOf = (box: SVGRectElement): SVGRectElement[] => [ringOf(box, 'outline', OUTLINE), ringOf(box, 'focus-ring', FOCUS)];
+
+/** What is drawn around the boxes at the ends of the arrow under the pointer. */
+export const endRingOf = (box: SVGRectElement): SVGRectElement => ringOf(box, 'end-ring', OUTLINE);
+
+function ringOf(box: SVGRectElement, name: string, by: number): SVGRectElement {
   const [x, y, width, height, rx] = ['x', 'y', 'width', 'height', 'rx'].map((name) => Number(box.getAttribute(name))) as [number, number, number, number, number];
-  return ([['outline', OUTLINE], ['focus-ring', FOCUS]] as const).map(([name, by]) =>
-    svg('rect', { x: x - by, y: y - by, width: width + 2 * by, height: height + 2 * by, rx: rx + by, class: name }));
+  return svg('rect', { x: x - by, y: y - by, width: width + 2 * by, height: height + 2 * by, rx: rx + by, class: name });
 }
 
 /** The line of an arrow. One of the selected box, [on], keeps clear of the outline at the ends that touch it. */
