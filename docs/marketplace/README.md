@@ -16,7 +16,7 @@ Checked against JetBrains' [approval guidelines](https://plugins.jetbrains.com/d
 ## Only the owner can do
 
 1. [ ] **Look through the repository before making it public.** The whole history becomes visible, with `PLAN.md`, the notes and about 80 pictures. The author's name and email are on every commit.
-2. [ ] **Create the public repository** `https://github.com/thevictormadu/diffmap` and push the `main` branch. The listing links to it, and JetBrains rejects links that do not work. If the address differs, change it in `plugin.xml`, then build again.
+2. [x] **Create the public repository** `https://github.com/thevictormadu/diffmap` and push the `main` branch. The listing links to it, and JetBrains rejects links that do not work. If the address differs, change it in `plugin.xml`, then build again.
 3. [ ] **Check the name** for trademarks. Only Marketplace was searched.
 4. [ ] **Sign** (optional, but without it the IDE may warn). See below.
 5. [ ] **Upload** at [plugins.jetbrains.com](https://plugins.jetbrains.com): sign in, accept the developer agreement, create the vendor profile, and say whether you are a trader under EU law.
