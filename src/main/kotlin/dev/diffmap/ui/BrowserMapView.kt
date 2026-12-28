@@ -34,6 +34,7 @@ class BrowserMapView(private val events: MapEvents) : MapView {
     private var picture: Picture? = null
     private var selection: String? = null
     private var offer: Offer? = null
+    private var walk: WalkCard? = null
 
     @Volatile
     private var disposed = false
@@ -111,6 +112,14 @@ class BrowserMapView(private val events: MapEvents) : MapView {
         if (ready) send(ToPage.ShowOffer(offer))
     }
 
+    override fun walk(card: WalkCard?): Boolean {
+        if (card != walk) {
+            walk = card
+            if (ready) send(ToPage.ShowWalk(card))
+        }
+        return true
+    }
+
     override fun select(id: String) {
         selection = id
         if (ready) send(ToPage.Select(id))
@@ -124,6 +133,7 @@ class BrowserMapView(private val events: MapEvents) : MapView {
                 picture?.let { send(ToPage.ShowPicture(it, fresh = true)) }
                 selection?.let { send(ToPage.Select(it)) }
                 offer?.let { send(ToPage.ShowOffer(it)) }
+                walk?.let { send(ToPage.ShowWalk(it)) }
             }
             is FromPage.Open -> events.open(message.id, message.focus)
             is FromPage.Toggle -> events.toggle(message.id)
@@ -136,6 +146,8 @@ class BrowserMapView(private val events: MapEvents) : MapView {
             }
             is FromPage.Menu -> events.openMenu(message.id, at(message.x, message.y))
             is FromPage.MapMenu -> events.openMapMenu(at(message.x, message.y))
+            is FromPage.Walk -> events.walkFrom(message.id)
+            is FromPage.Press -> events.pressWalk(message.name, message.value)
             is FromPage.Explain -> events.explainView()
             is FromPage.Callers -> events.listCallers(message.id, at(message.x, message.y))
             is FromPage.Arrow -> events.openArrow(message.id, at(message.x, message.y))

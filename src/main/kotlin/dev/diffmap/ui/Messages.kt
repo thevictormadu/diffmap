@@ -25,6 +25,10 @@ sealed interface ToPage {
     @SerialName("offer")
     data class ShowOffer(val offer: Offer?) : ToPage
 
+    @Serializable
+    @SerialName("walk")
+    data class ShowWalk(val card: WalkCard?) : ToPage
+
     /** Makes the map [by] times as large, and keeps the point where it is. */
     @Serializable
     @SerialName("zoom")
@@ -74,6 +78,14 @@ sealed interface FromPage {
     @Serializable
     @SerialName("menu")
     data class Menu(val id: String, val x: Double, val y: Double) : FromPage
+
+    @Serializable
+    @SerialName("walk")
+    data class Walk(val id: String) : FromPage
+
+    @Serializable
+    @SerialName("press")
+    data class Press(val name: String, val value: String? = null) : FromPage
 
     @Serializable
     @SerialName("mapMenu")

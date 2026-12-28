@@ -8,6 +8,7 @@ import { routeCounted } from './routes';
 import type { Placement } from './placement';
 import type { Picture } from './picture';
 import { Drags } from './drags';
+import { WalkControls, type WalkCard } from './walk';
 import { enlargement, limited, type Area, type Point } from './zoom';
 
 interface Theme { dark: boolean; colors: Record<string, string>; fontFamily: string }
@@ -18,6 +19,7 @@ type FromPlugin =
   | { type: 'picture'; picture: Picture; fresh: boolean }
   | { type: 'select'; id: string }
   | { type: 'offer'; offer: Offer | null }
+  | { type: 'walk'; card: WalkCard | null }
   | { type: 'zoom'; by: number; x: number; y: number };
 
 type ToPlugin =
@@ -33,6 +35,8 @@ type ToPlugin =
   | { type: 'menu'; id: string; x: number; y: number }
   | { type: 'mapMenu'; x: number; y: number }
   | { type: 'explain' }
+  | { type: 'walk'; id: string }
+  | { type: 'press'; name: string; value?: string }
   | { type: 'callers'; id: string; x: number; y: number }
   | { type: 'arrow'; id: string; x: number; y: number }
   | { type: 'used' }
@@ -62,7 +66,16 @@ let lookingAt: Point | undefined;
 let shown: Picture | undefined;
 /** The flow that is shown on its own, and how the whole map was when it was left for a flow. */
 let onlyFlow: string | undefined;
-let whole: { placement: Placement; scale: number; zoomed: boolean; near: boolean; left: number; top: number; selected: string | undefined } | undefined;
+interface View { placement: Placement; scale: number; zoomed: boolean; near: boolean; left: number; top: number; selected: string | undefined }
+let whole: View | undefined;
+/** How the map was when a walk began. */
+let beforeWalk: View | undefined;
+
+function showWalk({ walk }: Picture): void {
+  map.classList.toggle('walking', !!walk);
+  for (const id of walk?.path ?? []) find(id)?.classList.add('on-way');
+  for (const id of walk?.edges ?? []) map.querySelector(`[data-edge="${CSS.escape(id)}"]`)?.classList.add('walked');
+}
 
 /** What a bulb on each of these methods says it would explain. Hovering only shows it. */
 interface Offer { text: string; ids: string[] }
@@ -206,7 +219,11 @@ async function show(picture: Picture, fresh: boolean): Promise<void> {
   else if (flow !== onlyFlow && onlyFlow === undefined) {
     whole = placement && { placement, scale, zoomed, near, left: map.scrollLeft, top: map.scrollTop, selected };
   }
-  const back = !fresh && flow === undefined && onlyFlow !== undefined ? whole : undefined;
+  if (fresh) beforeWalk = undefined;
+  else if (picture.walk && !beforeWalk) beforeWalk = placement && { placement, scale, zoomed, near, left: map.scrollLeft, top: map.scrollTop, selected };
+  const walkEnded = picture.walk ? undefined : beforeWalk;
+  if (!picture.walk) beforeWalk = undefined;
+  const back = !fresh && flow === undefined && onlyFlow !== undefined ? whole : fresh || flow !== onlyFlow ? undefined : walkEnded;
   // A flow is a map of its own, laid out from the start and fitted to the panel.
   if (flow !== onlyFlow && !back) fresh = true;
   onlyFlow = flow;
@@ -240,6 +257,7 @@ async function show(picture: Picture, fresh: boolean): Promise<void> {
     if (back) ({ zoomed, scale } = back);
     map.replaceChildren(drawMap(layout, picture.flow));
     showOffer();
+    showWalk(picture);
     routed.clear();
     marked = undefined;
     pointedAt = null;
@@ -285,7 +303,7 @@ function raise(edge: SVGGElement): void {
 
 /** Puts the arrows that stand out, of the flow and of the selected box, back above the pale ones. */
 function raiseLit(): void {
-  for (const lit of ['on-flow', 'on']) map.querySelectorAll<SVGGElement>(`.edge.${lit}`).forEach(raise);
+  for (const lit of ['on-flow', 'on', 'walked']) map.querySelectorAll<SVGGElement>(`.edge.${lit}`).forEach(raise);
 }
 
 /** The way of the counted arrows of each box that was asked about, until the map is drawn again. */
@@ -369,6 +387,15 @@ function markSelected(): void {
   if (pointed !== undefined) pointAt(map.querySelector<SVGGElement>(`[data-edge="${CSS.escape(pointed)}"]`));
 }
 
+/** Scrolls a box out from behind the controls of the walk. */
+function uncover(id: string): void {
+  const box = find(id);
+  if (!box || walkCard.hidden) return;
+  const at = boxOf(box);
+  const card = walkCard.getBoundingClientRect();
+  if (at.bottom > card.top - 8 && at.top < card.bottom && at.left < card.right + 8 && at.right > card.left) map.scrollBy(0, at.bottom - card.top + 24);
+}
+
 function select(id: string, center: boolean): void {
   selected = id;
   window.clearTimeout(asking);
@@ -381,6 +408,7 @@ function select(id: string, center: boolean): void {
   if (center || outside) {
     map.scrollBy(at.left + at.width / 2 - map.clientWidth / 2, at.top + at.height / 2 - map.clientHeight / 2);
   }
+  uncover(id);
 }
 
 const popup = new Popup((id) => (shown ? noteFor(shown, id) : undefined));
@@ -475,7 +503,7 @@ map.addEventListener('click', (event) => {
     send({ type: 'open', id: first, focus: false });
     return;
   }
-  const part = target.closest<SVGGElement>('[data-calls], [data-toggle], [data-tick], [data-menu], [data-more], [data-hidden], [data-changes], [data-explain], [data-action], [data-edge]');
+  const part = target.closest<SVGGElement>('[data-calls], [data-toggle], [data-tick], [data-menu], [data-more], [data-hidden], [data-changes], [data-explain], [data-walk], [data-action], [data-edge]');
   const box = target.closest<SVGGElement>('[data-id]');
   const data = part?.dataset;
   if (data?.['calls']) select(data['calls'], false);
@@ -487,6 +515,7 @@ map.addEventListener('click', (event) => {
     select(box!.dataset['id']!, false);
     send({ type: 'more', id: selected!, direction: data['more'], ...at });
   } else if (part?.matches('.bulb')) send({ type: 'explain' });
+  else if (data?.['walk']) send({ type: 'walk', id: data['walk'] });
   else if (data?.['changes']) send({ type: 'hiddenChanges', id: data['changes'] });
   else if (data?.['hidden']) {
     select(box!.dataset['id']!, false);
@@ -516,7 +545,7 @@ map.addEventListener('contextmenu', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
-  if (zoomButtons.contains(event.target as Node)) return; // They have their own use for Enter and Space.
+  if (zoomButtons.contains(event.target as Node) || walkCard.contains(event.target as Node)) return; // They have their own use for Enter and Space.
   if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) use();
   if (drags.key(event)) return;
   if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) map.classList.add('keys');
@@ -547,6 +576,11 @@ document.addEventListener('keydown', (event) => {
 for (const type of ['focus', 'blur']) window.addEventListener(type, () => map.classList.toggle('away', type === 'blur'));
 
 const zoomButtons = document.getElementById('zoom')!;
+const walkCard = document.getElementById('walk')!;
+const walkControls = new WalkControls(walkCard, (name, value) => {
+  tip.close();
+  send({ type: 'press', name, ...(value === undefined ? {} : { value }) });
+});
 const drags = new Drags(map, zoomButtons.querySelector('[data-area]')!, {
   started: () => {
     use();
@@ -602,6 +636,11 @@ const diffMap = {
     else if (message.type === 'offer') {
       offer = message.offer;
       showOffer();
+    } else if (message.type === 'walk') {
+      walkControls.show(message.card);
+      // Room to scroll, so that nothing has to stay behind the controls.
+      map.style.paddingBottom = message.card ? `${walkCard.offsetHeight + 32}px` : '';
+      if (message.card && selected !== undefined) uncover(selected);
     } else if (message.type === 'zoom') {
       use();
       zoomAt(scale * message.by, message.x, message.y);

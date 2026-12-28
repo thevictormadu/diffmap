@@ -99,7 +99,7 @@ svg .class-mark text { fill: var(--muted); font: 700 9.5px ui-monospace, Menlo, 
 /* Around the outline while the map is used from the keyboard. */
 .focus-ring { fill: none; stroke: none; stroke-width: 1.5; pointer-events: none; }
 #map.keys:not(.away) .focus-ring { stroke: var(--focus); }
-body:has(#zoom :focus-visible) #map .focus-ring { stroke: none; }
+body:has(:is(#zoom, #walk) :focus-visible) #map .focus-ring { stroke: none; }
 
 svg .tag text { font-size: 11px; fill: var(--muted); }
 .tag rect { fill: none; stroke: none; }
@@ -160,19 +160,51 @@ svg .hidden-count:hover text { fill: var(--foreground); }
 .bulb:hover > path { fill: var(--flag); }
 .button.bulb > .hit { fill: transparent; }
 
+/* Only on the selected method, and not while there is a walk already. */
+.walk { visibility: hidden; }
+.member.selected .walk { visibility: visible; }
+#map.walking .walk { visibility: hidden; }
+.button.walk > circle { fill: var(--surface); stroke: var(--selection); }
+.button.walk:hover > circle { fill: color-mix(in srgb, var(--selection) 25%, var(--surface)); }
+.button.walk > path { fill: none; stroke: var(--foreground); stroke-width: 1.25; stroke-linecap: round; }
+/* The methods on the way to where a walk is, and the call that led there. */
+.member.on-way:not(.selected) > .box { stroke: var(--selection); stroke-dasharray: 5 3; }
+#map.walking .edge:is(.on, .on-flow, .asked):not(.walked, .pointed) { --stroke: color-mix(in srgb, var(--selection) 45%, var(--background)); }
+#map.walking .edge:is(.on, .on-flow, .asked):not(.walked, .pointed) .line { stroke-width: 1.5; }
+#map.walking .edge.walked { --stroke: var(--selection); }
+#map.walking .edge.walked .line { stroke-width: 3.25; marker-end: url(#arrow-on); }
+
 svg text.detail { font-size: 11px; }
 svg text.detail.in-out, svg text.detail.ai-title { fill: var(--muted); }
 svg text.detail.ai-title { font-weight: 600; }
+
+/* The controls of a walk, beside the zoom buttons and in their style. */
+#walk {
+  position: fixed; left: 16px; bottom: 16px; box-sizing: border-box; max-width: min(440px, calc(100vw - 172px)); padding: 6px 4px 2px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 2px 8px rgb(0 0 0 / 15%); font-size: 12px; line-height: 1.5;
+}
+#walk[hidden] { display: none; }
+#walk .way, #walk .place, #walk .options, #walk .explained { padding: 0 6px; }
+#walk .way { display: flex; flex-wrap: wrap; column-gap: 5px; }
+#walk .way > :last-child { font-weight: 600; }
+#walk .then, #walk .place { color: var(--muted); }
+#walk .options { display: flex; flex-direction: column; align-items: flex-start; }
+#walk .explained { max-height: 4.5em; overflow: auto; white-space: pre-line; }
+#walk .link { padding: 0; border: 0; background: none; color: var(--link, var(--focus)); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+#walk .link:hover { text-decoration: underline; }
+#walk .keys { display: flex; margin-top: 2px; }
+#walk .keys button[aria-disabled] { opacity: .35; background: none; }
+#walk .link:focus-visible { outline: 2px solid var(--focus); }
 
 #zoom {
   position: fixed; right: 20px; bottom: 16px; display: flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--surface); box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
 }
-#zoom button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: none; }
-#zoom button:hover { background: color-mix(in srgb, var(--foreground) 10%, var(--surface)); }
-#zoom button[aria-pressed='true'] { background: color-mix(in srgb, var(--focus) 25%, var(--surface)); }
-#zoom button:focus-visible { outline: 2px solid var(--focus); }
-#zoom path { fill: none; stroke: var(--foreground); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+:is(#zoom, #walk .keys) button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: none; }
+:is(#zoom, #walk .keys) button:hover { background: color-mix(in srgb, var(--foreground) 10%, var(--surface)); }
+:is(#zoom, #walk .keys) button[aria-pressed='true'] { background: color-mix(in srgb, var(--focus) 25%, var(--surface)); }
+:is(#zoom, #walk .keys) button:focus-visible { outline: 2px solid var(--focus); }
+:is(#zoom, #walk .keys) path { fill: none; stroke: var(--foreground); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 
 #popup {
   position: fixed; z-index: 1; box-sizing: border-box; width: max-content; max-width: min(360px, calc(100vw - 12px)); max-height: 60vh; overflow: auto;

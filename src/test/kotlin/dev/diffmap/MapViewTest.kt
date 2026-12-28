@@ -176,6 +176,8 @@ class MapViewTest : BasePlatformTestCase() {
         override fun openMapMenu(at: RelativePoint) { menus += null }
         override fun explainView() = Unit
         override fun toggleReviewed(id: String) = Unit
+        override fun walkFrom(id: String) = Unit
+        override fun pressWalk(name: String, value: String?) = Unit
         override fun used() = Unit
     }
 }

@@ -241,9 +241,17 @@ function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember):
     ...lines.map((line) => svg('text', { x: line.x, y: line.y + 10, class: `detail ${line.kind}` }, line.text)),
     // On the edge of the box, so it covers nothing. Not needed where the text itself is shown.
     ...(member.explanation && lines.length === 0 ? [aiMark(x + width - 16, y, { 'data-in': member.classId })] : []),
+    ...(member.canWalk ? [walkButton(member.id, x + width - 36, y)] : []),
     ...side('callers', member.moreCallers, member.hiddenCallers, x),
     ...side('callees', member.moreCallees, member.hiddenCallees, x + width));
 }
+
+/** On the upper edge of the selected method, left of the bulb and clear of the details that open below it: an arrow into the next step, as in a debugger. */
+const walkButton = (id: string, cx: number, cy: number): SVGGElement =>
+  svg('g', { class: 'button walk', 'data-walk': id, transform: `translate(${cx} ${cy - 3})` },
+    svg('desc', {}, 'Walk from here, through its calls one by one'),
+    svg('circle', { r: 7.5 }),
+    svg('path', { d: 'M0 -4.5 V1 M-2.5 -1.5 L0 1 L2.5 -1.5 M-1.5 4 H1.5' }));
 
 /** From the edge of a selected box to the middle of its outline, to the middle of the focus ring, and to where arrows stop. */
 const OUTLINE = 4.25;

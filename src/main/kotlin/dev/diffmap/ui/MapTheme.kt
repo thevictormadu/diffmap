@@ -23,6 +23,7 @@ data class MapTheme(val dark: Boolean, val colors: Map<String, String>, val font
                 "muted" to UIUtil.getContextHelpForeground(),
                 "border" to JBColor.border(),
                 "focus" to JBUI.CurrentTheme.Focus.focusColor(),
+                "link" to JBUI.CurrentTheme.Link.Foreground.ENABLED,
             ).mapValues { ColorUtil.toHtmlColor(it.value) },
             fontFamily = UIUtil.getLabelFont().family,
         )

@@ -83,6 +83,8 @@ class TreeMapView(private val events: MapEvents) : MapView {
     }
 
     /** The menus offer it here. */
+    override fun walk(card: WalkCard?) = false
+
     override fun offer(offer: Offer?) = Unit
 
     /** What a click does. Returns false when it only selects. */

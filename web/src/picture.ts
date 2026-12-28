@@ -51,6 +51,8 @@ export interface PictureMember {
   /** Known callers and calls that the view hides, or that are only shown because they were asked for here. */
   hiddenCallers?: Hidden | null;
   hiddenCallees?: Hidden | null;
+  /** A walk through its calls can start here. */
+  canWalk?: boolean;
 }
 
 /** The label takes the place of the plus. With `shown`, a click hides them again. */
@@ -73,4 +75,6 @@ export interface Picture {
   links: { from: string; to: string }[];
   /** The chosen flow: the ids of its steps, what is around them, and its arrows. The rest is dimmed, unless `only` the flow is shown. */
   flow: { boxes: string[]; edges: string[]; start: string; label: string; explanation: Explanation | null; only?: boolean } | null;
+  /** The boxes on the way to where a walk is, and the arrows of the last call. */
+  walk?: { path: string[]; edges: string[] } | null;
 }

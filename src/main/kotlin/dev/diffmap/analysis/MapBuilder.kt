@@ -33,6 +33,7 @@ import dev.diffmap.walk.CallTo
 import dev.diffmap.walk.Called
 import dev.diffmap.walk.Inside
 import dev.diffmap.walk.Runs
+import dev.diffmap.walk.Stop
 import dev.diffmap.walk.Walk
 import dev.diffmap.walk.WalkSource
 import java.util.concurrent.ConcurrentHashMap
@@ -287,28 +288,34 @@ class MapBuilder(private val project: Project) {
             sources.of(handle).box(handle)?.let(::add)
         }
 
+        /** Something is asked for at a method that only a walk brought here. From now on it belongs to the map. */
+        private fun keep(id: String): Handle? {
+            if (id !in handles) walkedBoxes[id]?.let(::add)
+            return handles[id]
+        }
+
         override suspend fun addCallers(id: String) {
-            addCallers(handles[id] ?: return)
+            addCallers(keep(id) ?: return)
             countImplementations()
         }
 
         override suspend fun addCallees(id: String) {
-            addOutgoing(handles[id] ?: return)
+            addOutgoing(keep(id) ?: return)
             countImplementations()
         }
 
         override suspend fun addImplementations(id: String) {
-            val handle = handles[id] ?: return
+            val handle = keep(id) ?: return
             sources.of(handle).implementations(handle, onlySingle = false)?.boxes.orEmpty().forEach { addImplementation(id, it) }
             update(id) { it.copy(implementationsShown = true) }
             countImplementations()
         }
 
         override suspend fun listCallers(id: String): List<Caller> =
-            handles[id]?.let { callersOf(it) }?.callers.orEmpty().map { (box, _) -> callerOf(box) }
+            handleOf(id)?.let { callersOf(it) }?.callers.orEmpty().map { (box, _) -> callerOf(box) }
 
         override suspend fun addCaller(id: String, callerId: String) {
-            callersOf(handles[id] ?: return)?.callers.orEmpty().filter { it.first.member!!.id == callerId }.forEach(::addCaller)
+            callersOf(keep(id) ?: return)?.callers.orEmpty().filter { it.first.member!!.id == callerId }.forEach(::addCaller)
             countImplementations()
         }
 
@@ -394,12 +401,34 @@ class MapBuilder(private val project: Project) {
 
         /** What a walk came across. */
         private val walked = mutableMapOf<String, Handle>()
+        private val walkedBoxes: MutableMap<String, Box> = ConcurrentHashMap()
         private fun handleOf(id: String) = handles[id] ?: walked[id] ?: parts[id]?.step?.handle
 
         override suspend fun walkFrom(id: String, stopsAt: (MemberKind) -> Boolean): Walk? {
             val start = handleOf(id) ?: return null
             val inTest = sources.of(start).box(start)?.file?.test == true
             return Walk.from(id, WalkedCode(inTest), stopsAt)
+        }
+
+        override suspend fun walkedTo(stop: Stop): Walked {
+            suspend fun boxOf(id: String) = handleOf(id)?.let { sources.of(it).box(it) }
+            val boxes = mutableListOf<Box>()
+            val arrows = mutableListOf<MapEdge>()
+            val from = stop.path.getOrNull(stop.path.size - 2)
+            if (from != null) {
+                val called = stop.through ?: stop.id
+                handleOf(from)?.let { sources.of(it).calls(it) }?.calls.orEmpty().filter { it.box.handle?.id == called }.forEach {
+                    boxes += it.box
+                    arrows += it.edge(from)
+                }
+                if (stop.through != null) arrows += implementedBy(stop.through, stop.id)
+            }
+            boxOf(stop.id)?.let { boxes += it }
+            boxes.forEach { box -> box.member?.let { walkedBoxes.putIfAbsent(it.id, box) } }
+            return Walked(
+                boxes.map { it.file }, boxes.flatMap { it.classes }, boxes.mapNotNull { it.member }, arrows, arrows.map { it.from to it.to }.toSet(),
+                stop.choice?.options.orEmpty().associateWith { id -> boxOf(id)?.takeIf { it.member != null }?.let { callerOf(it).label } ?: id },
+            )
         }
 
         private inner class WalkedCode(private val inTest: Boolean) : WalkSource {
@@ -431,13 +460,13 @@ class MapBuilder(private val project: Project) {
         }
 
         override suspend fun sourceOf(id: String): Source? {
-            val shown = members[id] ?: return null
-            val path = classes[shown.classId]?.fileId ?: return null
-            return sources.of(path).sourceOf(shown, path, handles[id])
+            val shown = members[id] ?: walkedBoxes[id]?.member ?: return null
+            val path = classes[shown.classId]?.fileId ?: walkedBoxes[id]?.file?.id ?: return null
+            return sources.of(path).sourceOf(shown, path, handleOf(id))
         }
 
-        override suspend fun locate(id: String): Location? = handles[id]?.let { sources.of(it).locate(it) }
-            ?: classes[id]?.let { sources.of(it.fileId).locate(it) }
+        override suspend fun locate(id: String): Location? = handleOf(id)?.let { sources.of(it).locate(it) }
+            ?: (classes[id] ?: walkedBoxes.values.firstNotNullOfOrNull { box -> box.classes.firstOrNull { it.id == id } })?.let { sources.of(it.fileId).locate(it) }
             ?: files[id]?.let { file -> code.read { root.findFileByRelativePath(file.path) } }?.let { Location(it, 0) }
 
         /** Adds what each member calls and what calls it. */

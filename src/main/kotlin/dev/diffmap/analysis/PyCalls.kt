@@ -252,6 +252,13 @@ private fun isOwnClass(parameter: PyNamedParameter): Boolean {
         (function.decoratorList?.findDecorator("classmethod") != null || function.name == "__new__")
 }
 
+private fun <T : PsiElement> Collection<T>.inOrder(): List<T> = sortedWith(compareBy({ it.containingFile.virtualFile?.path }, { it.textOffset }))
+
+private fun Collection<CodeMember>.inFileOrder(): List<CodeMember> {
+    val first = associateWith { (it as? PyMember)?.elements?.firstOrNull() }
+    return sortedWith(compareBy({ first[it]?.containingFile?.virtualFile?.path }, { first[it]?.textOffset }))
+}
+
 // Callers
 
 /** So a common name such as `get` cannot make one search go through a whole project. */
@@ -282,7 +289,8 @@ internal fun pyCallers(member: PyMember, scope: GlobalSearchScope, limit: Int, i
         if (seen.size > limit * LOOKED_AT_PER_USE) complete = false
 
         val otherNames = mutableListOf<String>()
-        for (at in places) {
+        // The files come in any order, and the same code has to give the same map.
+        for (at in places.inOrder()) {
             ProgressManager.checkCanceled()
             val file = at.containingFile as? PyFile ?: continue
             if (PsiTreeUtil.getParentOfType(at, PyAnnotation::class.java) != null) continue
@@ -305,7 +313,7 @@ internal fun pyCallers(member: PyMember, scope: GlobalSearchScope, limit: Int, i
     val cls = function?.containingClass
     if (member.kind == MemberKind.CONSTRUCTOR && cls != null) {
         // Classes that use this one because they have none of their own.
-        val makes = PyClassInheritorsSearch.search(cls, true).findAll().filter(inProject)
+        val makes = PyClassInheritorsSearch.search(cls, true).findAll().filter(inProject).inOrder()
         val types = resolving(cls.containingFile as PyFile).typeEvalContext
         val without = makes.filter { it.findInitOrNew(true, types) == function }
         for (one in listOf(cls) + without) search(one.name ?: continue, scope) { at ->
@@ -323,7 +331,7 @@ internal fun pyCallers(member: PyMember, scope: GlobalSearchScope, limit: Int, i
             val context = resolving(child.containingFile as PyFile)
             if (PsiTreeUtil.findChildrenOfType(init, PyReferenceExpression::class.java).any { it.name == function.name && context.resolved(it).contains(function) }) pyMemberOf(init)?.let { callers.putIfAbsent(it.id, it) }
         }
-        return CallerSearch(callers.values.toList(), emptySet(), complete)
+        return CallerSearch(callers.values.inFileOrder(), emptySet(), complete)
     }
 
     val parents = if (function != null && cls != null) {
@@ -337,7 +345,7 @@ internal fun pyCallers(member: PyMember, scope: GlobalSearchScope, limit: Int, i
         if (at in member.elements && (at as? PyTargetExpression)?.qualifier == null) false
         else rowsBehind(at, inProject).any { it.first.id in wanted }
     }
-    return CallerSearch(callers.values.toList(), parents, complete)
+    return CallerSearch(callers.values.inFileOrder(), parents, complete)
 }
 
 internal fun pyImplementations(member: PyMember, scope: GlobalSearchScope, limit: Int): Implementations {
@@ -345,9 +353,10 @@ internal fun pyImplementations(member: PyMember, scope: GlobalSearchScope, limit
     val cls = (member.owner as? PyBox)?.cls ?: return none
     if (member.kind != MemberKind.METHOD) return none
     val found = mutableListOf<PyMember>()
-    PyClassInheritorsSearch.search(cls, true).forEach { child: PyClass ->
-        if (child.containingFile.virtualFile?.let(scope::contains) == true) (pyBoxAround(child)?.members?.firstOrNull { it.name == member.name && it.kind == MemberKind.METHOD } as? PyMember)?.let { found += it }
-        found.size < limit
+    val children = PyClassInheritorsSearch.search(cls, true).findAll().filter { it.containingFile.virtualFile?.let(scope::contains) == true }.inOrder()
+    for (child in children) {
+        (pyBoxAround(child)?.members?.firstOrNull { it.name == member.name && it.kind == MemberKind.METHOD } as? PyMember)?.let { found += it }
+        if (found.size >= limit) break
     }
     return Implementations(found.size, found.distinctBy { it.id })
 }

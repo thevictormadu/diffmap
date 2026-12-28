@@ -309,6 +309,7 @@ internal fun showMapMenu(service: DiffMapService, id: String, at: RelativePoint)
         val callable = member.kind == MemberKind.METHOD || member.kind == MemberKind.CONSTRUCTOR
         group.addSeparator()
         if (member.kind != MemberKind.FIELD) group.add(Do("Start from Here") { service.startFrom(id) })
+        if (callable) group.add(Do("Walk from Here") { service.walkFrom(id) })
         add("Add Its Callers", !member.callersShown && member.callerCount != 0 || service.offersCallers(id)) {
             if ((member.callerCount ?: 0) > MAX_SHOWN_CALLERS) service.listCallers(id, at) else service.showCallers(id, at)
         }

@@ -10,7 +10,9 @@ import dev.diffmap.model.ClassKind
 import dev.diffmap.model.EdgeKind
 import dev.diffmap.model.MapClass
 import dev.diffmap.model.MapEdge
+import dev.diffmap.model.GroupKind
 import dev.diffmap.model.MapFile
+import dev.diffmap.model.MapGroup
 import dev.diffmap.model.MapFlow
 import dev.diffmap.model.MapMember
 import dev.diffmap.model.MapModel
@@ -30,6 +32,8 @@ import dev.diffmap.view.Projection
 import dev.diffmap.view.TESTS_GROUP
 import dev.diffmap.view.Toggles
 import dev.diffmap.view.ViewOptions
+import dev.diffmap.view.WalkOnMap
+import dev.diffmap.view.PictureWalk
 import dev.diffmap.view.collapsedAfterRefresh
 import dev.diffmap.view.deletedRow
 import dev.diffmap.view.initiallyCollapsed
@@ -142,6 +146,38 @@ class ProjectionTest {
 
         val all = Toggles(constructors = true, fields = true, accessors = true)
         assertNull("The view shows them by now", project(asked, ViewOptions(all, revealed = mapOf(around to setOf("Order#total")))).run().hiddenCallees)
+    }
+
+    @Test
+    fun `a walk shows where it is, whatever the view hides, and leaves the view as it was`() {
+        val pay = model.files.single { it.path == "b/Pay.java" }
+        val model = model.copy(files = model.files.map { it.copy(groupId = it.path.substringBefore('/')) }, groups = model.files.map { it.path.substringBefore('/') }.distinct().map { MapGroup(it, it, GroupKind.PACKAGE) })
+        for (options in listOf(ViewOptions(collapsed = setOf(pay.id)), ViewOptions(collapsed = setOf("b")), ViewOptions(since = setOf("Order#id")), ViewOptions(unchangedMethods = false))) {
+            val before = project(model, options)
+            val hop = "Api#run()" to "Pay#pay()"
+            val walked = project(model, options.copy(walk = WalkOnMap(setOf(hop.first, hop.second), hop.toList(), setOf(hop))))
+            assertTrue("$options", walked.ids().containsAll(hop.toList()))
+            assertEquals(PictureWalk(hop.toList(), listOf("Api#run() -> Pay#pay()")), walked.picture.walk)
+            assertEquals(before.picture, project(model, options.copy(walk = null)).picture)
+        }
+        val row = project(hub(5), ViewOptions())
+        assertFalse("Util#u4()" in row.ids())
+        val unfolded = project(hub(5), ViewOptions(walk = WalkOnMap(setOf("Util#u4()"), listOf("Util#u4()"), emptySet())))
+        assertEquals("Only the method that was walked to leaves the row", setOf("Util#u4()"), unfolded.ids() - row.ids())
+        assertTrue(unchangedRow("Util") in unfolded.ids())
+    }
+
+    @Test
+    fun `the short status counts everything hidden, whatever hides it`() {
+        val every = Toggles(constructors = true, fields = true, accessors = true)
+        for (options in listOf(ViewOptions(), ViewOptions(every), ViewOptions(tests = false), ViewOptions(unchangedMethods = false), ViewOptions(since = setOf("Pay#pay()")), ViewOptions(collapsed = setOf(model.files.first().id)))) {
+            val drawn = project(model, options)
+            val rows = drawn.ids().count { id -> model.members.any { it.id == id } }
+            val hidden = Regex("(\\d+) hidden").find(drawn.short)?.groupValues?.get(1)?.toInt() ?: 0
+            assertEquals(drawn.short, model.members.size, rows + hidden)
+        }
+        val more = project(model.copy(otherChangedFiles = 2), ViewOptions()).short
+        assertTrue(more, more.endsWith("2 files not read"))
     }
 
     @Test

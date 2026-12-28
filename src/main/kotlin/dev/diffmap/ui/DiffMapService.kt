@@ -50,6 +50,8 @@ import dev.diffmap.analysis.Source
 import dev.diffmap.analysis.anyOf
 import dev.diffmap.analysis.languageFor
 import dev.diffmap.analysis.languageNames
+import dev.diffmap.analysis.Walked
+import dev.diffmap.analysis.with
 import dev.diffmap.changes.ChangeSet
 import dev.diffmap.changes.ChangesException
 import dev.diffmap.changes.FileChange
@@ -108,8 +110,11 @@ import dev.diffmap.view.fileOfAnchor
 import dev.diffmap.view.initiallyCollapsed
 import dev.diffmap.view.isRow
 import dev.diffmap.view.label
+import dev.diffmap.view.PictureExplanation
 import dev.diffmap.view.project
 import dev.diffmap.view.unchangedRow
+import dev.diffmap.view.WalkOnMap
+import dev.diffmap.walk.Walk
 import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryChangeListener
 import git4idea.repo.GitRepositoryManager
@@ -143,6 +148,20 @@ private const val MAX_HISTORY = 20
 
 /** Why the map may not be complete, and whether drawing it again helps. */
 class LoadNote(val text: String, val canRefresh: Boolean)
+
+/** A walk as the window shows it. [options] is what there is to choose from, each with its name. */
+internal class Walking(val walk: Walk, val walked: List<Walked>, val visited: Set<String>) {
+    // Taken now, because the next press changes the walk in the background.
+    val stop = walk.stop
+    val canGoOn = walk.canGoOn
+    val canSkip = walk.canSkip
+    val canGoOut = walk.canGoOut
+    val canGoBack = walk.canGoBack
+    val options: List<kotlin.Pair<String, String>> = stop.choice?.options.orEmpty().map { it to walked.last().names.getValue(it) }
+
+    fun to(next: Walked) = Walking(walk, walked + next, visited + walk.stop.path + listOfNotNull(walk.stop.through))
+    fun onMap() = WalkOnMap(visited, stop.path, walked.last().hops)
+}
 
 /** What the window shows besides the map itself. */
 interface DiffMapListener {
@@ -184,6 +203,12 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
 
         /** What is drawn. A step in the background changes [map], and its result arrives here when it is done. */
         var model: MapModel = map.model
+
+        /** Only lies on top of the map, so that ending it brings back the same map. */
+        var walking: Walking? = null
+
+        /** With what the walk came across. */
+        val shown: MapModel get() = walking?.let { model.with(it.walked) } ?: model
     }
 
     private val builder = MapBuilder(project)
@@ -378,6 +403,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     }
 
     fun back() {
+        endWalk()
         val previous = history.removeLastOrNull() ?: return
         work?.cancel()
         open = previous
@@ -411,6 +437,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
 
     private fun load(start: Start, keep: Open? = null) {
         LOG.info("Map requested: ${if (start is Start.Changes) start.scope else "from caret"}")
+        endWalk()
         requested = start
         reading = true
         val groupBy = groupBy
@@ -529,14 +556,15 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
 
     private fun redraw(fresh: Boolean = false) {
         val open = open ?: return
-        val model = open.grouping.apply(open.model, open.groups)
-        open.groups = model.groups
+        val walking = open.walking
+        val model = open.grouping.apply(open.shown, open.groups)
+        if (walking == null) open.groups = model.groups
         grouped = model
         lastOptions = open.options
         message = null
         toReview = reviewablesOf(model).associateBy { it.id }
         progress = review.log.progress(toReview.values)
-        projection = project(model, open.options, ::reviewed, ::explanationOf).also {
+        projection = project(model, open.options.copy(walk = walking?.onMap()), ::reviewed, ::explanationOf).also {
             unexplained = findUnexplained(model, it)
             listener?.mapChanged(it, fresh)
         }
@@ -570,6 +598,96 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         }
     }
 
+    // Walking through calls
+
+    internal val walking: Walking? get() = open?.walking
+    var followsInEditor = false
+        private set
+    private var walkStep: Job? = null
+    /** So that a step of a walk that has ended cannot bring it back. */
+    private var walks = 0
+
+    override fun walkFrom(id: String) {
+        val target = open ?: return
+        endWalk()
+        val toggles = target.options.toggles
+        step(target) {
+            val walk = target.map.walkFrom(id, toggles::shows)
+            if (walk == null) withContext(Dispatchers.EDT) { notThere() }
+            walk?.let { Walking(it, listOf(target.map.walkedTo(it.stop)), setOf(id)) }
+        }
+    }
+
+    fun walkNext() = press { next() }
+    fun walkSkip() = press { skip() }
+    fun walkOut() = press { out() }
+    fun walkBack() = press { back() }
+    fun walkTo(place: Int) = press { returnTo(place) }
+    fun walkChoose(id: String) = press { choose(id) }
+
+    override fun pressWalk(name: String, value: String?) {
+        when (name) {
+            "follow" -> followInEditor(!followsInEditor)
+            "return" -> value?.toIntOrNull()?.let(::walkTo)
+            "choose" -> value?.let(::walkChoose)
+            else -> Press.entries.firstOrNull { it.name == name }?.run?.invoke(this)
+        }
+        listener?.stateChanged()
+    }
+
+    /** Presses wait for each other. One that comes after the walk has ended does nothing. */
+    private fun press(move: suspend Walk.() -> Boolean) {
+        val target = open ?: return
+        val walk = target.walking?.walk ?: return
+        step(target) {
+            val before = withContext(Dispatchers.EDT) { target.walking?.takeIf { it.walk === walk } }
+            if (before != null && walk.move()) before.to(target.map.walkedTo(walk.stop)) else null
+        }
+    }
+
+    private fun step(target: Open, work: suspend () -> Walking?) {
+        target.used = true
+        keepOpenMap()
+        val current = walks
+        launchWork(growing = true) {
+            val next = work() ?: return@launchWork
+            withContext(Dispatchers.EDT) {
+                if (open !== target || walks != current) return@withContext
+                target.walking = next
+                redraw()
+                listener?.select(next.stop.id)
+                if (followsInEditor) openStop()
+            }
+        }
+        walkStep = this.work
+    }
+
+    /** Takes off the map what only the walk brought there. */
+    fun endWalk() {
+        walks++
+        walkStep?.cancel()
+        walkStep = null
+        val open = open ?: return
+        if (open.walking == null) return
+        open.walking = null
+        redraw()
+    }
+
+    fun followInEditor(on: Boolean) {
+        followsInEditor = on
+        if (on) openStop()
+    }
+
+    /** Shows the call that led here, or the method itself at the start. */
+    private fun openStop() {
+        val stop = walking?.stop ?: return
+        val from = stop.path.getOrNull(stop.path.size - 2)
+        val line = stop.line?.takeIf { it > 0 }
+        if (from == null || line == null) open(stop.id, focus = false) else openLine(from, line)
+    }
+
+    internal fun explanationOf(id: String): PictureExplanation? = projection?.picture?.members?.firstOrNull { it.id == id }?.explanation
+
     // Flows
 
     fun findEntryPoints() {
@@ -595,6 +713,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
 
     /** Shows only a flow with its steps numbered, adding those that are missing. Null shows the whole map again, as it was. */
     fun chooseFlow(id: String?) {
+        endWalk()
         if (id == null) return change { it.withFlow(null) }
         val target = open ?: return
         val steps = target.model.flows.firstOrNull { it.id == id }?.steps ?: return
@@ -613,6 +732,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
 
     /** Off, a chosen flow is numbered on the whole map, and the rest is dimmed. */
     fun showOnlyFlow(on: Boolean) {
+        endWalk()
         val steps = open?.run { model.flows.firstOrNull { it.id == options.flow } }?.steps.orEmpty()
         change { it.withFlow(it.flow).copy(onlyFlow = on).openedFor(steps) }
         steps.firstOrNull()?.let { listener?.select(it) }
@@ -780,10 +900,14 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     }
 
     private fun openCall(edge: MapEdge, line: Int?) {
+        if (line == null) open(edge.to, focus = false) else openLine(edge.from, line)
+    }
+
+    /** A line of the file that [id] is in. */
+    private fun openLine(id: String, line: Int) {
         val map = open?.map ?: return
-        if (line == null) return open(edge.to, focus = false)
         scope.launch {
-            val at = map.locate(edge.from)
+            val at = map.locate(id)
             withContext(Dispatchers.EDT) { if (at == null) notThere() else navigate(OpenFileDescriptor(project, at.file, line - 1, 0), focus = false) }
         }
     }
@@ -828,13 +952,13 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
 
     override fun openMapMenu(at: RelativePoint) = showEmptyMenu(this, at)
 
-    internal fun member(id: String): MapMember? = open?.model?.members?.firstOrNull { it.id == id }
-    internal fun isClass(id: String) = open?.model?.classes.orEmpty().any { it.id == id }
+    internal fun member(id: String): MapMember? = open?.shown?.members?.firstOrNull { it.id == id }
+    internal fun isClass(id: String) = open?.shown?.classes.orEmpty().any { it.id == id }
     internal fun hasDifference(id: String) = differenceFile(id) != null
     internal fun setClassToggles(classId: String, toggles: Toggles?) =
         change { it.copy(classToggles = if (toggles == null) it.classToggles - classId else it.classToggles + (classId to toggles)) }
 
-    private fun nameOf(id: String): String = open?.model?.let { nameOf(id, it) } ?: id
+    internal fun nameOf(id: String): String = open?.shown?.let { nameOf(id, it) } ?: id
 
     private fun nameOf(id: String, model: MapModel): String {
         val member = model.members.firstOrNull { it.id == id }

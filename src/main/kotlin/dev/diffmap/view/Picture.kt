@@ -19,7 +19,12 @@ data class Picture(
     val edges: List<PictureEdge>,
     val links: List<Link>,
     val flow: PictureFlow? = null,
+    val walk: PictureWalk? = null,
 )
+
+/** The boxes on the way to where a walk is, which is the last of them, and the arrows of the last call. */
+@Serializable
+data class PictureWalk(val path: List<String>, val edges: List<String>)
 
 /** The chosen flow, which begins at the method [start]. [boxes] holds the ids of its steps and of everything around them. The rest is dimmed, unless [only] the flow is shown. */
 @Serializable
@@ -82,6 +87,8 @@ data class PictureMember(
     /** Known callers and calls that the view hides, or that are only shown because they were asked for here. */
     val hiddenCallers: PictureHidden? = null,
     val hiddenCallees: PictureHidden? = null,
+    /** A walk through its calls can start here. */
+    val canWalk: Boolean = false,
 )
 
 /** The [label] takes the place of the plus. [text] says what is hidden and why, and [names] which. With [shown], a click hides them again. */

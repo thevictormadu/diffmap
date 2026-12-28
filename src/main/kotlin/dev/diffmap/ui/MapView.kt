@@ -18,7 +18,27 @@ interface MapView : Disposable {
 
     /** Offers to explain the view at the methods in [offer], or nowhere. */
     fun offer(offer: Offer?)
+
+    /** Shows the controls of a walk, or none. False when this view has no place for them. */
+    fun walk(card: WalkCard?): Boolean
 }
+
+/**
+ * Where a walk is, in few words, with the controls that can be used now. [way] leads here, and a place on it can be returned to.
+ * [notEntered] counts the calls that were passed over, and [details] says which, and everything else that did not fit.
+ */
+@Serializable
+data class WalkCard(
+    val way: List<Crumb>, val place: String, val notEntered: Int, val details: String, val options: List<Crumb>, val buttons: List<WalkButton>,
+    val following: Boolean, val explanation: String?,
+)
+
+/** One name on a card. [id] is what a click on it sends back, or null when there is nothing to click. */
+@Serializable
+data class Crumb(val name: String, val tip: String, val id: String?)
+
+@Serializable
+data class WalkButton(val press: String, val tip: String, val enabled: Boolean)
 
 /** [text] says what would be explained, and [ids] are the methods that have no explanation of their current code. */
 @Serializable
@@ -46,6 +66,10 @@ interface MapEvents {
     fun openMapMenu(at: RelativePoint)
     fun explainView()
     fun toggleReviewed(id: String)
+    fun walkFrom(id: String)
+
+    /** A control of the walk: the name of a button, `follow`, or `return` or `choose` with a [value]. */
+    fun pressWalk(name: String, value: String?)
 
     /** Clicked, moved or zoomed, or used with the keyboard. */
     fun used()

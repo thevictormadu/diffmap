@@ -151,7 +151,7 @@ One action opens the map, and one click reaches any code.
 4. The **bulb** on a method explains what is on the map now. Resting on a method then shows what it does, and resting on a line shows why one method calls the other, in a small pop-up.
 5. Clicking a method highlights what it calls and what calls it. Double-clicking it opens its code in the editor. Its menu also opens the before-and-after diff. The map stays in place.
 6. Methods marked **Look hard** state the reason, such as `Writes to database`.
-7. The developer ticks a method as reviewed. The line below the map shows `14 of 23 reviewed, 2 look-hard left`.
+7. The developer ticks a method as reviewed. The menu above the map shows `14 of 23`, and the details of the line below it add `2 look-hard left`.
 
 ### Exploring from the caret
 
@@ -175,7 +175,7 @@ On the left of the toolbar, what the map shows:
 
 - **Start from:** all uncommitted, staged only, this branch, or caret. For a branch, the same menu holds the base to compare with.
 - **Flow:** all flows, or one flow from code.
-- **Review:** a short count such as `14 of 23`. The line below the map says it in full.
+- **Review:** a short count such as `14 of 23`. The details of the line below the map say it in full.
 - **Back**, only when there is a map to go back to.
 
 On the right, always in sight:
@@ -800,7 +800,7 @@ before the next one starts.
 
   - Two or more deleted methods of a class share one row at its end, such as `4 deleted methods`. It says how many need a hard look and how many are reviewed. A single one stays as it was, since a row would need as much room.
   - Clicking the row, or Enter, opens and closes it. Hovering names what is in it. Find and Next to Review open it by themselves, and it stays open after a refresh.
-  - The line below the map counts what is folded. For the 40-method limit, a row counts as one method.
+  - The details of the line below the map count what is folded. For the 40-method limit, a row counts as one method.
   - **Where to start** heads the flow menu when there are more than three flows. It holds the three flows with the most left to look hard at. Ticking a method lowers the count, so the next flow moves up.
   - On a map that shows counts in place of arrows, the first of them is also named below the map, with a link. Small maps do not get this line.
   - A map from the caret has nothing to review, so it suggests nothing.
@@ -870,9 +870,10 @@ first, and knows which are in a condition, loop, catch or lambda. A trial walk o
 
 *What it cannot know:* which branch runs, how often a loop repeats, when a lambda or background job runs, where an exception or early return
 ends a method, and what happens inside libraries. A conditional call says so. Library and unresolved calls are counted on the bar, not
-hidden. The bar always says `Likely path, from code`.
+hidden. The bar always says `likely path`, and its details say `Likely path, from code`.
 
-*Controls.* **Walk from Here** is a small button on the selected method and an entry in its menu. A bar then appears at the bottom of the map:
+*Controls.* **Walk from Here** is a small button on the selected method and an entry in its menu. A small bar then floats over the map, beside the
+zoom buttons and in their style. Its buttons are icons, and their tooltips name the key:
 
 | Button | Key | Does |
 | --- | --- | --- |
@@ -882,11 +883,12 @@ hidden. The bar always says `Likely path, from code`.
 | Back | B | Undoes the last press |
 | End | Esc | Ends the walk and restores the map |
 
-- The bar also shows the way here, such as `create › placeOrder › save`, and `call 4 of 6 · in a lambda`. Clicking a name returns to it.
+- The bar also shows the way here, such as `create › placeOrder › save`, and `call 4 of 6 · in a lambda · 3 not entered`. Clicking a name returns
+  to it. Pointing at the line says the rest: the line of code, the interface it went through, and what was not entered and why.
 - The current method is selected and centred, the arrow just followed is marked as if pointed at, and the methods on the way here stay outlined.
 - When Next returns first, the bar says `back in placeOrder`, so the jump is not a surprise.
 - An explanation that exists is shown for the current method. Walking never asks the AI tool for one.
-- The editor stays where it is. Double-click opens the code. A **Follow in Editor** switch on the bar can open each call, and is off at first.
+- The editor stays where it is. Double-click opens the code. A **Follow in editor** button on the bar can open each call, and is off at first.
 - The keys work when the map has the keyboard. F7 and F8 stay with the debugger, which may be in use at the same time.
 - Refreshing the map, or starting another, ends the walk.
 
@@ -902,8 +904,18 @@ hidden. The bar always says `Likely path, from code`.
   - Implementations that are only in tests are left out, but counted, unless the walk starts in a test.
   - In Python, the order of the boxes can differ each time the same map is made. It did before this step as well, and the contents are the same.
     It has to be fixed in step 2, so that ending a walk leaves the map as it was.
-- [ ] Step 2, the controls: the button, bar, keys and marks on the map, with methods added on the way and taken off at the end.
+- [x] Step 2, the controls: the button, bar, keys and marks on the map, with methods added on the way and taken off at the end.
   **Done when:** `POST /orders` can be walked to the end and back with the buttons alone and the keys alone, and the map is the same afterwards.
+
+  Done, in IDEA 2025.3.1 and 2026.3.2, with real clicks and key presses. All 13 steps go to the end and back, and every box, arrow and scroll
+  position is the same after **End**. What came out of trying it:
+  - What a walk adds lies on top of the map and never becomes part of it, unless callers or calls are asked for at one of those methods.
+  - The button sits on the upper edge of the method, because the details that open below a method covered it on the lower edge.
+  - The first version was a panel with text buttons below the map. It took too much room, so it became the floating bar.
+  - The tree view still has the panel with text buttons, because it has no map to float over.
+  - Python's callers and subclasses are now put in the order of their files.
+- [x] Make the status below the map one short line, such as `18 methods shown · 199 hidden · 2 unresolved calls`. Pointing at it lists what is hidden
+  and why, and a click keeps that list open. Everything without a row of its own counts as hidden.
 - [ ] Step 3, dependable: large maps, a flow shown on its own, collapsed boxes, slow lookups that can be cancelled, Rider, and the tree view. Then release it as 1.1.0.
   **Done when:** it works in both IDEA versions and in Rider, and a press takes under 200 ms when the next method is already known.
 

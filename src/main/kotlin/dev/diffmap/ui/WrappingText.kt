@@ -7,7 +7,7 @@ import java.awt.event.ComponentEvent
 import javax.swing.JTextArea
 
 /** Text that looks like a label, but wraps to the width it is given and can be selected. Never read as HTML. */
-internal class WrappingText : JTextArea() {
+internal open class WrappingText : JTextArea() {
     init {
         isEditable = false
         isOpaque = false

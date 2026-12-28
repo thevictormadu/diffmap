@@ -57,6 +57,8 @@ import dev.diffmap.explain.Tool
 import dev.diffmap.view.PictureExplanation
 import dev.diffmap.ui.DiffMapListener
 import dev.diffmap.ui.DiffMapService
+import dev.diffmap.ui.WalkBar
+import dev.diffmap.ui.walkCard
 import dev.diffmap.review.reviewablesOf
 import dev.diffmap.ui.ExplainSettings
 import dev.diffmap.ui.explainItems
@@ -73,6 +75,8 @@ import dev.diffmap.walk.describe
 import git4idea.repo.GitRepositoryChangeListener
 import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryManager
+import com.intellij.util.ui.UIUtil
+import javax.swing.JButton
 import javax.swing.JPanel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -1257,6 +1261,13 @@ class SampleProjectTest : HeavyPlatformTestCase() {
             """, walk("POST /books"))
     }
 
+    fun `test callers in Python always come in the same order`() {
+        val map = openChanges(Scope.Uncommitted)
+        val callers = map.model.members.filter { it.status != Status.DELETED }.map { member -> background { map.listCallers(member.id) }.map { it.path } }
+        assertTrue("Some are called from several files", callers.any { it.distinct().size > 1 })
+        callers.forEach { assertEquals(it.sorted(), it) }
+    }
+
     fun `test walks in Python`() {
         assertWalk("""
             py#add_book
@@ -1284,6 +1295,129 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         // `refund` is called twice, with another method in between.
         assertEquals(listOf("refund", "label", "refund"), all.drop(1).filter { it.startsWith("  ") && it[2] != ' ' }.map { it.substringAfter('#').substringBefore(',') })
         assertEquals(listOf("1/3", "2/3", "3/3"), all.drop(1).filter { it.startsWith("  ") && it[2] != ' ' }.map { it.split(", ")[1] })
+    }
+
+    fun `test POST orders is walked with the buttons, and the map is the same afterwards`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean = { true }) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        service.attach(window)
+        settle("No map") { window.methods.size == 16 && service.model!!.flowsSearched }
+        val bar = WalkBar(service)
+        assertFalse(bar.isVisible)
+        fun press(name: String) {
+            bar.update()
+            val button = UIUtil.findComponentsOfType(bar, JButton::class.java).single { it.text.startsWith("$name (") }
+            assertTrue("$name can be pressed", button.isEnabled)
+            button.doClick()
+            settle("$name did nothing")
+            bar.update()
+        }
+        fun short(id: String) = service.nameOf(id).removeSuffix("()")
+        fun choose(): Boolean {
+            val card = service.walking!!.options.firstOrNull { "CardPayment" in it.first } ?: return false
+            service.walkChoose(card.first)
+            settle("Not chosen")
+            return true
+        }
+
+        val before = window.picture!!
+        val model = service.model!!
+        val post = model.flows.single { it.label == "POST /orders" }.steps.first()
+        service.walkFrom(post)
+        settle("No walk") { service.walking != null }
+        assertEquals(post, window.selected)
+        assertTrue("The start is not one of the changes", post !in before.members.map { it.id } && post in window.methods)
+
+        val places = mutableListOf(window.picture!!)
+        val names = mutableListOf(short(post))
+        while (service.walking!!.canGoOn || service.walking!!.options.isNotEmpty()) {
+            if (!choose()) press("Next")
+            val walking = service.walking!!
+            assertEquals("The current method is selected", walking.stop.id, window.selected)
+            assertCard(service)
+            assertTrue("and on the map: ${walking.stop.path}", window.methods.containsAll(walking.stop.path))
+            assertEquals(walking.stop.path, window.picture!!.walk!!.path)
+            if (!walking.stop.ended && walking.stop.choice == null) assertFalse("The call is marked: ${walking.stop.id}", window.picture!!.walk!!.edges.isEmpty())
+            places += window.picture!!
+            if (!walking.stop.ended) names += short(walking.stop.id)
+        }
+        assertTrue(service.walking!!.stop.ended)
+        assertEquals(
+            listOf(
+                "OrderController.create", "OrderService.placeOrder", "OrderService.validate", "PriceCalculator.total", "PriceCalculator.total", "PriceCalculator.lineTotal",
+                "JdbcOrderRepository.save", "PaymentMethods.forType", "OrderService.placeOrder", "CardPayment.pay", "PaymentClient.send", "OrderService.reserve", "Reservation.hold",
+            ),
+            names,
+        )
+
+        // All the way back shows every place as it was.
+        val visited = places.last().members.map { it.id }.toSet()
+        for (place in places.dropLast(1).asReversed()) {
+            press("Back")
+            assertEquals(place.walk, window.picture!!.walk)
+        }
+        assertFalse(service.walking!!.canGoBack)
+        assertEquals("What was walked to stays until the end", visited, window.picture!!.members.map { it.id }.toSet())
+        press("End")
+        assertNull(service.walking)
+        assertFalse(bar.isVisible)
+        assertEquals(before, window.picture)
+        assertEquals(model, service.model)
+
+        // Pressed again and again without waiting, and ended in between.
+        service.walkFrom(post)
+        settle("No second walk") { service.walking != null }
+        repeat(3) { service.walkNext() }
+        settle("Not three calls on")
+        assertEquals("PriceCalculator.total", short(service.walking!!.stop.id))
+        service.pressWalk("return", "1")
+        settle("Not returned")
+        assertEquals("OrderService.placeOrder", short(service.walking!!.stop.id))
+        repeat(3) { service.walkNext() }
+        service.endWalk()
+        settle("Still busy")
+        assertNull("A press before the end does not bring the walk back", service.walking)
+        assertEquals(before, window.picture)
+
+        // In a flow on its own too.
+        val flow = model.flows.single { it.label == "POST /orders" }
+        service.chooseFlow(flow.id)
+        settle("No flow") { post in window.methods }
+        val alone = window.picture
+        service.walkFrom(post)
+        settle("No walk in the flow") { service.walking != null }
+        press("Next")
+        press("Next")
+        press("Skip")
+        assertEquals("Validate calls nothing, so its caller goes on", "PriceCalculator.total", short(service.walking!!.stop.id))
+        press("Out")
+        press("Out")
+        assertEquals(post, service.walking!!.stop.id)
+        press("Next")
+        assertTrue(service.walking!!.stop.ended)
+        press("End")
+        assertEquals(alone, window.picture)
+
+        // Another map ends it.
+        service.walkFrom(post)
+        settle("No walk before refreshing") { service.walking != null }
+        service.refresh()
+        assertNull(service.walking)
+        settle("Not refreshed")
+    }
+
+    /** The controls on the map offer the same as the walk allows. */
+    private fun assertCard(service: DiffMapService) {
+        val walking = service.walking!!
+        val card = service.walkCard()!!
+        assertEquals(mapOf("NEXT" to walking.canGoOn, "SKIP" to walking.canSkip, "OUT" to walking.canGoOut, "BACK" to walking.canGoBack, "END" to true), card.buttons.associate { it.press to it.enabled })
+        assertEquals(walking.options.map { it.first }, card.options.map { it.id })
+        assertEquals(walking.stop.passed + walking.stop.library + walking.stop.unresolved, card.notEntered)
+        assertTrue(card.details, card.details.endsWith("Likely path, from code"))
+        assertNull("Not a link to where it is", card.way.last().id)
     }
 
     private fun assertWalk(expected: String, walked: String) = assertEquals(expected.trimIndent().trim(), walked)

@@ -64,11 +64,8 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
     private val loadLink = loadBar.createActionLabel("Refresh") { service.refresh() }
     private val explainBar = ExplainBar(service)
     private val workBar = WorkBar(service)
-    // Long counts wrap in a narrow panel rather than being cut off.
-    private val summary = WrappingText().apply {
-        border = JBUI.Borders.empty(4, 8)
-        foreground = UIUtil.getContextHelpForeground()
-    }
+    private val walkBar = WalkBar(service)
+    private val summary = StatusLine()
     /** What only showing a flow leaves out, with the way back. Below the map, because the flow menu above already names the flow. */
     private val flowText = WrappingText().apply { border = JBUI.Borders.empty(4, 8, 4, 12) }
     private val flowLink = ActionLink("") { suggested.let { if (it == null) service.chooseFlow(null) else service.chooseFlow(it) } }
@@ -145,7 +142,11 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
                 add(explainBar, BorderLayout.SOUTH)
             }, BorderLayout.CENTER)
         }, BorderLayout.NORTH)
-        add(center, BorderLayout.CENTER)
+        add(JPanel(BorderLayout()).apply {
+            add(center, BorderLayout.CENTER)
+            add(walkBar, BorderLayout.SOUTH)
+        }, BorderLayout.CENTER)
+        walkBar.registerKeys(this)
         add(JPanel(BorderLayout()).apply {
             add(flowBar, BorderLayout.NORTH)
             add(summary, BorderLayout.CENTER)
@@ -197,7 +198,8 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
     override fun mapChanged(projection: Projection, fresh: Boolean) {
         view.show(projection.picture, fresh)
         val others = service.otherRepositories()
-        summary.text = (service.progress.takeIf { it.total > 0 }?.let { "$it · " }.orEmpty()) + projection.summary + if (others > 0) " · $others other Git ${if (others == 1) "repository" else "repositories"} not shown" else ""
+        val left = "$others other Git ${if (others == 1) "repository" else "repositories"} not shown".takeIf { others > 0 }
+        summary.show(listOfNotNull(projection.short, left), listOfNotNull(service.progress.takeIf { it.total > 0 }?.toString(), projection.summary, left))
         // On a map too large to draw every arrow, it helps to know where to begin.
         val first = service.whereToStart.firstOrNull()?.takeIf { service.options.flow == null && projection.picture.edges.any { edge -> edge.counted } }
         suggested = first?.flow?.id
@@ -216,7 +218,7 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
 
     override fun messageShown(text: String) {
         message.text = "<html><div style='text-align: center'>${StringUtil.escapeXmlEntities(text)}</div></html>"
-        summary.text = ""
+        summary.show(emptyList(), emptyList())
         flowBar.isVisible = false
         cards.show(center, "message")
     }
@@ -230,6 +232,7 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
         view.component.accessibleContext.accessibleDescription = load?.text
         explainBar.update()
         workBar.update()
+        walkBar.update(onMap = view.walk(service.walkCard()))
         view.offer(service.offer)
         updateToolbars()
     }
