@@ -1,4 +1,4 @@
-# Code Map: execution plan for Claude Code
+# DiffMap: execution plan for Claude Code
 
 Dec 27, 2026 · @Victor Madu
 
@@ -8,7 +8,7 @@ An IntelliJ IDEA plugin that turns a set of Java changes, or the method under th
 
 It works the same whoever wrote the code. The plugin never tries to detect or label AI-written code. AI-assisted development simply makes the need bigger, because there is more unfamiliar code to read.
 
-“Code Map” is a working name. The plugin’s ID is `codemap.change-map`, because `dev.codemap` belongs to another plugin on JetBrains Marketplace. Version 1 covers Java only. The map must answer four questions, in this order:
+The plugin is called DiffMap, with the ID `dev.diffmap` and the vendor Victor Madu. It was called Code Map (`codemap.change-map`) until December 2026, and older commits, notes and pictures still say so. Version 1 covers Java only. The map must answer four questions, in this order:
 
 1. What does this code do, from the request coming in to the data going out?
 2. Which files, classes and methods are involved, and what calls what?
@@ -514,7 +514,7 @@ The map, flows, reviews and explanations do not depend on Java. About 1,640 of t
 - [x] Split the Java analyser: one shared part builds the map, and each language supplies declarations, calls, callers, implementations, entry points and look-hard reasons
 - [x] Let one map mix languages
 - [x] Add a box for code outside any class, named after its file
-- [x] Make the Java plugin optional, so that Code Map loads in WebStorm, PyCharm and Rider
+- [x] Make the Java plugin optional, so that DiffMap loads in WebStorm, PyCharm and Rider
 - [x] Replace the word “Java” in messages and prompts with the language of the code
 
 **Done when:** every Java test passes unchanged, the map of the sample is identical, speed is no worse, and the plugin loads in an IDE without Java and says which languages it can map.
@@ -705,6 +705,16 @@ also compiles against the libraries of each. So a rebuild for every Rider releas
 - Not tried: Rider older than 2026.2, Rider on Windows or Linux, and a real large solution.
 - The ZIP is 2.3 MB and holds the C# half, with no path from the computer that built it.
 
+## Renaming to DiffMap
+
+- [x] Rename the plugin, its ID, its code and both halves of the C# support, because another plugin on JetBrains Marketplace is called CodeMap
+- [ ] Prepare it for JetBrains Marketplace: licence, contact details, description, privacy text, pictures and signing. Publishing is the owner's step
+
+- The names under which the IDE saves review ticks, AI settings, consent and explanations stay the same, so they carry over from Code Map.
+- The IDE sees DiffMap as another plugin. Uninstall Code Map by hand first, or both are there.
+- A shortcut the developer chose for one of the two actions, and the position of the window, have to be set again.
+- The folder of the repository keeps its name. No trademark check has been done.
+
 ## Moving around, large changes and readable names
 
 Asked for after trying the map on a real branch with about 290 things to review: it opened too small to read, and no arrow could be
@@ -818,6 +828,10 @@ Asked for in a side chat, after step 4. It replaces the earlier rule to always d
   | 100 methods, all files open, 19 of 28 files as one box (estimated text widths) | 1746 × 2401, mean box 216 × 218, 40% | 1781 × 2261, mean box 220 × 192, 39% |
 
   The larger one gets slightly wider, because the arrow, the ending of the file name and the menu now share a row. Pictures are in [docs/large-maps](docs/large-maps): `one-box-light` and `one-box-dark`. No expected result changed.
+- A file with classes that are not on the map says so beside its name, such as "· 2 more classes", and names them on hover and in the tree view.
+- Where the methods can be read, a file name that would not fit gets smaller first, but never smaller than the text of the methods. So it is
+  whole, and no box had to grow for it. Making the boxes wider was tried, and made the sample open at 47% instead of 60%.
+  See [whole names](docs/large-maps/whole-names.jpg).
 
 The tree view gets an equivalent wherever that makes sense.
 
@@ -927,7 +941,3 @@ Show the evidence, list anything you left out, and stop.
 
 * Never add real work code, names or logs to this repository.
 * Keep tool-specific code inside its provider. Nothing else may mention Claude or Copilot.
-- A file with classes that are not on the map says so beside its name, such as "· 2 more classes", and names them on hover and in the tree view.
-- Where the methods can be read, a file name that would not fit gets smaller first, but never smaller than the text of the methods. So it is
-  whole, and no box had to grow for it. Making the boxes wider was tried, and made the sample open at 47% instead of 60%.
-  See [whole names](docs/large-maps/whole-names.jpg).

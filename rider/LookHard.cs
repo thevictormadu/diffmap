@@ -6,7 +6,7 @@ using JetBrains.ReSharper.Psi.CSharp.Tree;
 using JetBrains.ReSharper.Psi.Tree;
 using JetBrains.ReSharper.Psi.Util;
 
-namespace CodeMap.CSharp;
+namespace DiffMap.CSharp;
 
 /// <summary>Reasons to look hard at the code of one member alone. The words are those of `Reasons.kt`, which puts them in order.</summary>
 public class LookHard

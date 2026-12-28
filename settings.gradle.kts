@@ -1,1 +1,1 @@
-rootProject.name = "code-map"
+rootProject.name = "diffmap"

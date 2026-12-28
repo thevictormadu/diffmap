@@ -1,0 +1,5 @@
+<idea-plugin>
+  <extensions defaultExtensionNs="dev.diffmap">
+    <language id="python" implementation="dev.diffmap.analysis.PyAnalyzer" order="last, after javascript"/>
+  </extensions>
+</idea-plugin>

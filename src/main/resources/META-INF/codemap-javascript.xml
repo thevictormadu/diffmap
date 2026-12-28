@@ -1,5 +1,0 @@
-<idea-plugin>
-  <extensions defaultExtensionNs="dev.codemap">
-    <language id="javascript" implementation="dev.codemap.analysis.JsAnalyzer" order="last, after groovy"/>
-  </extensions>
-</idea-plugin>

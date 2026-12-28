@@ -10,7 +10,7 @@ plugins {
     id("org.jetbrains.intellij.platform") version "2.20.1"
 }
 
-group = "dev.codemap"
+group = "dev.diffmap"
 version = providers.gradleProperty("pluginVersion").get()
 
 repositories {
@@ -71,7 +71,7 @@ val checkRider = tasks.register("checkRider") {
         val info = home.walkTopDown().maxDepth(2).firstOrNull { it.name == "product-info.json" }?.readText().orEmpty()
         val found = Regex("\"version\": \"([^\"]+)\"").find(info)?.groupValues?.get(1)
         check(found != null && (found == needed || found.startsWith("$needed."))) {
-            "Rider $needed is needed to build the C# part of Code Map, and ${found?.let { "$it is" } ?: "none is"} in $home. " +
+            "Rider $needed is needed to build the C# part of DiffMap, and ${found?.let { "$it is" } ?: "none is"} in $home. " +
                 "Set riderHome in gradle.properties, or add -PwithoutRider to leave out C#."
         }
     }
@@ -86,7 +86,7 @@ val buildCSharp = tasks.register<Exec>("buildCSharp") {
     environment("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
     environment("DOTNET_NOLOGO", "1")
     environment("PATH", System.getenv("PATH").orEmpty() + File.pathSeparator + "/usr/local/share/dotnet")
-    commandLine("dotnet", "build", "rider/CodeMap.CSharp.csproj", "-c", "Release", "-v", "quiet", "-p:RiderLibraries=$riderHome/lib/ReSharperHost")
+    commandLine("dotnet", "build", "rider/DiffMap.CSharp.csproj", "-c", "Release", "-v", "quiet", "-p:RiderLibraries=$riderHome/lib/ReSharperHost")
 }
 
 if (withRider) {
@@ -157,15 +157,15 @@ val testWeb = tasks.register<Exec>("testWeb") {
 fun Test.useSamples() {
     inputs.dir("samples").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir("src/test/resources").withPathSensitivity(PathSensitivity.RELATIVE)
-    systemProperty("codemap.samples", file("samples").path)
-    systemProperty("codemap.testData", file("src/test/resources").path)
+    systemProperty("diffmap.samples", file("samples").path)
+    systemProperty("diffmap.testData", file("src/test/resources").path)
 }
 // It adds a folder of its own to Python's, and has the same trouble finding it in tests as described below.
 tasks.prepareTestSandbox { disabledPlugins.add("intellij.jupyter") }
 tasks.test {
     useSamples()
     // Tests load every plugin with one class loader, so in 2025.3 the Python plugin cannot tell where its own files are.
-    systemProperty("idea.python.helpers.path", file(".intellijPlatform/sandbox/code-map/IU-${providers.gradleProperty("platformVersion").get()}/plugins-test/python-ce/helpers").path)
+    systemProperty("idea.python.helpers.path", file(".intellijPlatform/sandbox/diffmap/IU-${providers.gradleProperty("platformVersion").get()}/plugins-test/python-ce/helpers").path)
 }
 
 sourceSets.main { resources.srcDir(files(webOutput).builtBy(buildWeb)) }
@@ -206,7 +206,7 @@ providers.gradleProperty("localIde").orNull?.let { path ->
             // Without a matching test framework, tests that need the IDE are skipped without a word.
             val results = reports.junitXml.outputLocation
             doLast {
-                check(results.file("TEST-dev.codemap.SampleProjectTest.xml").get().asFile.exists()) { "The IDE tests did not run." }
+                check(results.file("TEST-dev.diffmap.SampleProjectTest.xml").get().asFile.exists()) { "The IDE tests did not run." }
             }
         }
     }
@@ -216,7 +216,7 @@ providers.gradleProperty("localIde").orNull?.let { path ->
 tasks.verifyPlugin {
     offline = true
     // Verifier 1.411 does not see all of the Version Control plugin that 2026.2 split off, so it cannot find the parent of
-    // the Git plugin's own GitRepository class. Only that package is ignored. Code Map uses one listener from it, which
+    // the Git plugin's own GitRepository class. Only that package is ignored. DiffMap uses one listener from it, which
     // the check for 2025.3.1 does see. The lines in the file start with the plugin's id.
     // `testLocalIde` runs the same code inside the real IDE.
     ignoredProblemsFile = file("gradle/verifier-ignored.txt")

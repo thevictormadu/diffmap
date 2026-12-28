@@ -7,7 +7,7 @@ using JetBrains.ReSharper.Psi.CSharp.Tree;
 using JetBrains.ReSharper.Psi.Resolve;
 using JetBrains.ReSharper.Psi.Tree;
 
-namespace CodeMap.CSharp;
+namespace DiffMap.CSharp;
 
 /// <summary>Where an arrow leads: a member, or a class whose constructor nobody wrote.</summary>
 public record Target(CodeClass Class, CodeMember? Member)

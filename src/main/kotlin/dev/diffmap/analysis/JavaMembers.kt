@@ -1,0 +1,161 @@
+package dev.diffmap.analysis
+
+import com.intellij.lang.java.JavaLanguage
+import com.intellij.psi.PsiAssignmentExpression
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassInitializer
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiEnumConstant
+import com.intellij.psi.PsiExpressionStatement
+import com.intellij.psi.PsiField
+import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethod
+import com.intellij.psi.PsiModifier
+import com.intellij.psi.PsiParameter
+import com.intellij.psi.PsiRecordComponent
+import com.intellij.psi.PsiRecordHeader
+import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.PsiReturnStatement
+import com.intellij.psi.PsiThisExpression
+import com.intellij.psi.util.JavaPsiRecordUtil
+import com.intellij.psi.util.PsiTreeUtil
+import dev.diffmap.model.ClassKind
+import dev.diffmap.model.MemberKind
+
+/** The [elements] of a property are its getter, its setter and its record component. */
+internal class JavaMember(id: String, classId: String, kind: MemberKind, signature: String, elements: List<PsiElement>) :
+    CodeMember(id, classId, kind, signature, elements) {
+    override val owner by lazy { JavaClass((elements.first() as PsiMember).containingClass!!) }
+    override val bodyTokens: List<String> by lazy { (elements.singleOrNull() as? PsiMethod)?.body?.let { tokensOf(it) }.orEmpty() }
+    override val returns: String? get() = (elements.singleOrNull() as? PsiMethod)?.returnTypeElement?.text?.squash()?.takeIf { it != "void" }
+    override val declared get() = elements.filterIsInstance<PsiMethod>().map { it.mapSignature() }
+}
+
+/** Only for a class with a full name, which local and anonymous classes do not have. */
+internal class JavaClass(val cls: PsiClass) : CodeClass(cls.qualifiedName!!, cls.name!!, cls.mapKind(), cls) {
+    override val parent get() = cls.containingClass?.let(::JavaClass)
+    override val members get() = membersOf(cls)
+    override val isAbstract get() = cls.hasModifierProperty(PsiModifier.ABSTRACT)
+    override val header get() = cls.headerTokens()
+}
+
+internal fun PsiClass.mapKind(): ClassKind = when {
+    isInterface -> ClassKind.INTERFACE
+    isEnum -> ClassKind.ENUM
+    isRecord -> ClassKind.RECORD
+    else -> ClassKind.CLASS
+}
+
+/** The classes of a file with their nested classes, outer ones first. */
+internal fun classesIn(file: PsiJavaFile): List<PsiClass> {
+    fun withNested(cls: PsiClass): List<PsiClass> = listOf(cls) + cls.innerClasses.flatMap(::withNested)
+    return file.classes.filter { it.qualifiedName != null }.flatMap(::withNested)
+}
+
+/** What is written before the opening brace, apart from record components, which are members. */
+internal fun PsiClass.headerTokens(): List<String> =
+    children.takeWhile { it != lBrace }.filter { it !is PsiRecordHeader }.flatMap { tokensOf(it) }
+
+internal fun membersOf(cls: PsiClass): List<JavaMember> {
+    val declared: List<PsiMember> = PsiTreeUtil.getChildrenOfTypeAsList(cls, PsiMember::class.java).filter { it !is PsiClass }
+    val components = cls.recordComponents.toList<PsiElement>()
+    return (components + declared).groupBy { memberId(it) }.map { (_, group) -> describe(cls, group) }
+}
+
+/** The member that [declaration] belongs to. A getter leads to its property. */
+internal fun javaMemberOf(declaration: PsiElement): JavaMember? {
+    val cls = when (declaration) {
+        is PsiRecordComponent -> declaration.containingClass
+        is PsiMember -> declaration.containingClass
+        else -> null
+    } ?: return null
+    val id = memberId(declaration)
+    return membersOf(cls).firstOrNull { it.id == id }
+}
+
+private fun memberId(element: PsiElement): String {
+    val cls = (if (element is PsiRecordComponent) element.containingClass else (element as PsiMember).containingClass)?.qualifiedName
+    return when (element) {
+        is PsiRecordComponent -> "$cls#property:${element.name}"
+        is PsiMethod -> propertyName(element)?.let { "$cls#property:$it" } ?: "$cls#${element.mapSignature()}"
+        is PsiClassInitializer -> "$cls#${element.mapSignature()}"
+        else -> "$cls#${(element as PsiMember).name}"
+    }
+}
+
+private fun describe(cls: PsiClass, group: List<PsiElement>): JavaMember {
+    val first = group.first()
+    val id = memberId(first)
+    val classId = cls.qualifiedName!!
+    fun member(kind: MemberKind, signature: String) = JavaMember(id, classId, kind, signature, group)
+    return when {
+        "#property:" in id -> {
+            val parts = listOfNotNull(
+                "get".takeIf { group.any { it is PsiRecordComponent || it is PsiMethod && it.parameterList.isEmpty } },
+                "set".takeIf { group.any { it is PsiMethod && !it.parameterList.isEmpty } },
+            )
+            member(MemberKind.PROPERTY, "${id.substringAfter("#property:")} (${parts.joinToString(", ")})")
+        }
+        first is PsiMethod -> member(if (first.isConstructor) MemberKind.CONSTRUCTOR else MemberKind.METHOD, first.mapSignature())
+        first is PsiClassInitializer -> member(MemberKind.CONSTRUCTOR, first.mapSignature())
+        first is PsiEnumConstant -> member(MemberKind.FIELD, first.name)
+        else -> (first as PsiField).let { member(MemberKind.FIELD, "${it.name}: ${it.typeElement?.text?.squash() ?: it.type.presentableText}") }
+    }
+}
+
+/** Uses the types as written, because an old version held as text cannot always resolve them. */
+internal fun PsiMethod.mapSignature(): String =
+    // A compact record constructor has no parameter list of its own.
+    if (parameterList.text.isNullOrEmpty()) "$name(${containingClass?.recordComponents.orEmpty().joinToString { it.typeText() }})"
+    else "$name(${parameterList.parameters.joinToString { it.typeText() }})"
+
+private fun PsiClassInitializer.mapSignature() = if (hasModifierProperty("static")) "static { }" else "{ }"
+
+private fun PsiParameter.typeText() = typeElement?.text?.squash() ?: type.presentableText
+private fun PsiRecordComponent.typeText() = typeElement?.text?.squash() ?: type.presentableText
+private fun String.squash() = replace(Regex("\\s+"), " ")
+
+/** The property this method only reads or only sets. Null when it does anything more. */
+internal fun propertyName(method: PsiMethod): String? {
+    val cls = method.containingClass ?: return null
+    val statement = method.body?.statements?.singleOrNull() ?: return null
+    val parameters = method.parameterList.parameters
+
+    fun fieldName(element: PsiElement?): String? {
+        val reference = element as? PsiReferenceExpression ?: return null
+        val qualifier = reference.qualifierExpression
+        if (qualifier != null && qualifier !is PsiThisExpression) return null
+        val name = reference.referenceName
+        val known = cls.fields.any { it.name == name } || cls.recordComponents.any { it.name == name }
+        return name.takeIf { known }
+    }
+
+    if (parameters.isEmpty() && statement is PsiReturnStatement) {
+        val field = fieldName(statement.returnValue) ?: return null
+        if (cls.isRecord && method.name == field) return field
+        return method.name.accessorOf("get") ?: method.name.accessorOf("is")
+    }
+    if (parameters.size == 1 && statement is PsiExpressionStatement) {
+        val assignment = statement.expression as? PsiAssignmentExpression ?: return null
+        val value = assignment.rExpression as? PsiReferenceExpression ?: return null
+        val plain = assignment.operationSign.text == "=" && value.qualifierExpression == null &&
+            value.referenceName == parameters[0].name && fieldName(assignment.lExpression) != null
+        return if (plain) method.name.accessorOf("set") else null
+    }
+    return null
+}
+
+private fun String.accessorOf(prefix: String): String? =
+    removePrefix(prefix).takeIf { it != this && it.firstOrNull()?.isUpperCase() == true }?.replaceFirstChar { it.lowercase() }
+
+/** The declaration in source behind something the IDE generated, such as a record accessor or a Lombok getter. */
+internal fun sourceDeclaration(element: PsiElement): PsiElement? {
+    if (element is PsiMethod) JavaPsiRecordUtil.getRecordComponentForAccessor(element)?.let { component ->
+        if (!element.isPhysical) return component
+    }
+    if (element is PsiField) JavaPsiRecordUtil.getComponentForField(element)?.let { return it }
+    if (element.navigationElement?.language?.isKindOf(JavaLanguage.INSTANCE) == false) return element.navigationElement // Another language.
+    if (element.isPhysical) return element
+    return element.navigationElement?.takeIf { it.isPhysical && it != element && it is PsiField }
+}

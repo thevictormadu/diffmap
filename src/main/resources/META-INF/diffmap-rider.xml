@@ -1,0 +1,6 @@
+<!-- Loaded only in Rider. The C# half is in the plugin's dotnet folder. -->
+<idea-plugin>
+  <extensions defaultExtensionNs="dev.diffmap">
+    <remoteLanguage implementation="dev.diffmap.rider.CSharpLanguage"/>
+  </extensions>
+</idea-plugin>

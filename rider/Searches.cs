@@ -6,7 +6,7 @@ using JetBrains.ReSharper.Psi.CSharp.Tree;
 using JetBrains.ReSharper.Psi.Search;
 using JetBrains.ReSharper.Psi.Tree;
 
-namespace CodeMap.CSharp;
+namespace DiffMap.CSharp;
 
 /// <summary>What calls a member, and what implements it, from Rider's own search.</summary>
 public class Searches(Code code)

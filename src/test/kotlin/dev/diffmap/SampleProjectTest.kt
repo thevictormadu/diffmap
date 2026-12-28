@@ -1,0 +1,1131 @@
+package dev.diffmap
+
+import com.intellij.configurationStore.deserialize
+import com.intellij.configurationStore.serialize
+import com.intellij.openapi.application.PathManager
+import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.application.WriteAction
+import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.projectRoots.JavaSdk
+import com.intellij.openapi.roots.ModuleRootModificationUtil
+import com.intellij.openapi.projectRoots.ProjectJdkTable
+import com.intellij.openapi.util.io.FileUtil
+import com.intellij.openapi.vcs.ProjectLevelVcsManager
+import com.intellij.openapi.vcs.VcsDirectoryMapping
+import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VfsUtil
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
+import com.intellij.ide.highlighter.JavaFileType
+import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiManager
+import com.intellij.psi.PsiMethod
+import com.intellij.psi.search.FileTypeIndex
+import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.testFramework.HeavyPlatformTestCase
+import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.testFramework.PsiTestUtil
+import dev.diffmap.analysis.CallerSearch
+import dev.diffmap.analysis.DiffMap
+import dev.diffmap.analysis.CaretStart
+import dev.diffmap.analysis.MapBuilder
+import dev.diffmap.analysis.classesIn
+import dev.diffmap.analysis.enclosingMember
+import dev.diffmap.analysis.findCallers
+import dev.diffmap.analysis.findCallersTogether
+import dev.diffmap.analysis.membersOf
+import dev.diffmap.changes.ChangesException
+import dev.diffmap.changes.GitChangeReader
+import dev.diffmap.changes.Scope
+import dev.diffmap.model.Certainty
+import dev.diffmap.model.EdgeKind
+import dev.diffmap.model.Status
+import dev.diffmap.model.MapFlow
+import dev.diffmap.model.MapModel
+import dev.diffmap.model.MemberKind
+import com.intellij.ui.awt.RelativePoint
+import com.intellij.util.concurrency.AppExecutorUtil
+import com.intellij.openapi.util.Disposer
+import dev.diffmap.explain.Connection
+import dev.diffmap.explain.ExplanationProvider
+import dev.diffmap.explain.FakeProvider
+import dev.diffmap.explain.Preview
+import dev.diffmap.explain.Tool
+import dev.diffmap.view.PictureExplanation
+import dev.diffmap.ui.DiffMapListener
+import dev.diffmap.ui.DiffMapService
+import dev.diffmap.review.reviewablesOf
+import dev.diffmap.ui.ExplainSettings
+import dev.diffmap.ui.ReviewState
+import dev.diffmap.ui.Start
+import dev.diffmap.view.Picture
+import dev.diffmap.view.Projection
+import dev.diffmap.view.deletedRow
+import git4idea.repo.GitRepositoryChangeListener
+import git4idea.repo.GitRepository
+import git4idea.repo.GitRepositoryManager
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.future.asCompletableFuture
+import kotlinx.coroutines.withTimeout
+import java.awt.Point
+import java.io.File
+import javax.swing.JLabel
+
+/**
+ * Builds the sample project with its Git history and compares whole maps with results worked out by hand
+ * from the sample's source. See `src/test/resources/expected`.
+ */
+class SampleProjectTest : HeavyPlatformTestCase() {
+    private lateinit var root: VirtualFile
+    private lateinit var analyzer: MapBuilder
+    private lateinit var git: GitChangeReader
+
+    override fun setUp() {
+        super.setUp()
+        analyzer = MapBuilder(project)
+        open(
+            when {
+                "arranged by layer" in name -> "by-layer"
+                "TypeScript" in name -> "web"
+                "Python" in name -> "python"
+                "Groovy" in name -> "groovy"
+                "in Kotlin" in name -> "kotlin"
+                "Java and Kotlin" in name -> "mixed"
+                else -> "by-feature"
+            },
+        )
+    }
+
+    fun `test all uncommitted changes`() = check("uncommitted", changes(Scope.Uncommitted))
+
+    fun `test changes in Kotlin`() = check("kotlin", changes(Scope.Uncommitted))
+
+    fun `test changes in Java and Kotlin`() = check("mixed", changes(Scope.Uncommitted))
+
+    fun `test changes in Groovy`() {
+        val changes = background { git.read(Scope.Uncommitted, analyzer::handles) }
+        assertEquals("build.gradle is counted, not mapped", 1, changes.otherFiles)
+        check("groovy", background { analyzer.mapChanges(changes) }.model)
+    }
+
+    fun `test changes in JavaScript and TypeScript`() {
+        val changes = background { git.read(Scope.Uncommitted, analyzer::handles) }
+        assertEquals("package.json is counted, not mapped", 1, changes.otherFiles)
+        check("web", background { analyzer.mapChanges(changes) }.model)
+    }
+
+    fun `test staged changes in TypeScript give the same map`() {
+        assertEquals(0, ProcessBuilder("git", "add", "-A").directory(File(root.path)).start().waitFor())
+        check("web", changes(Scope.Staged))
+    }
+
+    fun `test changes in Python`() {
+        val changes = background { git.read(Scope.Uncommitted, analyzer::handles) }
+        assertEquals(0, changes.otherFiles)
+        check("python", background { analyzer.mapChanges(changes) }.model)
+    }
+
+    fun `test staged changes in Python give the same map`() {
+        assertEquals(0, ProcessBuilder("git", "add", "-A").directory(File(root.path)).start().waitFor())
+        check("python", changes(Scope.Staged))
+    }
+
+    // Worked out by hand from the sample's source.
+    fun `test flows and tests in Python`() {
+        val map = openChanges(Scope.Uncommitted)
+        background { map.findFlows() }
+        val labels = map.model.flows.map { it.label }
+        for (label in listOf("POST /books", "POST /charge", "Runs start.py")) assertTrue("$label in $labels", label in labels)
+        assertEquals(
+            listOf("charge(account, days)", "close(till)", "fee(days: int)", "keep()", "load(url: str, target: Shelf)", "print_total(name)", "take(amount)", "top-level code"),
+            map.model.members.filter { "No test found calling this" in it.attention?.reasons.orEmpty() }.map { it.signature }.sorted(),
+        )
+        fun reasons(name: String) = map.model.members.single { it.id.endsWith("$name") }.attention?.reasons.orEmpty() - "No test found calling this"
+        assertEquals("add no longer checks the title", listOf("Validation removed"), reasons(":Shelf#add"))
+        assertEquals(listOf("Calls over HTTP"), reasons("shelf.py#load"))
+        assertEquals(listOf("Uses files"), reasons("#keep"))
+        assertEquals("the check for no account is gone too", listOf("Error turned into null", "Validation removed"), reasons("till.py#charge"))
+        assertEquals(listOf("Starts a process"), reasons("#print_total"))
+        assertEquals(emptyList<String>(), reasons("#fee"))
+    }
+
+    // Worked out by hand from the sample's source.
+    fun `test flows and tests in TypeScript`() {
+        val map = openChanges(Scope.Uncommitted)
+        background { map.findFlows() }
+        val labels = map.model.flows.map { it.label }
+        for (label in listOf("GET /books/:id", "POST /books", "DELETE /shelf/:id", "Loads start.js", "Loads server.ts")) assertTrue("$label in $labels", label in labels)
+        assertEquals(
+            listOf("fee(days)", "charge(account, days)", "BookRow({ })", "clear()", "load(url: string)", "top-level code").sorted(),
+            map.model.members.filter { "No test found calling this" in it.attention?.reasons.orEmpty() }.map { it.signature }.sorted(),
+        )
+        fun reasons(name: String) = map.model.members.single { it.id.endsWith("#$name") }.attention?.reasons.orEmpty() - "No test found calling this"
+        assertEquals("add no longer checks the title", listOf("Validation removed"), reasons("add"))
+        assertEquals(listOf("Uses browser storage"), reasons("clear"))
+        assertEquals(listOf("Calls over HTTP"), reasons("load"))
+        assertEquals(listOf("Empty catch block"), reasons("top-level code"))
+    }
+
+    fun `test staged changes in Groovy give the same map`() {
+        assertEquals(0, ProcessBuilder("git", "add", "-A").directory(File(root.path)).start().waitFor())
+        check("groovy", changes(Scope.Staged))
+    }
+
+    fun `test a Spock test in Groovy counts as a test of Java and Kotlin`() {
+        val map = openChanges(Scope.Uncommitted)
+        background { map.findFlows() }
+        val untested = map.model.members.filter { "No test found calling this" in it.attention?.reasons.orEmpty() }.map { it.id }.toSet()
+        val own = setOf("cinema.Till#charge(long)", "cinema.Seats#free(Int)")
+        assertEquals(emptySet<String>(), untested intersect own)
+        // Nothing in the specification reaches these.
+        assertTrue(untested.toString(), setOf("cinema.Till#giveBack(String)", "cinema.BoxOffice#refund(def)").all { it in untested })
+        val labels = map.model.flows.map { it.label }
+        assertTrue(labels.toString(), "POST /shows/{title}" in labels && "main: report.groovy" in labels)
+    }
+
+    fun `test caret in Groovy`() {
+        val office = file("src/main/groovy/cinema/BoxOffice.groovy")
+        fun startAt(text: String) = background { analyzer.startAt(office, VfsUtil.loadText(office).indexOf(text)) }
+        assertEquals(CaretStart.Member("cinema.BoxOffice#refundAll(List<Show>)"), startAt("show.label"))
+        assertTrue(startAt("Till till\n") is CaretStart.Choose)
+        // The caret on a Java method finds what calls it from Groovy, and one untyped call that may.
+        val back = mapAt("src/main/java/cinema/Till.java", "total -= price")
+        assertEquals(listOf(Certainty.POSSIBLE), back.edges.filter { it.to == back.start }.map { it.certainty })
+    }
+
+    fun `test staged changes in Kotlin give the same map`() {
+        assertEquals(0, ProcessBuilder("git", "add", "-A").directory(File(root.path)).start().waitFor())
+        check("kotlin", changes(Scope.Staged))
+    }
+
+    fun `test caret in Kotlin`() {
+        val service = file("src/main/kotlin/bakery/order/CakeService.kt")
+        fun startAt(text: String) = background { analyzer.startAt(service, VfsUtil.loadText(service).indexOf(text)) }
+        assertEquals(CaretStart.Member("bakery.order.CakeService#orderAll(List<Cake>, (Long) -> Unit)"), startAt("done(order"))
+        val euros = mapAt("src/main/kotlin/bakery/common/Money.kt", "CENTS}")
+        assertEquals("Long.euros()", euros.members.single { it.id == euros.start }.signature)
+        assertTrue(euros.edges.any { it.from == "bakery.cake.Cake#label" && it.to == euros.start })
+    }
+
+    fun `test flows through Java and Kotlin`() {
+        val map = openChanges(Scope.Uncommitted)
+        background { map.findFlows() }
+        val flow = map.model.flows.single { "/repair" in it.label }
+        assertEquals("GET /repair", flow.label)
+        // `service.repair(TextKt.clean(plate))` cleans first.
+        assertEquals(listOf("GarageController#repair(String)", "kt#clean(String)", "GarageService#repair(String)"), steps(flow).take(3))
+        assertTrue(steps(flow).toString(), "Places#taken(int)" in steps(flow))
+    }
+
+    fun `test staged changes`() = check("staged", changes(Scope.Staged))
+
+    fun `test this branch`() {
+        // The base has moved on since the split. Its newer commit touches Catalog and Discount.
+        val model = changes(Scope.Branch())
+        assertEmpty(model.files.filter { "catalog" in it.path })
+        check("branch", model)
+    }
+
+    fun `test caret inside a lambda starts from the method around it`() {
+        val file = root.findFileByRelativePath("src/main/java/shop/order/service/OrderService.java")!!
+        val offset = VfsUtil.loadText(file).indexOf("reserve(line)")
+        val start = background { analyzer.startAt(file, offset) }
+        assertEquals(CaretStart.Member("shop.order.service.OrderService#placeOrder(OrderRequest)"), start)
+        check("caret", background { analyzer.mapFromCaret(file, offset, git.read(Scope.Uncommitted, analyzer::handles)) }.model)
+    }
+
+    fun `test this branch without uncommitted changes`() {
+        val model = changes(Scope.Branch(includeUncommitted = false))
+        assertEquals(
+            listOf("OrderService.java", "PaymentMethods.java"),
+            model.files.filter { it.status != Status.EXISTING }.map { it.name }.sorted(),
+        )
+    }
+
+    fun `test a file staged and unstaged is compared as staged`() {
+        val model = changes(Scope.Staged)
+        val changed = model.members.filter { it.status != Status.EXISTING }.map { it.signature }.sorted()
+        assertEquals(listOf("cancel(long)", "cancel(long)", "export(Order)"), changed)
+    }
+
+    fun `test a missing base branch is explained`() {
+        try {
+            changes(Scope.Branch("no-such-branch"))
+        } catch (e: Throwable) {
+            assertTrue(generateSequence(e) { it.cause }.any { it is ChangesException && "no-such-branch" in it.message!! })
+            return
+        }
+        fail("Expected an error")
+    }
+
+    fun `test more callers than the limit are counted and not drawn`() {
+        val model = mapAt("src/main/java/shop/common/Text.java", "return value")
+        val clean = model.members.single { it.id == model.start }
+        // The 12 methods of CustomerForm, and ReceiptSender.receipt.
+        assertEquals(13, clean.callerCount)
+        assertTrue(clean.callersComplete)
+        assertEquals(1, model.members.size)
+        assertEmpty(model.edges)
+    }
+
+    fun `test recursion is one arrow back to the method`() {
+        val model = mapAt("src/main/java/shop/catalog/Category.java", "return parent")
+        val depth = model.start!!
+        val loop = model.edges.single { it.from == depth && it.to == depth }
+        assertEquals("if", loop.context)
+        assertEquals(1, model.members.count { it.id == depth })
+        assertEquals("isDeep calls it. Its own call is not a caller.", 1, model.members.single { it.id == depth }.callerCount)
+    }
+
+    fun `test callers through an interface are possible`() {
+        val model = mapAt("src/main/java/shop/order/repository/JdbcOrderRepository.java", "jdbc.update")
+        val callers = model.edges.filter { it.to == model.start }
+        assertEquals(
+            listOf("cancel(long)", "placeOrder(OrderRequest)"), callers.map { it.from.substringAfter('#') }.sorted(),
+        )
+        assertTrue(callers.all { it.certainty == Certainty.POSSIBLE })
+    }
+
+    fun `test caret outside the methods offers a choice`() {
+        val file = file("src/main/java/shop/common/Text.java")
+        val start = background { analyzer.startAt(file, VfsUtil.loadText(file).indexOf("class Text")) }
+        assertEquals(listOf("Text()", "clean(String)"), (start as CaretStart.Choose).options.map { it.signature })
+        assertEquals(CaretStart.Nothing, background { analyzer.startAt(file, 0) })
+    }
+
+    fun `test the window opens, grows, goes back and refreshes`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+
+        service.attach(window)
+        settle("No map of the changes") { window.start == null && window.methods.size == 16 }
+        assertFalse(service.canGoBack)
+
+        // The flows arrive after the map, and choosing one adds the steps it was missing.
+        settle("No flows") { service.model!!.flowsSearched }
+        val post = service.model!!.flows.single { it.label == "POST /orders" }
+        val first = post.steps.first()
+        assertFalse(first in window.methods)
+        service.chooseFlow(post.id)
+        settle("The flow is not shown") { first in window.methods }
+        assertEquals(first, window.selected)
+        assertTrue(window.methods.containsAll(post.steps))
+        service.refresh()
+        settle("The flow is not kept") { !service.stale && first in window.methods && service.options.flow == post.id }
+        service.chooseFlow(null)
+        assertNull(service.options.flow)
+        service.mapChanges(Scope.Uncommitted)
+        settle("No new map") { service.model!!.flowsSearched && window.methods.size == 16 }
+
+        // A method with no changes at all.
+        val pay = "shop.payment.CardPayment#pay(long)"
+        service.startFrom(pay)
+        settle("No map from the method") { window.start == pay }
+        assertEquals("The start is selected", pay, window.selected)
+        assertTrue(service.canGoBack)
+        val before = window.methods
+        val placeOrder = "shop.order.service.OrderService#placeOrder(OrderRequest)"
+        service.showCallees(placeOrder)
+        service.showCallers(placeOrder)
+        settle("Two quick steps must both be added") {
+            window.methods.containsAll(listOf("shop.order.service.OrderService#validate(OrderRequest)", "shop.order.controller.OrderController#create(OrderRequest)"))
+        }
+        assertTrue(window.methods.containsAll(before))
+
+        service.back()
+        assertEquals(16, window.methods.size)
+        assertFalse("Nothing changed since that map was read", service.stale)
+        service.refresh()
+        settle("Not refreshed") { !service.stale }
+        assertFalse("A refresh is not a step to go back over", service.canGoBack)
+
+        // A search opens what hides the match.
+        val field = "shop.notification.ReceiptSender#format"
+        assertFalse(field in window.members)
+        service.reveal(service.find("FORMAT").single())
+        assertTrue(field in window.members)
+        assertEquals(field, window.selected)
+
+        // A commit made outside the IDE, which it notices when it next reads the Git folder.
+        val commit = ProcessBuilder("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "Outside")
+            .directory(File(root.path)).start()
+        assertEquals(0, commit.waitFor())
+        VfsUtil.markDirtyAndRefresh(false, true, true, root.findChild(".git"))
+        PlatformTestUtil.waitWithEventsDispatching("The commit was not noticed", { service.stale }, 10)
+        service.refresh()
+        settle("Not refreshed after the commit") { !service.stale && window.methods.size < 16 }
+
+        val file = file("src/main/java/shop/payment/PaymentClient.java")
+        WriteCommandAction.runWriteCommandAction(project) { FileDocumentManager.getInstance().getDocument(file)!!.insertString(0, "// edited\n") }
+        PlatformTestUtil.waitWithEventsDispatching("The edit was not noticed", { service.stale }, 10)
+        service.refresh()
+        service.cancel()
+        assertTrue("Cancelling a refresh keeps the warning", service.stale)
+    }
+
+    fun `test a flow is shown on its own and leaving it brings back the same map`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        service.attach(window)
+        settle("No flows") { service.model?.flowsSearched == true }
+
+        // A box collapsed by hand must still be collapsed afterwards.
+        val placeOrder = "shop.order.service.OrderService#placeOrder(OrderRequest)"
+        val file = "src/main/java/shop/order/service/OrderService.java"
+        service.toggle(file)
+        assertFalse(placeOrder in window.methods)
+        val whole = window.picture!!
+        val post = service.model!!.flows.single { it.label == "POST /orders" }
+        service.chooseFlow(post.id)
+        settle("The flow is not shown") { window.note != null }
+        assertEquals("Only the steps, also from the collapsed box", post.steps.toSet(), window.methods)
+        val changed = service.model!!.members.count { it.kind == MemberKind.METHOD && it.status != Status.EXISTING && it.id !in post.steps }
+        assertTrue(window.note!!, "Showing POST /orders · $changed changed methods not in this flow" in window.note!!)
+        assertEquals("The view to explain is the flow", emptyList<String>(), service.unexplained.methods.map { it.id } - post.steps.toSet())
+
+        // A step added inside the flow stays there, and the boxes of the flow are its own.
+        val methods = service.model!!.members.filter { it.kind == MemberKind.METHOD }.map { it.id }.toSet()
+        val known = service.model!!.edges.first { it.to in post.steps && it.from in methods - post.steps.toSet() }
+        assertTrue("Known callers outside the flow are offered", window.picture!!.members.single { it.id == known.to }.moreCallers)
+        service.showCallers(known.to)
+        settle("Nothing was added") { window.methods.size > post.steps.size }
+        val added = window.methods - post.steps.toSet()
+        assertTrue(window.picture!!.members.filter { it.id in added }.none { m -> m.tags.any { it.kind == "step" } })
+        service.toggle(file)
+        assertFalse(placeOrder in window.methods)
+        service.toggle(file)
+
+        // Given up at once, a flow must leave nothing behind on the whole map.
+        service.model!!.flows.forEach { service.chooseFlow(it.id) }
+
+        // Straight to another flow, then back to everything.
+        val other = service.model!!.flows.first { it.id != post.id && it.steps.toSet() != post.steps.toSet() }
+        service.chooseFlow(other.id)
+        settle("The other flow is not shown") { window.methods == other.steps.toSet() }
+        service.chooseFlow(null)
+        assertEquals(whole.members.map { it.id }, window.picture!!.members.map { it.id })
+        assertEquals(whole.files, window.picture!!.files)
+        assertEquals(whole.groups, window.picture!!.groups)
+        assertEquals(whole.edges.map { it.id }.toSet(), window.arrows)
+        assertNull(window.note)
+
+        // What is outside the flow is reached by leaving it, and what is inside is not.
+        service.chooseFlow(post.id)
+        settle("The flow is not shown again") { window.note != null }
+        service.reveal(placeOrder)
+        assertNotNull(window.note)
+        val outside = service.model!!.members.first { it.kind == MemberKind.METHOD && it.status != Status.EXISTING && it.id !in post.steps }.id
+        service.reveal(outside)
+        assertNull(window.note)
+        assertTrue(outside in window.methods)
+        assertEquals(outside, window.selected)
+
+        // Switched off, the rest of the map stays around the flow.
+        service.showOnlyFlow(false)
+        service.chooseFlow(post.id)
+        settle("The flow is not numbered") { window.picture!!.flow != null }
+        assertNull(window.note)
+        assertTrue(window.methods.containsAll(post.steps + outside))
+        service.showOnlyFlow(true)
+        assertEquals(post.steps.toSet(), window.methods)
+    }
+
+    fun `test a file is one box with its only class, and stays so while more is opened`() {
+        // Two classes, of which nothing on the map uses the second.
+        val text = File(root.path, "src/main/java/shop/common/Text.java")
+        text.appendText("\nclass Unseen {\n}\n")
+        val commit = ProcessBuilder("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "Second class", "--", "src/main/java/shop/common/Text.java")
+            .directory(File(root.path)).start()
+        assertEquals(0, commit.waitFor())
+        VfsUtil.markDirtyAndRefresh(false, true, true, root)
+        val service = DiffMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        service.attach(window)
+        settle("No map") { service.model?.flowsSearched == true }
+        fun drawn() = window.picture!!.files.associate { it.id to it.only }
+
+        val first = drawn()
+        assertEquals("shop.order.controller.OrderController", first["src/main/java/shop/order/controller/OrderController.java"])
+        assertNull("It has three classes", first.getValue("src/main/java/shop/order/service/OrderService.java"))
+        val shared = "src/main/java/shop/common/Text.java"
+        assertTrue("$first", shared in first)
+        assertEquals(1, window.picture!!.classes.count { it.fileId == shared })
+        assertNull("It has a class that is not shown", first[shared])
+
+        for (id in window.methods.toList()) {
+            service.showCallers(id)
+            settle("No callers of $id") { true }
+            service.showCallees(id)
+            settle("Nothing called by $id") { true }
+        }
+        assertTrue(drawn().size > first.size)
+        first.forEach { (file, only) -> assertEquals(file, only, drawn()[file]) }
+    }
+
+    fun `test deleted methods share a row that opens, also when one of them is looked for`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        val document = FileDocumentManager.getInstance().getDocument(file("src/main/java/shop/order/repository/JdbcOrderRepository.java"))!!
+        WriteCommandAction.runWriteCommandAction(project) { document.setText("package shop.order.repository;\n\nclass JdbcOrderRepository {\n}\n") }
+        service.attach(window)
+        settle("No map") { service.model?.flowsSearched == true }
+
+        val cls = "shop.order.repository.JdbcOrderRepository"
+        val gone = service.model!!.members.filter { it.classId == cls && it.status == Status.DELETED && it.kind == MemberKind.METHOD }.map { it.id }
+        assertEquals(2, gone.size)
+        val row = deletedRow(cls)
+        assertTrue(row in window.members && gone.none { it in window.members })
+        assertTrue("Folded, they are still there to review", service.progress.total >= 2 && service.reviewables.containsAll(gone))
+        service.openMenu(row, RelativePoint(JLabel(), Point(0, 0))) // It has none, and must not fail.
+
+        service.toggle(row)
+        assertTrue(window.members.containsAll(gone + row))
+        service.toggle(row)
+        assertTrue(gone.none { it in window.members })
+        service.reveal(gone.first())
+        assertTrue(window.members.containsAll(gone))
+        assertEquals(gone.first(), window.selected)
+        service.refresh()
+        settle("Not refreshed") { !service.stale }
+        assertTrue("A refresh keeps the row open", window.members.containsAll(gone))
+    }
+
+    fun `test going back warns only when the code changed since that map was read`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        fun openFrom(id: String) {
+            service.startFrom(id)
+            settle("No map from $id") { window.start == id }
+        }
+        val pay = "shop.payment.CardPayment#pay(long)"
+        val placeOrder = "shop.order.service.OrderService#placeOrder(OrderRequest)"
+
+        service.attach(window)
+        settle("No map of the changes") { window.start == null && window.methods.size == 16 }
+        assertFalse("Finding the repository is no change", service.stale)
+
+        // A commit moves what counts as a change, but not the code a map from a method shows.
+        openFrom(pay)
+        openFrom(placeOrder)
+        var noticed = false
+        project.messageBus.connect(testRootDisposable).subscribe(GitRepository.GIT_REPO_CHANGE, GitRepositoryChangeListener { noticed = true })
+        val commit = ProcessBuilder("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "Outside")
+            .directory(File(root.path)).start()
+        assertEquals(0, commit.waitFor())
+        VfsUtil.markDirtyAndRefresh(false, true, true, root.findChild(".git"))
+        PlatformTestUtil.waitWithEventsDispatching("The commit was not noticed", { noticed }, 10)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertFalse("The map from a method is still right", service.stale)
+        service.back()
+        assertEquals(pay, window.start)
+        assertFalse("So is the one before it", service.stale)
+        service.back()
+        assertNull(window.start)
+        assertTrue("The map of changes is not", service.stale)
+        service.refresh()
+        settle("Not refreshed after the commit") { !service.stale && window.methods.size < 16 }
+
+        // Two edits, and the first one already put the later map out of date.
+        openFrom(pay)
+        val document = FileDocumentManager.getInstance().getDocument(file("src/main/java/shop/payment/PaymentClient.java"))!!
+        fun edit() = WriteCommandAction.runWriteCommandAction(project) { document.insertString(0, "// edited\n") }
+        edit()
+        assertTrue(service.stale)
+        openFrom(placeOrder)
+        assertFalse("Read after the edit, which was saved first", service.stale)
+        edit()
+        edit()
+        service.back()
+        assertEquals(pay, window.start)
+        assertTrue("The code changed while the later map was open", service.stale)
+        service.back()
+        assertNull(window.start)
+        assertTrue(service.stale)
+        service.refresh()
+        // The files are saved just before the code is read, so from then on an edit can be missed.
+        PlatformTestUtil.waitWithEventsDispatching("Not saved", { !FileDocumentManager.getInstance().isDocumentUnsaved(document) }, 10)
+        edit()
+        settle("Not refreshed") { true }
+        assertTrue("An edit during a refresh is not lost", service.stale)
+        service.refresh()
+        settle("Not refreshed again") { !service.stale }
+    }
+
+    fun `test ticks follow the code from uncommitted to staged to committed, and an edit clears only its own`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        fun git(vararg arguments: String) = assertEquals(
+            0, ProcessBuilder(listOf("git", "-c", "user.name=Test", "-c", "user.email=test@example.com") + arguments).directory(File(root.path)).start().waitFor(),
+        )
+        service.attach(window)
+        settle("No map") { window.methods.size == 16 && service.model!!.flowsSearched }
+        val total = service.progress.total
+        assertEquals(0, service.progress.done)
+        // The nine changed members in uncommitted.json. No class declaration changed.
+        assertEquals(9, total)
+        assertFalse(service.hasChangedSince)
+
+        // Everything is ticked while it is uncommitted.
+        val all = reviewablesOf(service.model!!).map { it.id }
+        all.forEach(service::toggleReviewed)
+        assertEquals(total, service.progress.done)
+        assertEquals(0, service.progress.lookHardLeft)
+        assertEmpty(window.reviewed.filterValues { it == false }.keys)
+        assertNull("An unchanged method is not reviewed", window.reviewed["shop.payment.CardPayment#pay(long)"])
+
+        // A restart: what is saved is read into a new state.
+        val state = ReviewState.of(project)
+        val saved = serialize(state.state)!!
+        state.loadState(ReviewState.Values())
+        service.refresh()
+        settle("Not forgotten") { service.progress.done == 0 && service.model!!.flowsSearched }
+        state.loadState(saved.deserialize(ReviewState.Values::class.java))
+
+        git("add", "-A")
+        service.mapChanges(Scope.Staged)
+        settle("No staged map") { service.start == Start.Changes(Scope.Staged) && service.progress.total > 0 && service.model!!.flowsSearched }
+        assertEquals("Staging keeps every tick", total to total, service.progress.run { done to this.total })
+
+        git("commit", "-qm", "Reviewed")
+        service.mapChanges(Scope.Branch())
+        settle("No branch map") { service.start == Start.Changes(Scope.Branch()) && service.progress.total > 0 && service.model!!.flowsSearched }
+        val branch = service.model!!
+        // What was committed before the review is on this map too, and was never ticked.
+        val unticked = reviewablesOf(branch).map { it.id }.filter { service.reviewed(it) == false }
+        assertTrue(unticked.toString(), unticked.none { it in all && branch.members.any { m -> m.id == it && m.status != Status.DELETED } })
+        unticked.forEach(service::toggleReviewed)
+        assertEquals(service.progress.total, service.progress.done)
+
+        // A later edit to one method.
+        val cancel = "shop.order.service.OrderService#cancel(long)"
+        val file = file("src/main/java/shop/order/service/OrderService.java")
+        val document = FileDocumentManager.getInstance().getDocument(file)!!
+        val at = document.text.indexOf('{', document.text.indexOf("cancel(long")) + 1
+        WriteCommandAction.runWriteCommandAction(project) { document.insertString(at, " int extra = 1; ") }
+        service.refresh()
+        settle("The edit is not on the map: ${service.progress}") { service.model!!.flowsSearched && service.progress.run { done < this.total } }
+        assertEquals(listOf(cancel), reviewablesOf(service.model!!).map { it.id }.filter { service.reviewed(it) == false })
+        assertEquals(setOf(cancel), window.reviewed.filterValues { it == false }.keys)
+
+        val methods = window.methods
+        assertTrue(service.hasChangedSince)
+        service.showSinceLastReview(true)
+        assertTrue(cancel in window.methods)
+        assertTrue("Only that and what is around it", window.methods.size < methods.size)
+        assertTrue(service.projection!!.summary, "before your last review off" in service.projection!!.summary)
+        service.nextToReview()
+        assertEquals(cancel, window.selected)
+        service.toggleReviewed(cancel)
+        assertTrue("It does not vanish while it is being ticked", cancel in window.methods)
+        service.refresh()
+        settle("Not everything is shown again") { service.options.since == null && window.methods.size == methods.size }
+
+        // A map from the caret has nothing to tick.
+        service.startFrom(cancel)
+        settle("No map from the method") { window.start == cancel }
+        assertEquals(0, service.progress.total)
+        assertNull(window.reviewed[cancel])
+    }
+
+    fun `test explanations need consent, and another tool changes nothing else`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        val settings = ExplainSettings.get()
+        Disposer.register(testRootDisposable) { settings.turnOff(project) }
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) =
+            PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && !service.explainingNow && done() }, 30)
+
+        // With no tool chosen the map is complete, and no question is asked.
+        service.connect = { null }
+        service.confirm = { _, _ -> throw AssertionError("Nothing to ask") }
+        service.forgetExplanations()
+        service.attach(window)
+        settle("No map") { window.methods.size == 16 && service.model!!.flowsSearched }
+        assertFalse(service.explanationsOn)
+        assertEmpty(window.explained.values)
+
+        val sent = mutableListOf<String>()
+        val told = mutableListOf<Pair<String, String>>()
+        service.notify = { title, text -> told += title to text }
+        var fake = FakeProvider("good", sent)
+        service.connect = { Connection(fake, Tool("fake")) }
+        val arrows = window.arrows
+        val methods = service.unexplained.methods.map { it.id }.toSet()
+        val connections = service.unexplained.connections.map { "${it.from} -> ${it.to}" }.toSet()
+        assertTrue("Unchanged methods in view count too", "shop.payment.CardPayment#pay(long)" in methods)
+        assertTrue(connections.toString(), "shop.order.controller.OrderController#cancel(long) -> shop.order.service.OrderService#cancel(long)" in connections)
+        assertFalse("Nobody wrote this call", "shop.order.repository.OrderRepository#save(Order) -> shop.order.repository.JdbcOrderRepository#save(Order)" in connections)
+        assertTrue("Every connection is an arrow", window.arrows.containsAll(connections))
+
+        val previews = mutableListOf<Preview>()
+        service.confirm = { preview, first -> assertTrue(first); previews += preview; false }
+        service.explainView()
+        settle("Not asked") { previews.size == 1 }
+        assertEmpty("Nothing is sent without consent", sent)
+        assertEmpty("Saying no needs no notification", told)
+        assertFalse(service.explanationsOn)
+
+        // One click explains the view, and then there is nothing left to explain in it.
+        service.confirm = { preview, _ -> previews += preview; true }
+        service.explainView()
+        settle("The view is not explained") { service.unexplained.isEmpty }
+        assertEquals(previews.last().prompts, sent)
+        assertEquals(methods, window.explained.keys)
+        assertEquals(connections, window.explainedArrows)
+        assertEquals("AI explanation", window.explained.values.first().title)
+        assertEquals(arrows, window.arrows)
+        assertEquals("Explanations are ready", told.single().first)
+        assertTrue(told.single().second, told.single().second.startsWith("Explained ${methods.size} methods, ${connections.size} connections."))
+        val before = sent.size
+        service.explainView()
+        assertFalse(service.explainingNow)
+        assertEquals(before, sent.size)
+
+        // A flow is another view. Another tool: its own consent, the same map, prompts and checks. It also makes an id up.
+        fake = FakeProvider("invented", sent)
+        service.connect = { Connection(object : ExplanationProvider by fake { override val id = "other" }, Tool("other")) }
+        val post = service.model!!.flows.single { it.label == "POST /orders" }
+        service.chooseFlow(post.id)
+        settle("The flow is not shown") { post.steps.first() in window.methods }
+        assertEquals(post, service.unexplained.flow)
+        assertTrue(service.unexplained.methods.all { it.id in post.steps })
+        val drawn = window.arrows
+        service.explainView()
+        settle("The flow is not explained") { service.unexplained.isEmpty }
+        assertEquals("The other tool was asked about too", 3, previews.size)
+        assertEquals("Explains ${post.id}.", window.flowText)
+        assertNull(service.explainNote)
+        assertTrue(told.last().second, "the flow POST /orders" in told.last().second && "ignored" in told.last().second)
+        assertFalse(window.explained.keys.any { "Made" in it })
+        assertEquals(drawn, window.arrows)
+        assertTrue(sent.last { "### Flow" in it }.contains("Steps in order: OrderController.create()"))
+
+        // Changing the code puts the text out of date, and the view can be explained again.
+        val file = file("src/main/java/shop/order/service/OrderService.java")
+        val changed = "shop.order.service.OrderService#placeOrder(OrderRequest)"
+        assertFalse(changed in window.outOfDate)
+        WriteCommandAction.runWriteCommandAction(project) {
+            val document = FileDocumentManager.getInstance().getDocument(file)!!
+            document.insertString(document.text.indexOf("reserve(line)"), "/* later */ ")
+        }
+        service.refresh()
+        settle("Not out of date") { changed in window.outOfDate && !service.unexplained.isEmpty }
+        val old = sent.size
+        WriteCommandAction.runWriteCommandAction(project) {
+            val document = FileDocumentManager.getInstance().getDocument(file)!!
+            document.insertString(document.text.indexOf("reserve(line)"), "/* later still */ ")
+        }
+        service.explainView()
+        settle("Code that is not on the map must not be sent") { service.explainNote != null }
+        assertEquals(old, sent.size)
+        assertEquals("With the window closed, a failure is told too", "The code was not explained", told.last().first)
+
+        // What may not be sent is counted, and does not keep the button on.
+        service.refresh()
+        settle("Not refreshed") { !service.stale && !service.unexplained.isEmpty }
+        ExplainSettings.get().state.excludes = "OrderService.java"
+        try {
+            service.explainView()
+            settle("Excluded code is not counted") { service.unexplained.isEmpty }
+            assertTrue(told.last().second, "left out" in told.last().second)
+            assertTrue(service.unexplained.leftOut > 0)
+            assertFalse(sent.drop(old).any { "later" in it })
+        } finally {
+            ExplainSettings.get().state.excludes = ""
+        }
+
+        // The task goes the same way, but is shown every time, and covers the change and nothing else.
+        val earlier = sent.size
+        val asks = mutableListOf<Preview>()
+        service.askTask = { _, _ -> "Let customers cancel" }
+        service.confirm = { preview, first -> assertFalse(first); asks += preview; false }
+        service.compareWithTask()
+        settle("Not asked about the task") { asks.size == 1 }
+        assertEquals("Nothing is sent without a yes", earlier, sent.size)
+        service.confirm = { preview, _ -> asks += preview; true }
+        service.compareWithTask()
+        settle("Not compared") { service.taskResult != null }
+        assertEquals(asks.last().prompts, sent.drop(earlier))
+        val result = service.taskResult!!
+        assertEquals("Let customers cancel", result.compared.askedNotFound.single().quote)
+        assertEquals(reviewablesOf(service.model!!).map { it.id }.toSet(), result.compared.foundNotAsked.map { it.id }.toSet())
+        assertFalse("Unchanged files are not sent", "CardPayment.java" in sent.last())
+        assertTrue("What was deleted is", "-class LegacyExport" in sent.last())
+        assertTrue(told.last().second, "${service.progress.total} found, not asked for" in told.last().second)
+        assertFalse(service.isOutOfDate(result))
+
+        service.turnExplanationsOff()
+        assertEmpty(window.explained.values)
+        assertFalse(service.explanationsOn)
+    }
+
+    fun `test the code to explain is the version on the map`() {
+        val id = "shop.order.service.OrderService#cancel(long)"
+        val staged = openChanges(Scope.Staged)
+        val working = openChanges(Scope.Uncommitted)
+        for (map in listOf(staged, working)) {
+            for (member in map.model.members.filter { it.status != Status.DELETED }) {
+                val source = background { map.sourceOf(member.id) }
+                assertEquals(member.id, member.contentHash, source?.hash)
+                assertFalse(member.id, source!!.code.isBlank())
+            }
+            assertNull(background { map.sourceOf("shop.Made#up()") })
+        }
+        val source = background { staged.sourceOf(id) }!!
+        assertTrue(source.code, source.code.lines().last() == "}")
+        assertTrue(source.calls.toString(), source.calls.any { it.label.startsWith("OrderRepository.") })
+    }
+
+    private class Window : DiffMapListener {
+        var explained = emptyMap<String, PictureExplanation>()
+        var arrows = emptySet<String>()
+        var explainedArrows = emptySet<String>()
+        var flowText: String? = null
+        val outOfDate get() = explained.filterValues { "Out of date" in it.title }.keys
+        var reviewed = emptyMap<String, Boolean?>()
+        var members = emptySet<String>()
+        var methods = emptySet<String>()
+        var start: String? = null
+        var picture: Picture? = null
+        var note: String? = null
+        var selected: String? = null
+        override fun mapChanged(projection: Projection, fresh: Boolean) {
+            picture = projection.picture
+            note = projection.flowNote
+            members = projection.picture.members.map { it.id }.toSet()
+            reviewed = projection.picture.members.associate { it.id to it.reviewed }
+            explained = projection.picture.members.mapNotNull { m -> m.explanation?.let { m.id to it } }.toMap()
+            arrows = projection.picture.edges.map { it.id }.toSet()
+            explainedArrows = projection.picture.edges.filter { it.explanation != null }.map { it.id }.toSet()
+            flowText = projection.picture.flow?.explanation?.text
+            methods = projection.picture.members.filter { ')' in it.id }.map { it.id }.toSet()
+            start = projection.picture.members.firstOrNull { m -> m.tags.any { it.text == "Start" } }?.id
+        }
+        override fun select(id: String) { selected = id }
+        override fun messageShown(text: String) = Unit
+        override fun stateChanged() = Unit
+    }
+
+    fun `test a map grows one step at a time`() {
+        val map = openAt("src/main/java/shop/order/repository/JdbcOrderRepository.java", "jdbc.update")
+        val cancel = "shop.order.service.OrderService#cancel(long)"
+        assertFalse(map.model.members.any { it.id.endsWith("cancelOldest()") })
+        background { map.addCallers(cancel) }
+        assertTrue(map.model.members.any { it.id.endsWith("cancelOldest()") })
+        assertTrue(map.model.members.single { it.id == cancel }.callersShown)
+        assertFalse(map.model.members.any { it.id.endsWith("setStatus(OrderStatus)") })
+        background { map.addCallees(cancel) }
+        assertTrue(map.model.members.any { it.id.endsWith("setStatus(OrderStatus)") })
+        assertEquals("nothing is added twice", map.model.members.size, map.model.members.distinctBy { it.id }.size)
+    }
+
+    fun `test several implementations are added when asked`() {
+        val map = openAt("src/main/java/shop/order/service/OrderService.java", "validate(request);")
+        val pay = "shop.payment.PaymentMethod#pay(long)"
+        assertEmpty(map.model.edges.filter { it.from == pay })
+        background { map.addImplementations(pay) }
+        assertEquals(3, map.model.edges.count { it.from == pay && it.certainty == Certainty.POSSIBLE })
+    }
+
+    fun `test one of many callers can be listed and added`() {
+        val map = openAt("src/main/java/shop/common/Text.java", "return value")
+        val callers = background { map.listCallers(map.model.start!!) }
+        assertEquals(13, callers.size)
+        val email = callers.single { it.label == "CustomerForm.email(String)" }
+        background { map.addCaller(map.model.start!!, email.id) }
+        assertEquals(listOf(email.id), map.model.edges.map { it.from })
+    }
+
+    fun `test every changed member can be located`() {
+        val map = openChanges(Scope.Uncommitted)
+        for (member in map.model.members.filter { it.status == Status.CHANGED || it.status == Status.NEW }) {
+            val location = background { map.locate(member.id) }!!
+            assertEquals(map.model.classes.single { it.id == member.classId }.fileId, VfsUtil.getRelativePath(location.file, root))
+            assertTrue(member.id, VfsUtil.loadText(location.file).startsWith(member.signature.substringBefore('(').substringBefore(':').substringBefore(' '), location.offset))
+        }
+        assertNull(background { map.locate("shop.order.LegacyExport#export(Order)") })
+    }
+
+    // Worked out by hand from the sample's source, before the flow code was written.
+
+    fun `test the branch shows POST orders with its steps in source order`() {
+        val map = openChanges(Scope.Branch())
+        background { map.findFlows() }
+        val flow = map.model.flows.single { it.label == "POST /orders" }
+        assertEquals(
+            listOf(
+                "OrderController#create(OrderRequest)", "OrderService#placeOrder(OrderRequest)", "OrderService#validate(OrderRequest)",
+                "PriceCalculator#total(List<OrderLine>, int)", "OrderRepository#save(Order)", "JdbcOrderRepository#save(Order)",
+                "PaymentMethods#forType(String, long)", "PaymentMethod#pay(long)", "CardPayment#pay(long)", "PaymentClient#send(String, long)",
+                "OrderService#reserve(OrderLine)", "Reservation#hold(int)",
+            ),
+            steps(flow),
+        )
+        assertEquals("lambda", flow.conditions["shop.order.service.OrderService#reserve(OrderLine)"])
+        assertNull(flow.conditions["shop.order.service.OrderService#validate(OrderRequest)"])
+    }
+
+    fun `test flows of the uncommitted changes`() {
+        val map = openChanges(Scope.Uncommitted)
+        assertFalse(map.model.flowsSearched)
+        val before = map.model
+        background { map.findFlows() }
+        assertTrue(map.model.flowsSearched)
+        assertTrue(map.model.flowsComplete)
+        assertEquals("Finding flows adds nothing to the map", before.members.map { it.id }, map.model.members.map { it.id })
+        assertEquals(
+            setOf("POST /orders", "DELETE /orders/{id}", "Scheduled: StaleOrderJob.cancelOldest()", "ReceiptSender.receipt()", "ReceiptSender.plugin()"),
+            map.model.flows.map { it.label }.toSet(),
+        )
+        val counts = map.model.flows.map { it.lookHard }
+        assertEquals("Look-hard flows come first", counts.sortedDescending(), counts)
+
+        // create() is two calls away from the change, so it joins the map only when its flow is chosen.
+        val create = "shop.order.controller.OrderController#create(OrderRequest)"
+        assertFalse(map.model.members.any { it.id == create })
+        val flow = map.model.flows.single { it.label == "POST /orders" }
+        // The unchanged calls beside the change are steps too, or the flow would look complete when it is not.
+        assertEquals(
+            listOf("create", "placeOrder", "validate", "total", "save", "save", "forType", "pay", "pay", "send", "reserve"),
+            flow.steps.map { it.substringAfter('#').substringBefore('(') },
+        )
+        assertEquals("total(List), hold and the pay of a wallet and a transfer", 4, flow.notFollowed)
+        background { map.showFlow(flow.id) }
+        val shown = map.model.members.map { it.id }.toSet()
+        assertTrue(shown.containsAll(map.model.flows.single { it.id == flow.id }.steps))
+        assertTrue(map.model.edges.any { it.from == create && it.to.endsWith("placeOrder(OrderRequest)") })
+    }
+
+    fun `test flows from the caret are searched when asked`() {
+        val map = openAt("src/main/java/shop/order/repository/JdbcOrderRepository.java", "jdbc.update")
+        assertEmpty(map.model.flows)
+        background { map.findFlows() }
+        assertEquals(
+            setOf("POST /orders", "DELETE /orders/{id}", "Scheduled: StaleOrderJob.cancelOldest()"), map.model.flows.map { it.label }.toSet(),
+        )
+    }
+
+    fun `test a method nothing reaches is its own flow`() {
+        val map = openAt("src/main/java/shop/catalog/Catalog.java", "return category")
+        background { map.findFlows() }
+        assertEquals(listOf("Catalog.isDeep()"), map.model.flows.map { it.label })
+        assertEquals(listOf("Catalog#isDeep(Category)", "Category#depth()"), steps(map.model.flows.single()))
+    }
+
+    fun `test where to look hard in the uncommitted changes`() {
+        val map = openChanges(Scope.Uncommitted)
+        background { map.findFlows() }
+        fun reasons(id: String) = map.model.members.single { it.id == "shop.$id" }.attention?.reasons.orEmpty()
+        val untested = "No test found calling this"
+        assertEquals(listOf("Writes to database"), reasons("order.repository.JdbcOrderRepository#save(Order)"))
+        assertEmpty(reasons("order.repository.JdbcOrderRepository#find(long)"))
+        assertEquals(listOf("Access rule changed", untested), reasons("order.controller.OrderController#cancel(long)"))
+        assertEquals(listOf("Method deleted"), reasons("order.LegacyExport#export(Order)"))
+        assertEquals("placesAnOrder() reaches both", listOf("Validation removed"), reasons("order.service.OrderService#validate(OrderRequest)"))
+        assertEquals(listOf("Empty catch block", "Calls over HTTP"), reasons("payment.PaymentClient#send(String, long)"))
+        assertEquals(listOf(untested), reasons("notification.ReceiptSender#receipt(Order)"))
+        assertEmpty("Existing code is not blamed for missing tests", reasons("notification.StaleOrderJob#cancelOldest()"))
+    }
+
+    fun `test a changed public signature`() {
+        val map = openChanges(Scope.Branch(includeUncommitted = false))
+        val reasons = map.model.members.single { it.id == "shop.payment.PaymentMethods#forType(String, long)" }.attention!!.reasons
+        assertEquals(listOf("Public signature changed"), reasons)
+    }
+
+    fun `test layers come from Spring annotations`() {
+        val layers = changes(Scope.Branch()).files.associate { it.name to it.layer }
+        assertEquals("Controller", layers["OrderController.java"])
+        assertEquals("Service", layers["OrderService.java"])
+        assertEquals("Repository", layers["JdbcOrderRepository.java"])
+        assertNull("A plain interface has no annotation, so nothing is guessed", layers["OrderRepository.java"])
+        assertNull(layers["PaymentMethods.java"])
+    }
+
+    private fun steps(flow: MapFlow) = flow.steps.map { it.substringBefore('#').substringAfterLast('.') + "#" + it.substringAfter('#') }
+
+    fun `test files written outside the IDE are read again`() {
+        val file = file("src/main/java/shop/payment/PaymentClient.java")
+        val text = VfsUtil.loadText(file)
+        File(file.path).writeText(text.replaceFirst("void send(", "void added() {}\n\n    void send("))
+        assertTrue(changes(Scope.Uncommitted).members.any { it.id == "shop.payment.PaymentClient#added()" })
+    }
+
+    fun `test method references carry their context`() {
+        val model = mapAt("src/main/java/shop/order/service/OrderService.java", "this::lineTotal")
+        val edge = model.edges.single { it.from == model.start && it.to.endsWith("lineTotal(OrderLine)") }
+        assertEquals("method reference", edge.context)
+    }
+
+    fun `test the sample arranged by layer`() {
+        val model = changes(Scope.Uncommitted)
+        assertEquals(listOf("changed title(long)"), model.members.filter { it.status != Status.EXISTING }.map { "${name(it.status)} ${it.signature}" })
+        val calls = model.edges.filter { it.kind == EdgeKind.CALLS }.map { "${it.from} -> ${it.to}".replace("library.", "") }
+        assertEquals(
+            listOf(
+                "controller.BookController#show(long) -> service.BookService#title(long)",
+                "service.BookService#title(long) -> repository.BookRepository#load(long)",
+            ),
+            calls.sorted(),
+        )
+    }
+
+    fun `test a caller search that stops at its limit says so`() {
+        val file = file("src/main/java/shop/common/Text.java")
+        val offset = VfsUtil.loadText(file).indexOf("return value")
+        val search = ReadAction.nonBlocking<CallerSearch> {
+            val clean = enclosingMember(PsiManager.getInstance(project).findFile(file)!!.findElementAt(offset)!!)!!
+            findCallers(clean, GlobalSearchScope.projectScope(project), limit = 5) { true }
+        }.inSmartMode(project).submit(AppExecutorUtil.getAppExecutorService())
+        val result = PlatformTestUtil.waitForFuture(search, 60_000)
+        assertFalse(result.complete)
+        assertEquals(5, result.callers.size)
+    }
+
+    fun `test methods searched together have the same callers as each on its own`() {
+        val scope = GlobalSearchScope.projectScope(project)
+        fun describe(search: CallerSearch) = Triple(search.callers.map { it.id }.toSet(), search.viaParent, search.complete)
+        val compared = ReadAction.nonBlocking<Int> {
+            val classes = FileTypeIndex.getFiles(JavaFileType.INSTANCE, scope).flatMap { classesIn(PsiManager.getInstance(project).findFile(it) as PsiJavaFile) }
+            val methods = classes.flatMap(::membersOf).filter { it.kind == MemberKind.METHOD && it.elements.size == 1 }
+            for (group in methods.groupBy { (it.elements.single() as PsiMethod).name }.values) {
+                val together = findCallersTogether(group.map { it.elements.single() as PsiMethod }, project, scope, limit = 500) { it.containingFile.virtualFile in scope }
+                val alone = group.map { findCallers(it, scope, limit = 500) { element -> element.containingFile.virtualFile in scope } }
+                assertEquals(group.map { it.id }.toString(), alone.map(::describe), together!!.map(::describe))
+            }
+            val busy = methods.single { it.id == "shop.common.Text#clean(String)" }
+            assertNull(findCallersTogether(listOf(busy.elements.single() as PsiMethod), project, scope, limit = 5) { true })
+            methods.size
+        }.inSmartMode(project).submit(AppExecutorUtil.getAppExecutorService())
+        assertTrue(PlatformTestUtil.waitForFuture(compared, 60_000) > 20)
+    }
+
+    fun `test analysis can be cancelled`() {
+        // Far more work than fits in the time limit, so it only ends if cancelling works.
+        val started = CompletableDeferred<Unit>()
+        val job = CoroutineScope(Dispatchers.Default).async {
+            val read = git.read(Scope.Branch(), analyzer::handles)
+            started.complete(Unit)
+            repeat(1_000) { analyzer.mapChanges(read) }
+        }
+        background { started.await() }
+        background { withTimeout(5_000) { job.cancelAndJoin() } }
+        assertTrue(job.isCancelled)
+    }
+
+    private fun file(path: String) = root.findFileByRelativePath(path)!!
+
+    private fun mapAt(path: String, text: String) = openAt(path, text).model
+
+    private fun openAt(path: String, text: String): DiffMap {
+        val file = file(path)
+        val offset = VfsUtil.loadText(file).indexOf(text)
+        return background { analyzer.mapFromCaret(file, offset, git.read(Scope.Uncommitted, analyzer::handles)) }
+    }
+
+    private fun changes(scope: Scope) = openChanges(scope).model
+
+    private fun openChanges(scope: Scope) = background { analyzer.mapChanges(git.read(scope, analyzer::handles)) }
+
+    private fun check(name: String, model: MapModel) {
+        val expected = File(System.getProperty("diffmap.testData"), "expected/$name.json").readText()
+        // The box of a file starts with the folder it is in, which is a temporary one here.
+        assertEquals(expected.trim(), describe(model).replace("file:${root.name}/", "file:"))
+    }
+
+    private fun open(sample: String) {
+        val folder = FileUtil.createTempDirectory("diffmap", sample, true).canonicalFile
+        val build = ProcessBuilder("sh", File(System.getProperty("diffmap.samples"), "build.sh").path, sample, folder.path)
+            .redirectErrorStream(true).start()
+        val output = build.inputStream.bufferedReader().readText()
+        assertEquals(output, 0, build.waitFor())
+
+        root = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(folder)!!
+        VfsUtil.markDirtyAndRefresh(false, true, true, root)
+        PsiTestUtil.addContentRoot(module, root)
+        for (language in listOf("java", "kotlin", "groovy")) {
+            root.findFileByRelativePath("src/main/$language")?.let { PsiTestUtil.addSourceRoot(module, it) }
+            root.findFileByRelativePath("src/test/$language")?.let { PsiTestUtil.addSourceRoot(module, it, true) }
+        }
+        val home = System.getProperty("java.home")
+        VfsRootAccess.allowRootAccess(testRootDisposable, home)
+        val jdk = JavaSdk.getInstance().createJdk("test", home, false)
+        WriteAction.runAndWait<Throwable> { ProjectJdkTable.getInstance().addJdk(jdk, testRootDisposable) }
+        ModuleRootModificationUtil.setModuleSdk(module, jdk)
+        if (root.findFileByRelativePath("src/main/kotlin") != null) {
+            // The IDE's own copy of Kotlin's standard library.
+            val library = PathManager.getJarPathForClass(Unit::class.java)!!
+            VfsRootAccess.allowRootAccess(testRootDisposable, library)
+            ModuleRootModificationUtil.addModuleLibrary(module, VfsUtil.getUrlForLibraryRoot(File(library)))
+        }
+        if (root.findFileByRelativePath("src/main/groovy") != null) {
+            // The IDE's own copy of Groovy.
+            val library = PathManager.getJarPathForClass(Class.forName("groovy.lang.GroovyObject"))!!
+            VfsRootAccess.allowRootAccess(testRootDisposable, library)
+            ModuleRootModificationUtil.addModuleLibrary(module, VfsUtil.getUrlForLibraryRoot(File(library)))
+        }
+        git = GitChangeReader(project, root)
+    }
+
+    /** Runs off the interface thread, as the plugin does, while that thread stays free. */
+    private fun <T> background(action: suspend () -> T): T = PlatformTestUtil.waitForFuture(
+        CoroutineScope(Dispatchers.Default).async { action() }.asCompletableFuture(), 120_000,
+    )
+
+    private fun describe(model: MapModel): String {
+        fun String.quoted() = "\"" + replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        fun list(name: String, lines: List<String>) =
+            if (lines.isEmpty()) "  \"$name\": []" else lines.sorted().joinToString(",\n", "  \"$name\": [\n", "\n  ]") { "    " + it.quoted() }
+
+        val files = model.files.map { "${it.path}: ${name(it.status)}" + (if (it.alsoUnstaged) ", also unstaged" else "") + if (it.test) ", test" else "" }
+        val classes = model.classes.map { "${it.id}: ${name(it.kind)}, ${name(it.status)}" + it.parentClassId?.let { p -> ", in $p" }.orEmpty() }
+        val members = model.members.map {
+            buildString {
+                append(name(it.kind)).append(' ').append(it.id)
+                if (it.kind == MemberKind.FIELD || it.kind == MemberKind.PROPERTY) append(" [${it.signature}]")
+                append(": ").append(name(it.status))
+                it.renamedFrom?.let { old -> append(", renamed from $old") }
+                it.callerCount?.let { n -> append(", $n callers") }
+                if (it.implementationCount > 0) append(", ${it.implementationCount} implementations")
+                if (it.libraryCalls.isNotEmpty()) append(", library " + it.libraryCalls.joinToString(" + "))
+            }
+        }
+        val edges = model.edges.map {
+            val notes = listOfNotNull("possible".takeIf { _ -> it.certainty == Certainty.POSSIBLE }, it.context)
+            "${name(it.kind)} ${it.from} -> ${it.to}: " +
+                (listOf(it.order.toString()) + notes + (listOf("lines") + it.callSites.map { s -> s.line }).joinToString(" ")).joinToString(", ")
+        }
+        val unresolved = model.unresolved.map { "${it.from}: ${it.text}, line ${it.line}" }
+        return listOf(
+            "  \"start\": " + (model.start?.quoted() ?: "null"),
+            list("files", files), list("classes", classes), list("members", members), list("edges", edges), list("unresolved", unresolved),
+        ).joinToString(",\n", "{\n", "\n}")
+    }
+
+    private fun name(value: Enum<*>) = value.name.lowercase()
+}

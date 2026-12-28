@@ -3,7 +3,7 @@ using System.Linq;
 using JetBrains.ReSharper.Psi.CSharp.Tree;
 using JetBrains.ReSharper.Psi.Tree;
 
-namespace CodeMap.CSharp;
+namespace DiffMap.CSharp;
 
 /// <summary>
 /// A route that is written as a call, such as `app.MapGet("/orders", (Orders all) => all.List())`. It is a row of its own,

@@ -18,7 +18,7 @@ using JetBrains.ReSharper.Psi.Util;
 using JetBrains.Text;
 using JetBrains.Util;
 
-namespace CodeMap.CSharp;
+namespace DiffMap.CSharp;
 
 /// <summary>One C# file in one version. The working version comes from a project, an old one only from its text.</summary>
 public class CodeFile(string path, ICSharpFile tree, IPsiSourceFile? source)
@@ -220,14 +220,14 @@ public class CodeMember(CodeClass owner, ITreeNode node, string kind, string key
   public string Name => Route != null ? Signature : Signature.Split('(')[0].TrimEnd();
 
   /// <summary>A route is a row of its own, so it is not part of the method it is written in.</summary>
-  public bool LeavesOut(ITreeNode it) => it != node && owner.File.MayHaveRoutes && CodeMap.CSharp.Route.IsRow(it);
+  public bool LeavesOut(ITreeNode it) => it != node && owner.File.MayHaveRoutes && DiffMap.CSharp.Route.IsRow(it);
 
   /// <summary>Everything in it, in the order it is written.</summary>
-  public IEnumerable<ITreeNode> Inside => CodeMap.CSharp.Code.Within(Whole, LeavesOut);
+  public IEnumerable<ITreeNode> Inside => DiffMap.CSharp.Code.Within(Whole, LeavesOut);
 
   /// <summary>The routes written in it, as rows.</summary>
-  public IEnumerable<CodeMember> Routes => CodeMap.CSharp.Code.Within(node).Where(it => it != node)
-    .Select(it => CodeMap.CSharp.Route.Of(it) is { } route ? new CodeMember(owner, it, "method", route.Label) { Route = route } : null).OfType<CodeMember>();
+  public IEnumerable<CodeMember> Routes => DiffMap.CSharp.Code.Within(node).Where(it => it != node)
+    .Select(it => DiffMap.CSharp.Route.Of(it) is { } route ? new CodeMember(owner, it, "method", route.Label) { Route = route } : null).OfType<CodeMember>();
 
   public string Code => Whole.GetText().Trim();
   public string Hash => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\0', Tokens))), 0, 8).ToLowerInvariant();

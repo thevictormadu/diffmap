@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 using JetBrains.ReSharper.Psi.CSharp.Tree;
 using JetBrains.ReSharper.Psi.Tree;
 
-namespace CodeMap.CSharp;
+namespace DiffMap.CSharp;
 
 /// <summary>
 /// What the rules that compare two versions need to know about each. They only go by what is written, because nothing in an

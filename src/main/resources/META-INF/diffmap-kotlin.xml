@@ -1,0 +1,5 @@
+<idea-plugin>
+  <extensions defaultExtensionNs="dev.diffmap">
+    <language implementation="dev.diffmap.analysis.KotlinAnalyzer"/>
+  </extensions>
+</idea-plugin>

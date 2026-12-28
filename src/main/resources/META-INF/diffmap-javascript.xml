@@ -1,0 +1,5 @@
+<idea-plugin>
+  <extensions defaultExtensionNs="dev.diffmap">
+    <language id="javascript" implementation="dev.diffmap.analysis.JsAnalyzer" order="last, after groovy"/>
+  </extensions>
+</idea-plugin>

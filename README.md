@@ -1,9 +1,9 @@
-# Code Map
+# DiffMap
 
 An IntelliJ IDEA plugin that draws your Java, Kotlin, Groovy, JavaScript, TypeScript, Python and C# changes, or the method under the caret, as a map you can click.
 It shows what changed, what calls it, what it calls, and where to look hard.
 
-![The Code Map window](docs/phase-3/window-light.png)
+![The DiffMap window](docs/phase-3/window-light.png)
 
 ## Install
 
@@ -13,7 +13,7 @@ You need IntelliJ IDEA 2025.3.1 or later, with its own Java, Git and browser plu
 2. In the IDE, open **Settings > Plugins**, click the gear icon and choose **Install Plugin from Disk**.
 3. Choose the ZIP in `build/distributions`, then restart if the IDE asks.
 
-If you installed a copy from before 27 December 2026, uninstall it first. The plugin’s ID has changed, so the IDE sees the new one as a different plugin. Your settings and review ticks are kept.
+If you have Code Map, as DiffMap was called before, uninstall it first. The IDE sees DiffMap as a different plugin. Your AI settings and review ticks are kept. A shortcut you chose for it has to be set again.
 
 ## Use
 
@@ -45,7 +45,7 @@ A circled I marks an interface and a circled A an abstract class. A solid arrow 
 These are off until you turn them on. **Explain with AI** uses a command-line tool you already have, with your own sign-in.
 
 - Before anything is sent for the first time, you see exactly what it is and have to agree.
-- Paths you exclude under **Settings > Tools > Code Map** are never sent. The list starts empty, so fill it in first.
+- Paths you exclude under **Settings > Tools > DiffMap** are never sent. The list starts empty, so fill it in first.
 - Obvious secrets are masked, but not every kind can be recognised.
 - AI text is always labelled, can be wrong, and never adds or changes an arrow.
 
@@ -83,4 +83,4 @@ To try it in an IDE of your own, with separate settings:
 ./gradlew runLocalIde -PlocalIde="/Applications/IntelliJ IDEA.app"
 ```
 
-The plugin bundles [elkjs](https://github.com/kieler/elkjs) for layout. Code Map itself has no licence yet.
+The plugin bundles [elkjs](https://github.com/kieler/elkjs) for layout. DiffMap itself has no licence yet.

@@ -1,5 +1,5 @@
 // Builds one self-contained page: everything is inline and its policy blocks every network request.
-//   node build.mjs --out <dir>   writes <dir>/codemap/map.html
+//   node build.mjs --out <dir>   writes <dir>/diffmap/map.html
 //   node build.mjs --tests       bundles the tests into build/tests
 import { build } from 'esbuild';
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -18,7 +18,7 @@ if (process.argv.includes('--tests')) {
   });
 } else {
   const outArg = process.argv.indexOf('--out');
-  const out = join(outArg > 0 ? process.argv[outArg + 1] : join(here, 'build/page'), 'codemap');
+  const out = join(outArg > 0 ? process.argv[outArg + 1] : join(here, 'build/page'), 'diffmap');
   const bundle = await build({
     ...common, entryPoints: ['src/main.ts'], write: false, minify: true,
     platform: 'browser', format: 'iife', target: 'chrome120', legalComments: 'inline',

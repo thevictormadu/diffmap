@@ -477,7 +477,7 @@ map.addEventListener('wheel', (event) => {
 }, { passive: false });
 
 /** The plugin calls `connect` once the page has loaded, then talks through `receive`. */
-const codeMap = {
+const diffMap = {
   connect(post: (text: string) => void): void {
     send = (message) => post(JSON.stringify(message));
     send({ type: 'ready' });
@@ -492,4 +492,4 @@ const codeMap = {
     }
   },
 };
-Object.assign(window, { codeMap });
+Object.assign(window, { diffMap });

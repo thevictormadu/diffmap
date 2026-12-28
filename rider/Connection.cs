@@ -18,22 +18,22 @@ using JetBrains.ReSharper.Psi;
 using JetBrains.ReSharper.Psi.Caches;
 using JetBrains.Serialization;
 
-namespace CodeMap.CSharp;
+namespace DiffMap.CSharp;
 
 [ZoneMarker]
 public class ZoneMarker : IRequire<JetBrains.ReSharper.Psi.CSharp.ILanguageCSharpZone>;
 
 /// <summary>
-/// One question from the IDE half and its answer, both as JSON. Its twin is CodeMapModel.kt, and the hash must be the same in both.
+/// One question from the IDE half and its answer, both as JSON. Its twin is DiffMapModel.kt, and the hash must be the same in both.
 /// Raise it when the questions change, so that two halves that do not belong together never connect.
 /// </summary>
-public class CodeMapModel : RdExtBase
+public class DiffMapModel : RdExtBase
 {
   public readonly RdCall<string, string> Ask = new(ReadText, Serializers.WriteString, ReadText, Serializers.WriteString);
 
   private static string ReadText(SerializationCtx context, UnsafeReader reader) => Serializers.ReadString(context, reader) ?? "";
 
-  public CodeMapModel() => BindableChildren.Add(new KeyValuePair<string, object>("ask", Ask));
+  public DiffMapModel() => BindableChildren.Add(new KeyValuePair<string, object>("ask", Ask));
 
   protected override long SerializationHash => 2;
   protected override Action<ISerializers> Register => _ => { };
@@ -47,7 +47,7 @@ public class Connection
   public Connection(Lifetime lifetime, ISolution solution, ISolutionLoadTasksScheduler loading, IPsiServices services, IPsiCachesState caches)
   {
     if (!solution.HasProtocolSolution()) return;
-    var model = solution.GetProtocolSolution().GetOrCreateExtension("codeMapModel", () => new CodeMapModel());
+    var model = solution.GetProtocolSolution().GetOrCreateExtension("diffMapModel", () => new DiffMapModel());
     model.Ask.SetAsync(async (life, question) =>
     {
       try
@@ -64,7 +64,7 @@ public class Connection
       }
       catch (Exception e) when (!IsCancelled(e))
       {
-        Logger.Warn(e, "Code Map could not answer");
+        Logger.Warn(e, "DiffMap could not answer");
         return Answers.Failed(e);
       }
     });

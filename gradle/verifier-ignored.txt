@@ -1,1 +1,1 @@
-codemap.change-map:Package 'com\.intellij\.dvcs\.repo' is not found.*
+dev.diffmap:Package 'com\.intellij\.dvcs\.repo' is not found.*
