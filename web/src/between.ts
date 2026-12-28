@@ -9,6 +9,8 @@ import type { PictureEdge } from './picture';
  */
 
 const LANE = 9;
+/** With many groups the lanes move closer together, so that they never take much more room than this from the map. */
+const LANES = 90;
 /** From one line to the next at the side of a group. The number above a line has to fit. */
 const APART = 16;
 /** From the top of a group to its first line. */
@@ -36,10 +38,11 @@ export function layoutBetween(groups: PlacedGroup[], edges: PictureEdge[], lanes
     lanes[lane]!.push(s);
     laneOf.set(s.id, lane);
   }
+  const apart = Math.min(LANE, LANES / lanes.length);
   const widest = Math.max(...groups.map((g) => g.x + g.width));
   const room = Math.max(...edges.map((e) => measure(callsOf(e.count)))) + 2 * LABEL_GAP;
   const first = Math.max(lanesEnd + LANE, widest + room);
-  const laneX = (id: string) => first + laneOf.get(id)! * LANE;
+  const laneX = (id: string) => first + laneOf.get(id)! * apart;
 
   // What comes from above arrives above what leaves, and what comes from below arrives below it.
   const leaves = new Map<string, number>();
@@ -65,5 +68,5 @@ export function layoutBetween(groups: PlacedGroup[], edges: PictureEdge[], lanes
     const own = placed.filter((p) => p.edge.from === id);
     joinsOf(own.map((p) => p.points)).forEach((joins, i) => own[i]!.joins.push(...joins));
   }
-  return { placed, right: first + (lanes.length - 1) * LANE };
+  return { placed, right: first + (lanes.length - 1) * apart };
 }

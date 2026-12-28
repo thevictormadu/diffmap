@@ -175,5 +175,37 @@ class WalkTest {
     }
 
     @Test
+    fun `looking ahead makes the next press quick, and changes nothing`() {
+        val code = Code("a:x", "x:", "y:z", "z:").apply { runs["x"] = Runs(false, listOf("y", "z"), 0, 0) }
+        val walk = code.from("a")
+        assertEquals(listOf(listOf("a")), runBlocking { walk.lookAhead() }.map { it.path })
+        assertEquals("a", walk.presses())
+        assertFalse(walk.canGoBack)
+        var asked = code.asked
+        assertEquals("a ?", walk.presses("next"))
+        assertEquals("the press asked for nothing more", asked, code.asked)
+        assertEquals("each option", listOf(listOf("a", "y"), listOf("a", "z")), runBlocking { walk.lookAhead() }.map { it.path })
+        asked = code.asked
+        assertEquals("a > y", walk.presses("y"))
+        assertEquals(asked, code.asked)
+        assertEquals("a (back in a) end", walk.presses("next", "next", "next"))
+        assertEquals(emptyList<Stop>(), runBlocking { walk.lookAhead() })
+    }
+
+    @Test
+    fun `presses that were not shown are undone`() {
+        val walk = Code("a:b", "b:c", "c:").from("a")
+        assertEquals("a > b", walk.presses("next"))
+        runBlocking { walk.attempt { next() } }
+        assertEquals("a > b", walk.presses())
+        runCatching { runBlocking { walk.attempt { back(); throw CancellationException() } } }
+        assertEquals("a > b", walk.presses())
+        assertTrue(walk.canGoBack)
+        runCatching { runBlocking { walk.attempt { keep -> next(); keep(); throw CancellationException() } } }
+        assertEquals("what is on the screen stays", "a > b > c", walk.presses())
+        assertEquals("a", walk.presses("back", "back"))
+    }
+
+    @Test
     fun `there is no walk from what is gone`() = assertNull(runBlocking { Walk.from("a", Code()) { true } })
 }

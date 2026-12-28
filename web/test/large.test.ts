@@ -93,6 +93,15 @@ test('opening a file on a large map moves no other file to another column', asyn
   assert.ok(before.calls.some((c) => c.id === 'f9' && c.out === 4 && c.into === 4));
 });
 
+test('a map that is drawn again is the same as one drawn for the first time', async () => {
+  const picture = pictureOf(fanMap());
+  const first = await layoutMap(picture, measure);
+  const wider: Picture = { ...picture, members: picture.members.map((m, i) => (i === 0 ? { ...m, label: `${m.label} with a much longer name` } : m)) };
+  const changed = await layoutMap(wider, measure, first.placement);
+  assert.notDeepEqual(changed.members, first.members);
+  assert.deepEqual(await layoutMap(picture, measure, first.placement), first);
+});
+
 test('the arrows of a flow are drawn on a large map', async () => {
   const picture = counted(overview());
   picture.edges[0]!.counted = false;
@@ -146,7 +155,7 @@ test('arrows between groups run on the right of every group, and none hides anot
       assert.ok(start.y > from.y && start.y < from.y + from.height && end.y > to.y && end.y < to.y + to.height, 'both ends are at their group');
       const lane = points[1]!.x;
       assert.ok(lane >= right + measure(callsOf(edge.count)) + 10, 'the number has room');
-      assert.ok(lane < layout.width);
+      assert.ok(lane < layout.width && lane <= right + 200, 'the lanes stay narrow');
       return { id: edge.id, from: edge.from, lane, y: end.y, out: start.y };
     });
     for (const a of arrivals) {

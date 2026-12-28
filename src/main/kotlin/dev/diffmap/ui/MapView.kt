@@ -28,12 +28,13 @@ interface MapView : Disposable {
 
 /**
  * Where a walk is, in few words, with the controls that can be used now. [way] leads here, and a place on it can be returned to.
+ * While it is [waiting] for a slow lookup, only cancelling is possible.
  * [notEntered] counts the calls that were passed over, and [details] says which, and everything else that did not fit.
  */
 @Serializable
 data class WalkCard(
     val way: List<Crumb>, val place: String, val notEntered: Int, val details: String, val options: List<Crumb>, val buttons: List<WalkButton>,
-    val following: Boolean, val explanation: String?,
+    val following: Boolean, val explanation: String?, val waiting: Boolean = false,
 )
 
 /** One name on a card. [id] is what a click on it sends back, or null when there is nothing to click. */

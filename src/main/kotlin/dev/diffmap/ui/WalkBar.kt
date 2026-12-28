@@ -36,7 +36,7 @@ internal enum class Press(val text: String, val key: Int, val does: String, val 
     SKIP("Skip", KeyEvent.VK_S, "Leave out the rest of this method, and go on with the caller’s next call", { it.canSkip }, { it.walkSkip() }),
     OUT("Out", KeyEvent.VK_O, "Go back to the caller and stop there", { it.canGoOut }, { it.walkOut() }),
     BACK("Back", KeyEvent.VK_B, "Undo the last press", { it.canGoBack }, { it.walkBack() }),
-    END("End", KeyEvent.VK_ESCAPE, "End the walk and restore the map", { true }, { it.endWalk() });
+    END("End", KeyEvent.VK_ESCAPE, "End the walk and restore the map", { true }, { if (it.lookingUp) it.cancelLookup() else it.endWalk() });
 
     val keyName get() = if (this == END) "Esc" else KeyEvent.getKeyText(key)
 }
@@ -90,24 +90,38 @@ internal class WalkBar(private val service: DiffMapService) : JPanel() {
 
     /** N, S, O, B, Esc, and the numbers of what is offered to choose from. */
     fun registerKeys(component: JComponent) {
-        fun key(code: Int, enabled: (Walking) -> Boolean, run: () -> Unit) = object : DumbAwareAction() {
+        fun key(code: Int, enabled: (Walking) -> Boolean, stops: Boolean = false, run: () -> Unit) = object : DumbAwareAction() {
             override fun getActionUpdateThread() = ActionUpdateThread.EDT
             override fun update(event: AnActionEvent) {
                 val typing = (event.getData(PlatformCoreDataKeys.CONTEXT_COMPONENT) as? JTextComponent)?.isEditable == true
-                event.presentation.isEnabled = !typing && service.walking?.let(enabled) == true
+                event.presentation.isEnabled = !typing && if (service.lookingUp) stops else service.walking?.let(enabled) == true
             }
 
             override fun actionPerformed(event: AnActionEvent) = run()
         }.registerCustomShortcutSet(CustomShortcutSet(KeyStroke.getKeyStroke(code, 0)), component)
-        for (press in Press.entries) key(press.key, press.enabled) { press.run(service) }
+        for (press in Press.entries) key(press.key, press.enabled, stops = press == Press.END) { press.run(service) }
         for (i in 0..8) key(KeyEvent.VK_1 + i, { it.options.size > i }) { service.walking?.options?.getOrNull(i)?.let { service.walkChoose(it.first) } }
     }
 
     /** [onMap] says that the map shows the controls itself. */
     fun update(onMap: Boolean = false) {
         val walking = service.walking.takeIf { !onMap }
-        isVisible = walking != null
+        val waiting = service.lookingUp && !onMap
+        isVisible = walking != null || waiting
+        buttons.getValue(Press.END).apply {
+            text = if (waiting) "Cancel (Esc)" else "End (Esc)"
+            toolTipText = if (waiting) CANCEL else Press.END.does
+        }
+        if (waiting) {
+            buttons.forEach { (press, button) -> button.isEnabled = press == Press.END }
+            status.text = LOOKING_UP
+            if (walking == null) for (part in listOf(way, choices, explanation)) part.isVisible = false
+            revalidate()
+            repaint()
+            return
+        }
         if (walking == null) return
+        way.isVisible = true
         val stop = walking.stop
         buttons.forEach { (press, button) -> button.isEnabled = press.enabled(walking) }
         follow.isSelected = service.followsInEditor
@@ -135,7 +149,7 @@ internal class WalkBar(private val service: DiffMapService) : JPanel() {
 
 /** The same for the map, in fewer words. */
 internal fun DiffMapService.walkCard(): WalkCard? {
-    val walking = walking ?: return null
+    val walking = walking ?: return if (lookingUp) WalkCard(emptyList(), LOOKING_UP, 0, LOOKING_UP, emptyList(), cancelOnly(), followsInEditor, null, waiting = true) else null
     val stop = walking.stop
     return WalkCard(
         way = crumbs(stop.path.size).map { places ->
@@ -147,15 +161,21 @@ internal fun DiffMapService.walkCard(): WalkCard? {
                 else -> Crumb(brief(names.single()), "Return to ${names.single()}", "$place")
             }
         },
-        place = inShort(stop, ::nameOf),
+        place = if (lookingUp) LOOKING_UP else inShort(stop, ::nameOf),
         notEntered = stop.passed + stop.library + stop.unresolved,
         details = describe(stop, ::nameOf).split(" · ").joinToString("\n"),
         options = walking.options.mapIndexed { i, (id, name) -> Crumb(if (i < 9) "${i + 1}. $name" else name, name, id) },
-        buttons = Press.entries.map { WalkButton(it.name, "${it.text}: ${it.does.replaceFirstChar(Char::lowercase)} (${it.keyName})", it.enabled(walking)) },
+        buttons = if (lookingUp) cancelOnly() else Press.entries.map { WalkButton(it.name, "${it.text}: ${it.does.replaceFirstChar(Char::lowercase)} (${it.keyName})", it.enabled(walking)) },
         following = followsInEditor,
         explanation = explanationOf(stop.id)?.sentence(),
+        waiting = lookingUp,
     )
 }
+
+private const val LOOKING_UP = "Looking up the calls…"
+private const val CANCEL = "Stop looking, and stay here"
+
+private fun cancelOnly() = Press.entries.map { WalkButton(it.name, if (it == Press.END) "Cancel: ${CANCEL.replaceFirstChar(Char::lowercase)} (Esc)" else it.text, it == Press.END) }
 
 /** What is needed at every step. The rest is in [describe]. */
 internal fun inShort(stop: Stop, nameOf: (String) -> String): String {

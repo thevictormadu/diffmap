@@ -123,6 +123,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -148,6 +149,9 @@ private const val MAX_HISTORY = 20
 
 /** Why the map may not be complete, and whether drawing it again helps. */
 class LoadNote(val text: String, val canRefresh: Boolean)
+
+/** How long a press of a walk may take, in milliseconds, before the window says that it is still looking. */
+private const val PATIENCE = 300L
 
 /** A walk as the window shows it. [options] is what there is to choose from, each with its name. */
 internal class Walking(val walk: Walk, val walked: List<Walked>, val visited: Set<String>) {
@@ -218,6 +222,8 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     private var requested: Start = Start.Changes(Scope.Uncommitted)
     private var work: Job? = null
     private var growing = false
+    /** Looks up what the next press of a walk needs. Never runs beside other work on the map. */
+    @Volatile private var ahead: Job? = null
     private var listener: DiffMapListener? = null
     private var message: String? = null
     private var grouped: MapModel? = null
@@ -603,7 +609,11 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     internal val walking: Walking? get() = open?.walking
     var followsInEditor = false
         private set
-    private var walkStep: Job? = null
+    /** The presses that are still being looked up. */
+    private val walkSteps = mutableListOf<Job>()
+    /** Set when a press takes so long that the window has to say so. */
+    internal var lookingUp = false
+        private set
     /** So that a step of a walk that has ended cannot bring it back. */
     private var walks = 0
 
@@ -611,10 +621,10 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         val target = open ?: return
         endWalk()
         val toggles = target.options.toggles
-        step(target) {
+        step(target) { show ->
             val walk = target.map.walkFrom(id, toggles::shows)
             if (walk == null) withContext(Dispatchers.EDT) { notThere() }
-            walk?.let { Walking(it, listOf(target.map.walkedTo(it.stop)), setOf(id)) }
+            else show(Walking(walk, listOf(target.map.walkedTo(walk.stop)), setOf(id))) {}
         }
     }
 
@@ -639,34 +649,79 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     private fun press(move: suspend Walk.() -> Boolean) {
         val target = open ?: return
         val walk = target.walking?.walk ?: return
-        step(target) {
-            val before = withContext(Dispatchers.EDT) { target.walking?.takeIf { it.walk === walk } }
-            if (before != null && walk.move()) before.to(target.map.walkedTo(walk.stop)) else null
+        step(target) { show ->
+            walk.attempt { keep ->
+                val before = withContext(Dispatchers.EDT) { target.walking?.takeIf { it.walk === walk } }
+                if (before != null && move()) show(before.to(target.map.walkedTo(stop)), keep)
+            }
         }
     }
 
-    private fun step(target: Open, work: suspend () -> Walking?) {
+    /** [work] shows where it led, and is told when that is on the screen. */
+    private fun step(target: Open, work: suspend (show: suspend (Walking, shown: () -> Unit) -> Unit) -> Unit) {
         target.used = true
         keepOpenMap()
         val current = walks
-        launchWork(growing = true) {
-            val next = work() ?: return@launchWork
-            withContext(Dispatchers.EDT) {
-                if (open !== target || walks != current) return@withContext
-                target.walking = next
-                redraw()
-                listener?.select(next.stop.id)
-                if (followsInEditor) openStop()
+        launchWork(growing = true, needsAhead = true) {
+            val started = System.nanoTime()
+            work { next, shown ->
+                withContext(Dispatchers.EDT) {
+                    if (open !== target || walks != current) return@withContext
+                    shown()
+                    target.walking = next
+                    redraw()
+                    listener?.select(next.stop.id)
+                    if (followsInEditor) openStop()
+                    LOG.info("Walk step: ${(System.nanoTime() - started) / 1_000_000} ms")
+                    lookAhead(target, next.walk)
+                }
             }
         }
-        walkStep = this.work
+        val job = this.work!!
+        walkSteps += job
+        job.invokeOnCompletion {
+            onEdt {
+                walkSteps -= job
+                if (walkSteps.isEmpty()) showLookingUp(false)
+            }
+        }
+        scope.launch(Dispatchers.EDT) {
+            delay(PATIENCE)
+            if (job in walkSteps) showLookingUp(true)
+        }
+    }
+
+    private fun showLookingUp(on: Boolean) {
+        if (lookingUp == on) return
+        lookingUp = on
+        listener?.stateChanged()
+    }
+
+    /** Looks up what the next press needs while the developer reads. Other work does not wait for it. */
+    private fun lookAhead(target: Open, walk: Walk) {
+        ahead = scope.launch {
+            try {
+                walk.lookAhead().forEach { target.map.walkedTo(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LOG.info("Nothing was looked up ahead", e) // The press itself tries again, and says what is wrong.
+            }
+        }
+    }
+
+    /** Gives up the presses that are still being looked up. The walk stays where it is. */
+    fun cancelLookup() {
+        walks++
+        walkSteps.toList().forEach { it.cancel() }
+        walkSteps.clear()
+        ahead?.cancel()
+        showLookingUp(false)
     }
 
     /** Takes off the map what only the walk brought there. */
     fun endWalk() {
-        walks++
-        walkStep?.cancel()
-        walkStep = null
+        cancelLookup()
         val open = open ?: return
         if (open.walking == null) return
         open.walking = null
@@ -1402,13 +1457,20 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         JBPopupFactory.getInstance().createPopupChooserBuilder(choices)
             .setTitle(title).setNamerForFiltering { it.toString() }.setItemChosenCallback { it.run() }.createPopup()
 
-    /** Cancels what was running, except that two steps added quickly after each other both count. */
-    private fun launchWork(growing: Boolean = false, action: suspend () -> Unit) {
+    /**
+     * Cancels what was running, except that two steps added quickly after each other both count. With [needsAhead], it waits
+     * for what is being looked up ahead, because it is about to need the same.
+     */
+    private fun launchWork(growing: Boolean = false, needsAhead: Boolean = false, action: suspend () -> Unit) {
         val previous = work
         if (!growing || !this.growing) previous?.cancel()
         this.growing = growing
         val next = scope.launch {
             previous?.join()
+            ahead?.let {
+                if (!needsAhead) it.cancel()
+                it.join()
+            }
             try {
                 action()
             } catch (e: CancellationException) {

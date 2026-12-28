@@ -58,7 +58,7 @@ data class Choice(val called: List<String>, val options: List<String>, val line:
  * branch, once into each loop, and into a lambda where it is written.
  *
  * It is always at a [stop]. Every press that changes it returns true and can be undone with [back]. A press that is cancelled
- * changes nothing. Only one may run at once. [stopsAt] says which kinds of members are stops.
+ * changes nothing, and neither does [lookAhead]. Only one may run at once. [stopsAt] says which kinds of members are stops.
  */
 class Walk private constructor(private val source: WalkSource, private val stopsAt: (MemberKind) -> Boolean, start: String) {
     /** [next] is the number of its calls that are behind us. */
@@ -69,6 +69,7 @@ class Walk private constructor(private val source: WalkSource, private val stops
     private data class State(val frames: List<Frame>, val stop: Stop)
 
     private val known = mutableMapOf<String, Inside>()
+    private val knownRuns = mutableMapOf<String, Runs>()
     private val behind = ArrayDeque<State>()
     private var now = State(listOf(Frame(start)), Stop(listOf(start)))
 
@@ -107,6 +108,35 @@ class Walk private constructor(private val source: WalkSource, private val stops
         return true
     }
 
+    /**
+     * Where [next] would lead, or each of the first options of a choice. Everything these need is known afterwards, so that
+     * the press itself is quick.
+     */
+    suspend fun lookAhead(): List<Stop> {
+        val choice = stop.choice
+        return when {
+            stop.ended -> emptyList()
+            choice == null -> listOf(onFrom(now.frames, null).stop)
+            else -> choice.options.take(MAX_AHEAD).map { into(now.frames, it, null, 0).stop }
+        }
+    }
+
+    /** Runs [presses], and undoes them unless they say to keep what they did, also when they are cancelled. */
+    suspend fun attempt(presses: suspend Walk.(keep: () -> Unit) -> Unit) {
+        val before = now
+        val behindBefore = behind.toList()
+        var kept = false
+        try {
+            presses { kept = true }
+        } finally {
+            if (!kept) {
+                now = before
+                behind.clear()
+                behind.addAll(behindBefore)
+            }
+        }
+    }
+
     private fun go(to: State): Boolean {
         behind.addLast(now)
         now = to
@@ -115,6 +145,8 @@ class Walk private constructor(private val source: WalkSource, private val stops
 
     private suspend fun inside(frame: Frame): Inside = if (frame.again) NOTHING else insideOf(frame.id)
     private suspend fun insideOf(id: String) = known[id] ?: (source.callsIn(id) ?: NOTHING).also { known[id] = it }
+
+    private suspend fun runsOf(id: String) = knownRuns[id] ?: source.runs(id).also { knownRuns[id] = it }
 
     private fun CallTo.stops() = targets.filter { stopsAt(it.kind) }
     private suspend fun callsOf(frame: Frame) = inside(frame).calls.filter { it.stops().isNotEmpty() }
@@ -153,7 +185,7 @@ class Walk private constructor(private val source: WalkSource, private val stops
         var unknown = 0
         var inTests = 0
         for (id in called) {
-            val runs = source.runs(id)
+            val runs = runsOf(id)
             // `super.save()` always runs the parent's method, although the caller overrides it.
             val passedUp = frames.last().id in runs.others && runs.hasBody
             if (runs.hasBody) options += id
@@ -177,6 +209,7 @@ class Walk private constructor(private val source: WalkSource, private val stops
 
     internal companion object {
         private val NOTHING = Inside(emptyList(), 0, 0, 0)
+        private const val MAX_AHEAD = 5
 
         /** Null when the member is not in the working code, as when it was deleted. */
         suspend fun from(start: String, source: WalkSource, stopsAt: (MemberKind) -> Boolean): Walk? {

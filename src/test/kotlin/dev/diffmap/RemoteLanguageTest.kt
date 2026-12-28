@@ -33,6 +33,7 @@ import dev.diffmap.model.MapModel
 import dev.diffmap.model.MemberKind
 import dev.diffmap.model.Status
 import dev.diffmap.model.UnresolvedCall
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -43,9 +44,11 @@ import kotlinx.coroutines.future.asCompletableFuture
  * method: `Till.pay [POST /pay] = Till.fee Port.send? lib:Log`. A `?` marks a possible call, `lib:` one of a library, and
  * `Mail.send : Port.send = ` implements another method.
  */
-private class Program(private val root: () -> VirtualFile) : RemoteLanguage {
+internal class Program(private val root: () -> VirtualFile) : RemoteLanguage {
     val trips = mutableListOf<String>()
     var broken: String? = null
+    /** While set, nothing is said about calls until it is completed. */
+    @Volatile var gate: CompletableDeferred<Unit>? = null
 
     override val name get() = "Lines"
     override fun handles(path: String) = path.endsWith(".lines")
@@ -117,7 +120,12 @@ private class Program(private val root: () -> VirtualFile) : RemoteLanguage {
 
     override suspend fun members(project: Project, ids: List<String>) = trip("members", ids.size) { all -> ids.map { all[it]?.let(::box) } }
 
-    override suspend fun calls(project: Project, ids: List<String>) = trip("calls", ids.size) { all ->
+    override suspend fun calls(project: Project, ids: List<String>): List<RemoteCalls?> {
+        gate?.await()
+        return callsOf(ids)
+    }
+
+    private fun callsOf(ids: List<String>) = trip("calls", ids.size) { all ->
         ids.map { id ->
             val line = all[id]?.second ?: return@map null
             RemoteCalls(

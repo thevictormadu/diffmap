@@ -402,10 +402,14 @@ class MapBuilder(private val project: Project) {
         /** What a walk came across. */
         private val walked = mutableMapOf<String, Handle>()
         private val walkedBoxes: MutableMap<String, Box> = ConcurrentHashMap()
+        /** Kept for one walk, whose every stop asks for the calls of its caller again. */
+        private val walkedCalls = mutableMapOf<String, Calls>()
+        private suspend fun walkedCallsOf(from: Handle) = walkedCalls[from.id] ?: sources.of(from).calls(from)?.also { walkedCalls[from.id] = it }
         private fun handleOf(id: String) = handles[id] ?: walked[id] ?: parts[id]?.step?.handle
 
         override suspend fun walkFrom(id: String, stopsAt: (MemberKind) -> Boolean): Walk? {
             val start = handleOf(id) ?: return null
+            walkedCalls.clear()
             val inTest = sources.of(start).box(start)?.file?.test == true
             return Walk.from(id, WalkedCode(inTest), stopsAt)
         }
@@ -417,7 +421,7 @@ class MapBuilder(private val project: Project) {
             val from = stop.path.getOrNull(stop.path.size - 2)
             if (from != null) {
                 val called = stop.through ?: stop.id
-                handleOf(from)?.let { sources.of(it).calls(it) }?.calls.orEmpty().filter { it.box.handle?.id == called }.forEach {
+                handleOf(from)?.let { walkedCallsOf(it) }?.calls.orEmpty().filter { it.box.handle?.id == called }.forEach {
                     boxes += it.box
                     arrows += it.edge(from)
                 }
@@ -434,7 +438,7 @@ class MapBuilder(private val project: Project) {
         private inner class WalkedCode(private val inTest: Boolean) : WalkSource {
             override suspend fun callsIn(id: String): Inside? {
                 val handle = handleOf(id) ?: return null
-                val found = sources.of(handle).calls(handle) ?: return null
+                val found = walkedCallsOf(handle) ?: return null
                 val places = found.calls.filter { it.isCall() }
                     .flatMap { call -> call.callSites.ifEmpty { listOf(CallSite(0)) }.map { site -> (site.order.takeIf { it > 0 } ?: call.order) to (call to site) } }
                     .groupBy({ it.first }, { it.second }).toSortedMap().values

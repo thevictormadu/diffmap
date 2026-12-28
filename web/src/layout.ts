@@ -95,6 +95,26 @@ const MARGIN = 20;
 
 const elk = new ELK();
 
+/** A click changes one group or two of a large map. The rest is asked for again exactly as before, so its answer is kept. */
+let kept = new Map<string, Promise<ElkNode>>();
+let used = new Map<string, Promise<ElkNode>>();
+function laidOut(graph: ElkNode): Promise<ElkNode> {
+  const question = JSON.stringify(graph);
+  let answer = used.get(question) ?? kept.get(question);
+  if (!answer) {
+    answer = elk.layout(graph);
+    answer.catch(() => used.delete(question));
+  }
+  used.set(question, answer);
+  return answer;
+}
+
+/** Forgets what the last two maps did not need. */
+function forget(): void {
+  kept = used;
+  used = new Map();
+}
+
 interface Block {
   file: PictureFile;
   width: number;
@@ -108,6 +128,7 @@ interface Block {
 
 /** With `near`, each method also shows what goes in and out and its explanation. */
 export async function layoutMap(whole: Picture, measure: Measure, previous?: Placement, near = false): Promise<Layout> {
+  forget();
   const placement = await placeFiles(elk, whole, previous);
   // What is only counted needs no room for its line. It is routed when it is asked for.
   const calls = countCalls(whole);
@@ -231,7 +252,7 @@ async function layoutSection(input: {
   inner: PictureEdge[]; exits: string[]; entries: string[];
 }): Promise<Section> {
   const { group, blocks, inner, exits, entries } = input;
-  const graph = await elk.layout(toElkGraph(input));
+  const graph = await laidOut(toElkGraph(input));
   const node = graph.children![0]!;
   const routed = new Map((node.edges ?? []).map((e) => [e.id, e as ElkExtendedEdge]));
   const route = (id: string, what: string): Point[] => {

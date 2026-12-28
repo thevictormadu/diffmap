@@ -26,6 +26,7 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.HeavyPlatformTestCase
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.PsiTestUtil
+import dev.diffmap.analysis.REMOTE_LANGUAGES
 import dev.diffmap.analysis.CallerSearch
 import dev.diffmap.analysis.DiffMap
 import dev.diffmap.analysis.CaretStart
@@ -1401,12 +1402,93 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         press("End")
         assertEquals(alone, window.picture)
 
+        // Into boxes that are collapsed, which are collapsed again afterwards.
+        service.chooseFlow(null)
+        settle("Still in the flow") { post !in window.methods }
+        service.change { options -> options.copy(collapsed = window.picture!!.groups.map { it.id }.toSet()) }
+        val shut = window.picture!!
+        assertTrue(shut.groups.isNotEmpty() && shut.groups.all { it.collapsed } && shut.members.isEmpty())
+        service.walkFrom(post)
+        settle("No walk into collapsed boxes") { service.walking != null }
+        press("Next")
+        press("Next")
+        assertTrue("Every method on the way is open", window.methods.containsAll(service.walking!!.stop.path))
+        assertTrue("Other groups stay shut", window.picture!!.groups.any { it.collapsed })
+        assertFalse(service.lookingUp)
+        press("End")
+        assertEquals(shut, window.picture)
+
         // Another map ends it.
         service.walkFrom(post)
         settle("No walk before refreshing") { service.walking != null }
         service.refresh()
         assertNull(service.walking)
         settle("Not refreshed")
+    }
+
+    fun `test a slow lookup says so and can be cancelled`() {
+        val program = Program { root }
+        REMOTE_LANGUAGES.point.registerExtension(program, testRootDisposable)
+        // Only the first method is a change, so nobody has asked about the last ones yet.
+        fun git(vararg arguments: String) = assertEquals(
+            0, ProcessBuilder(listOf("git", "-c", "user.name=Test", "-c", "user.email=test@example.com") + arguments).directory(File(root.path)).start().waitFor(),
+        )
+        File(root.path, "Deep.lines").writeText((1..8).joinToString("") { "Deep.m$it = ${if (it < 8) "Deep.m${it + 1}" else ""}\n" })
+        git("add", "Deep.lines")
+        git("commit", "-qm", "Deep", "--", "Deep.lines")
+        File(root.path, "Till.lines").writeText("Till.pay = Deep.m1\n")
+        VfsUtil.markDirtyAndRefresh(false, true, true, root)
+        val service = DiffMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun until(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, done, 30)
+        service.attach(window)
+        until("No map") { !service.busy && "Till#pay()" in window.methods && service.model!!.flowsSearched }
+        val before = window.picture!!
+        val bar = WalkBar(service)
+        fun end() = UIUtil.findComponentsOfType(bar, JButton::class.java).single { it.text.endsWith("(Esc)") }
+
+        service.walkFrom("Till#pay()")
+        until("No walk") { !service.busy && service.walking != null }
+        // From here on the program takes its time.
+        val gate = CompletableDeferred<Unit>()
+        program.gate = gate
+        var pressed = 0
+        while (!service.lookingUp && pressed++ < 8) {
+            service.walkNext()
+            until("Neither there nor looking") { service.lookingUp || !service.busy }
+        }
+        assertTrue("It says that it is looking", service.lookingUp)
+        val at = service.walking!!.stop
+        val picture = window.picture
+        val card = service.walkCard()!!
+        assertTrue(card.waiting)
+        assertEquals(listOf("END"), card.buttons.filter { it.enabled }.map { it.press })
+        bar.update()
+        assertEquals("Cancel (Esc)", end().text)
+        end().doClick()
+        assertFalse(service.lookingUp)
+        until("Still busy after cancelling") { !service.busy }
+        assertEquals("The walk stays where it was", at, service.walking!!.stop)
+        assertEquals(picture, window.picture)
+        bar.update()
+        assertEquals("End (Esc)", end().text)
+        assertCard(service)
+
+        // The same press works once there is an answer, and so does one that was waiting for it.
+        service.walkNext()
+        until("Not looking again") { service.lookingUp }
+        gate.complete(Unit)
+        until("No answer") { !service.busy }
+        until("Still says that it is looking") { !service.lookingUp }
+        assertEquals(at.path.size + 1, service.walking!!.stop.path.size)
+        service.walkBack()
+        until("Not back") { !service.busy }
+        assertEquals("The cancelled press is not one to undo", at, service.walking!!.stop)
+        service.endWalk()
+        until("Still busy") { !service.busy }
+        assertEquals(before, window.picture)
     }
 
     /** The controls on the map offer the same as the walk allows. */

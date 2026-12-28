@@ -9,6 +9,8 @@ export interface WalkCard {
   buttons: { press: string; tip: string; enabled: boolean }[];
   following: boolean;
   explanation: string | null;
+  /** The next stop is still being looked up. */
+  waiting: boolean;
 }
 
 /** As a debugger draws them: into the next call, over the rest of this one, and out to the caller. */
@@ -53,7 +55,7 @@ export class WalkControls {
     const link = (press: string, { name, tip, id }: Crumb) =>
       id === null ? element('span', { 'data-tip': tip }, name) : element('button', { class: 'link', 'data-press': press, 'data-value': id, 'data-tip': tip }, name);
     const way = card.way.flatMap((crumb, i) => (i > 0 ? [element('span', { class: 'then' }, '›'), link('return', crumb)] : [link('return', crumb)]));
-    const place = [card.place, ...(card.notEntered > 0 ? [`${card.notEntered} not entered`] : []), 'likely path'].join(' · ');
+    const place = card.waiting ? card.place : [card.place, ...(card.notEntered > 0 ? [`${card.notEntered} not entered`] : []), 'likely path'].join(' · ');
     const icon = (press: string, tip: string, more: Record<string, string> = {}) => {
       const button = element('button', { 'data-press': press, 'data-tip': tip, 'aria-label': tip, ...more });
       button.innerHTML = `<svg width="16" height="16"><path d="${ICONS[press]}"/></svg>`;
@@ -63,9 +65,9 @@ export class WalkControls {
     const follow = icon('follow', 'Follow in editor: open each call as you go', { 'aria-pressed': String(card.following) });
     buttons.splice(-1, 0, follow);
     return [
-      element('div', { class: 'way' }, ...way),
+      ...(way.length > 0 ? [element('div', { class: 'way' }, ...way)] : []),
       element('div', { class: 'place', 'data-tip': card.details, 'aria-live': 'polite' }, place),
-      ...(card.options.length > 0 ? [element('div', { class: 'options' }, ...card.options.map((option) => link('choose', option)))] : []),
+      ...(card.options.length > 0 && !card.waiting ? [element('div', { class: 'options' }, ...card.options.map((option) => link('choose', option)))] : []),
       ...(card.explanation ? [element('div', { class: 'explained' }, card.explanation)] : []),
       element('div', { class: 'keys' }, ...buttons),
     ];

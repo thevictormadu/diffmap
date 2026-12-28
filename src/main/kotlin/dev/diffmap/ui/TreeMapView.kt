@@ -125,6 +125,8 @@ class TreeMapView(private val events: MapEvents) : MapView {
         val tooltip: String? = null, val hasMenu: Boolean = false, val collapsed: Boolean = false, val callersOf: String? = null,
         /** The file that this class is drawn as one with. */
         val fileId: String? = null,
+        /** On the way of a walk. */
+        val onWay: Boolean = false,
     )
 
     private class EntryRenderer : ColoredTreeCellRenderer() {
@@ -132,7 +134,7 @@ class TreeMapView(private val events: MapEvents) : MapView {
             tree: JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean,
         ) {
             val entry = (value as? DefaultMutableTreeNode)?.userObject as? Entry ?: return
-            append(entry.text)
+            append(entry.text, if (entry.onWay) SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES else SimpleTextAttributes.REGULAR_ATTRIBUTES)
             toolTipText = entry.tooltip?.let { text -> "<html>" + text.lines().joinToString("<br>") { StringUtil.escapeXmlEntities(it) } }
             if (entry.detail.isNotEmpty()) append("  ${entry.detail}", SimpleTextAttributes.GRAYED_ATTRIBUTES)
         }
@@ -151,6 +153,7 @@ private fun PictureMember.hover() = listOfNotNull(explanation?.sentence(), toolt
 internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
     val members = picture.members.associateBy { it.id }
     val classes = picture.classes.associateBy { it.id }
+    val way = picture.walk?.path.orEmpty().toSet()
     val names = picture.groups.associate { it.id to it.name } + picture.files.associate { it.id to it.name } + classes.mapValues { it.value.named() } +
         members.mapValues { "${classes.getValue(it.value.classId).named()}.${it.value.label}" }
 
@@ -160,7 +163,7 @@ internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
     }
 
     fun methodNode(member: PictureMember) =
-        node(TreeMapView.Entry(member.label, (member.tags.map { it.text } + hiddenText(member) + reviewText(member.reviewed)).joinToString(", "), member.id, member.hover(), hasMenu = true, collapsed = member.folded != null), calls(member.id))
+        node(TreeMapView.Entry(member.label, (listOfNotNull("on the way".takeIf { member.id in way }) + member.tags.map { it.text } + hiddenText(member) + reviewText(member.reviewed)).joinToString(", "), member.id, member.hover(), hasMenu = true, collapsed = member.folded != null, onWay = member.id in way), calls(member.id))
 
     fun about(file: PictureFile) = listOfNotNull(file.status.name.lowercase().takeIf { it != "existing" }, file.label, file.more) + file.notes
 

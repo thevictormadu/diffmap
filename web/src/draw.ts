@@ -150,10 +150,11 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
 export function drawNames(root: SVGSVGElement, names: PlacedName[], scale: number): void {
   const styles: Record<NameKind, string> = { group: 'group-name', file: 'file-name', class: 'class-name', layer: 'layer', more: 'layer' };
   const layer = root.querySelector('.names')!;
+  const boxes = new Map([...root.querySelectorAll<SVGGElement>('[data-id]')].reverse().map((box) => [box.dataset['id']!, box]));
   // Undoes the scale of the map, so everything in here is in pixels on the screen.
   layer.setAttribute('transform', `scale(${1 / scale})`);
   layer.replaceChildren(...names.map(({ id, kind, text, full, x, y, height, plate, size }) => {
-    const box = root.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    const box = boxes.get(id);
     return svg('g', { class: `name-of ${styles[kind]}${box?.classList.contains('off-flow') ? ' off-flow' : ''}`, 'data-for': id },
       svg('desc', {}, kind === 'layer' ? full : box?.querySelector(':scope > desc')?.textContent ?? full),
       ...(plate ? [svg('rect', { ...plate, class: 'plate' })] : []),

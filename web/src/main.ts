@@ -308,13 +308,14 @@ function applyTheme({ dark, colors, fontFamily }: Theme): void {
 }
 
 /** Draws an arrow above the others, so that it can be followed along a line that it shares. */
-function raise(edge: SVGGElement): void {
-  edge.parentElement!.insertBefore(edge, edge.parentElement!.querySelector('.member, .calls, .names'));
+function raise(edge: SVGGElement, below = edge.parentElement!.querySelector('.member, .calls, .names')): void {
+  edge.parentElement!.insertBefore(edge, below);
 }
 
 /** Puts the arrows that stand out, of the flow and of the selected box, back above the pale ones. */
 function raiseLit(): void {
-  for (const lit of ['on-flow', 'on', 'walked']) map.querySelectorAll<SVGGElement>(`.edge.${lit}`).forEach(raise);
+  const below = map.querySelector('.member, .calls, .names');
+  for (const lit of ['on-flow', 'on', 'walked']) map.querySelectorAll<SVGGElement>(`.edge.${lit}`).forEach((edge) => raise(edge, below));
 }
 
 /** The way of the counted arrows of each box that was asked about, until the map is drawn again. */
