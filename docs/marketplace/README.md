@@ -4,7 +4,7 @@ Checked against JetBrains' [approval guidelines](https://plugins.jetbrains.com/d
 
 ## Ready
 
-- [x] Name, ID (`dev.diffmap`), vendor, version 1.0.0, description and change notes, all in `plugin.xml`
+- [x] Name, ID (`dev.diffmap`), vendor, version 1.1.0, description and change notes, all in `plugin.xml`
 - [x] MIT licence, and a notice for elkjs, both also inside the plugin
 - [x] [Privacy text](../../PRIVACY.md)
 - [x] Logo: SVG, 40 by 40

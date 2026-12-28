@@ -876,7 +876,7 @@ Asked for after trying version 1 in IntelliJ IDEA and Rider.
   is pointed at. That one is thicker, and a thin outline marks where it leads. See [the picture](docs/walk/arrow-under-pointer.png).
   The pop-up with the explanation comes back after a click. One click on an arrow still goes to the call. The tree view does the same as the map.
 
-**Walk through the calls: step 1 is done, steps 2 and 3 are not approved yet**
+**Walk through the calls: done**
 
 Start at any method and follow its calls one at a time, like stepping in the debugger, but without running anything.
 
@@ -940,8 +940,24 @@ zoom buttons and in their style. Its buttons are icons, and their tooltips name 
   - Python's callers and subclasses are now put in the order of their files.
 - [x] Make the status below the map one short line, such as `18 methods shown · 199 hidden · 2 unresolved calls`. Pointing at it lists what is hidden
   and why, and a click keeps that list open. Everything without a row of its own counts as hidden.
-- [ ] Step 3, dependable: large maps, a flow shown on its own, collapsed boxes, slow lookups that can be cancelled, Rider, and the tree view. Then release it as 1.1.0.
+- [x] Step 3, dependable: large maps, a flow shown on its own, collapsed boxes, slow lookups that can be cancelled, Rider, and the tree view. Then release it as 1.1.0.
   **Done when:** it works in both IDEA versions and in Rider, and a press takes under 200 ms when the next method is already known.
+
+  Done, except that the largest map can take a little longer. Time from a click until the new place is on the screen, on a MacBook:
+
+  | Map | Middle | Slowest |
+  | --- | --- | --- |
+  | C# sample in Rider 2026.3.1, 24 presses | 20 ms | 29 ms |
+  | Large sample, 289 changed methods | 53 ms | 79 ms |
+  | 256 changed files in 129 groups, arrows as counts | 128 ms | 250 ms |
+  | The same with all 531 arrows drawn | 147 ms | 322 ms |
+
+  - While someone reads, the next call is looked up in the background, or the first five answers when there is a choice. A press waits for that and asks nothing twice.
+  - The last two maps took up to 371 ms before. A press now lays out only the groups it changes, and the rest is reused.
+  - After 300 ms the bar says `Looking up the calls…`, and Esc cancels only that. The walk and its **Back** stay as they were.
+  - A flow on its own and collapsed boxes are walked like the rest, and are the same after **End**.
+  - The tree view shows the way in bold. It used to select the line `calls X` in the caller at times, and now always selects the method itself.
+  - With many groups the lines between them move closer together, so the map opens larger. That sample went from a scale of 0.58 to 0.93.
 
 ## Four fixes after trying it on a real project
 

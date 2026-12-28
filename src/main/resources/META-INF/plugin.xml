@@ -7,6 +7,7 @@
     <p>See code changes and method calls as a map. DiffMap draws your uncommitted, staged or branch changes as files, classes and methods, with arrows for the calls between them.</p>
     <ul>
       <li><b>Follow one request.</b> Choose an entry point, such as <code>POST /orders</code>, to see its steps in order.</li>
+      <li><b>Walk through the calls.</b> Go from a method into each call and back, in the order of the code. Nothing is run.</li>
       <li><b>Know where to look hard.</b> Fixed rules mark methods to check, such as an empty catch block, a changed access rule or a missing test. Each mark gives its reason.</li>
       <li><b>Start from any method.</b> Right-click it to see what calls it and what it calls, then add more callers.</li>
       <li><b>Keep track of a review.</b> Tick methods as you go. A tick clears when that method's code changes.</li>
@@ -19,6 +20,17 @@
     <p><a href="https://github.com/thevictormadu/diffmap#readme">Guide and known limits</a> · <a href="https://github.com/thevictormadu/diffmap/issues">Report a problem</a></p>
   ]]></description>
   <change-notes><![CDATA[
+    <p><b>1.1.0</b></p>
+    <ul>
+      <li>Walk through the calls of a method, one at a time, like stepping in the debugger but without running anything.</li>
+      <li>One click now selects a method, and a double-click opens its code.</li>
+      <li>Unchanged methods share a row, so the changes stand out.</li>
+      <li>Large maps show how groups connect, say when arrows are shown as counts, and redraw faster.</li>
+      <li>Explanations start from a bulb on the method, for the whole view or for one method.</li>
+      <li>A bar says when the project is still loading and calls may be missing.</li>
+      <li>Drag an empty part of the map to move it, and point at an arrow to see where it leads.</li>
+    </ul>
+    <p><b>1.0.0</b></p>
     <p>First release: maps of changes and of single methods, flows from entry points, look-hard marks, review ticks and optional explanations.</p>
   ]]></change-notes>
 
