@@ -25,6 +25,7 @@ type ToPlugin =
   | { type: 'toggle'; id: string }
   | { type: 'more'; id: string; direction: string; x: number; y: number }
   | { type: 'hidden'; id: string; direction: string }
+  | { type: 'hiddenChanges'; id: string }
   | { type: 'action'; id: string; action: string; x: number; y: number }
   | { type: 'tick'; id: string }
   | { type: 'menu'; id: string; x: number; y: number }
@@ -447,7 +448,7 @@ map.addEventListener('click', (event) => {
     send({ type: 'open', id: first, focus: false });
     return;
   }
-  const part = target.closest<SVGGElement>('[data-calls], [data-toggle], [data-tick], [data-menu], [data-more], [data-hidden], [data-action], [data-edge]');
+  const part = target.closest<SVGGElement>('[data-calls], [data-toggle], [data-tick], [data-menu], [data-more], [data-hidden], [data-changes], [data-action], [data-edge]');
   const box = target.closest<SVGGElement>('[data-id]');
   const data = part?.dataset;
   if (data?.['calls']) select(data['calls'], false);
@@ -458,7 +459,8 @@ map.addEventListener('click', (event) => {
   else if (data?.['more']) {
     select(box!.dataset['id']!, false);
     send({ type: 'more', id: selected!, direction: data['more'], ...at });
-  } else if (data?.['hidden']) {
+  } else if (data?.['changes']) send({ type: 'hiddenChanges', id: data['changes'] });
+  else if (data?.['hidden']) {
     select(box!.dataset['id']!, false);
     send({ type: 'hidden', id: selected!, direction: data['hidden'] });
   } else if (data?.['action']) {
@@ -480,7 +482,7 @@ map.addEventListener('click', (event) => {
 map.addEventListener('contextmenu', (event) => {
   event.preventDefault();
   const box = targetOf(event).closest<SVGGElement>('.member, .class');
-  if (!box || box.matches('.fold')) return;
+  if (!box) return;
   select(box.dataset['id']!, false);
   send({ type: 'menu', id: selected!, x: event.clientX, y: event.clientY });
 });

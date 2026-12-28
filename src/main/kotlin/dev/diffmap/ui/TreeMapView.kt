@@ -127,7 +127,8 @@ class TreeMapView(private val events: MapEvents) : MapView {
 private fun reviewText(reviewed: Boolean?) = listOfNotNull(when (reviewed) { true -> "reviewed"; false -> "not reviewed"; null -> null })
 
 private fun hiddenText(member: PictureMember) = listOfNotNull(
-    member.hiddenCallers?.takeIf { !it.shown }?.let { "${it.label} callers" }, member.hiddenCallees?.takeIf { !it.shown }?.let { "${it.label} calls" },
+    member.hiddenCallers?.takeIf { !it.shown }?.let { it.label + if (it.label.startsWith("1 ")) " caller" else " callers" },
+    member.hiddenCallees?.takeIf { !it.shown }?.let { it.label + if (it.label.startsWith("1 ")) " call" else " calls" },
 )
 
 private fun PictureMember.hover() = listOfNotNull(explanation?.sentence(), tooltip, hiddenCallers?.text, hiddenCallees?.text).joinToString("\n")
@@ -144,7 +145,7 @@ internal fun buildTree(picture: Picture): DefaultMutableTreeNode {
     }
 
     fun methodNode(member: PictureMember) =
-        node(TreeMapView.Entry(member.label, (member.tags.map { it.text } + hiddenText(member) + reviewText(member.reviewed)).joinToString(", "), member.id, member.hover(), hasMenu = member.folded == null, collapsed = member.folded != null), calls(member.id))
+        node(TreeMapView.Entry(member.label, (member.tags.map { it.text } + hiddenText(member) + reviewText(member.reviewed)).joinToString(", "), member.id, member.hover(), hasMenu = true, collapsed = member.folded != null), calls(member.id))
 
     fun about(file: PictureFile) = listOfNotNull(file.status.name.lowercase().takeIf { it != "existing" }, file.label, file.more) + file.notes
 

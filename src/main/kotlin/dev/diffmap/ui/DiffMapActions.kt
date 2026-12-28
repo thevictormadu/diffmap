@@ -26,6 +26,7 @@ import dev.diffmap.changes.Scope
 import dev.diffmap.model.MemberKind
 import dev.diffmap.model.Status
 import dev.diffmap.view.GroupBy
+import dev.diffmap.view.unchangedRow
 import dev.diffmap.view.Toggles
 import dev.diffmap.view.count
 import javax.swing.Icon
@@ -232,7 +233,7 @@ internal fun createButtons(service: DiffMapService, room: Room, find: AnAction):
             Check("Fields", { service.options.toggles.fields }) { on -> toggles { copy(fields = on) } },
             Check("Getters and Setters", { service.options.toggles.accessors }) { on -> toggles { copy(accessors = on) } },
             Check("Tests", { service.options.tests }) { on -> service.change { it.copy(tests = on) } },
-            Check("Unchanged Callers", { service.options.unchangedCallers }) { on -> service.change { it.copy(unchangedCallers = on) } },
+            Check("Unchanged Methods", { service.options.unchangedMethods }) { on -> service.change { it.copy(unchangedMethods = on) } },
             Check("Only This Flow", { service.options.onlyFlow }) { on -> service.showOnlyFlow(on) },
             Separator.create("Group by"),
         ) + groups.map { (name, by) -> Pick(name, { service.groupBy == by }) { service.groupBy = by } },
@@ -283,6 +284,19 @@ internal class ExpandAction(private val service: DiffMapService) : DumbAwareActi
     override fun actionPerformed(event: AnActionEvent) = service.toggleExpanded()
 }
 
+/** The menu of a row that stands for several methods. */
+internal fun showRowMenu(service: DiffMapService, id: String, at: RelativePoint) {
+    val row = service.rowOf(id) ?: return
+    show(DefaultActionGroup(Do((if (row.folded == true) "Show " else "Hide ") + row.label.titled()) { service.toggle(id) }), at)
+}
+
+/** `12 unchanged methods` as it is written in a menu. */
+private fun String.titled() = split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
+
+private fun show(group: DefaultActionGroup, at: RelativePoint) = JBPopupFactory.getInstance().createActionGroupPopup(
+    null, group, DataManager.getInstance().getDataContext(at.component), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, false,
+).show(at)
+
 /** The menu of a method or a class on the map. */
 internal fun showMapMenu(service: DiffMapService, id: String, at: RelativePoint) {
     val member = service.member(id)
@@ -309,13 +323,12 @@ internal fun showMapMenu(service: DiffMapService, id: String, at: RelativePoint)
         }
     }
     group.addSeparator("Show in this class")
+    if (service.hiddenChanges(classId)) group.add(Do("Hidden Changes") { service.showHiddenChanges(classId) })
+    service.rowOf(unchangedRow(classId))?.let { row -> group.add(Check(row.label.titled(), { service.rowOf(row.id)?.folded == false }) { service.toggle(row.id) }) }
     fun toggles() = service.options.togglesOf(classId)
     group.add(Check("Constructors", { toggles().constructors }) { service.setClassToggles(classId, toggles().copy(constructors = it)) })
     group.add(Check("Fields", { toggles().fields }) { service.setClassToggles(classId, toggles().copy(fields = it)) })
     group.add(Check("Getters and Setters", { toggles().accessors }) { service.setClassToggles(classId, toggles().copy(accessors = it)) })
     group.add(Do("Same as the Rest of the Map", enabled = { classId in service.options.classToggles }) { service.setClassToggles(classId, null) })
-
-    JBPopupFactory.getInstance().createActionGroupPopup(
-        null, group, DataManager.getInstance().getDataContext(at.component), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, false,
-    ).show(at)
+    show(group, at)
 }

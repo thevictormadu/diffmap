@@ -182,7 +182,7 @@ On the right, always in sight:
 
 - **Explain with AI:** one button for the current view: its scope, flow and what is shown. It is off when everything in view is explained.
 - **Refresh**.
-- **View:** shows or hides constructors, fields, getters and setters, tests and unchanged callers, and groups by package, layer, module or none.
+- **View:** shows or hides constructors, fields, getters and setters, tests and unchanged methods, and groups by package, layer, module or none.
 - **Find:** an icon that opens a text box. Type a name to centre it. Esc closes it.
 
 When space is tight, Explain with AI becomes an icon first, then the names on the left are shortened.
@@ -938,6 +938,23 @@ Each is its own commit. They come before step 2 of the walk.
   - The reasons are the View menu (fields, getters and setters, tests, unchanged callers), **Since My Last Review**, and the flow that is shown.
     Constructors are not counted when they are off, because the arrow to their class still shows the call.
   - The right-click menu offers the same, which also serves the keyboard and the tree view. The tree and screen readers name what is hidden.
+
+## Folding unchanged methods
+
+On a map of changes, what the changes call and what calls them can outnumber the changes. A branch map of a real project showed a few
+changed methods among dozens of plain ones. This is display only: the arrows stay exactly what the analysis found.
+
+- [x] **One row for unchanged methods.** A class with more than 3 draws them as one row, such as `12 unchanged methods`, below its changes.
+  A click opens or folds it, also after a refresh. Arrows end at the row, one for each other end, with a count.
+  - Never folded: a method between two changed ones, one with a look-hard reason, a step of the chosen flow, and what someone asked for.
+  - Maps from the caret, and a flow on its own, show every method as before.
+  - The limits for large maps count what is drawn, so a row counts as one.
+  - Tried on a copy of the large sample with 3 changes: 28 rows and 26 arrows became 9 rows and 7 arrows. When nearly every method changed,
+    as in the large sample itself, there is nothing to fold.
+- [x] **Leave out what only hidden changes bring in.** A changed constructor, field or property that the view hides no longer brings in methods
+  without a visible reason. Its class says so, such as `1 changed constructor hidden, calls 8 methods`, and a click shows them.
+- [x] **One switch for unchanged methods.** In the eye menu, **Unchanged Methods** replaces **Unchanged Callers** and covers both directions.
+  Off, they are left out and counted. A method between two changed ones stays, or those would look unconnected.
 
 ## Testing, risks and open decisions
 

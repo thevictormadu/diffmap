@@ -25,6 +25,9 @@ interface MapEvents {
 
     /** Shows what the view hides next to one method, or hides it again. */
     fun toggleHidden(id: String, callers: Boolean)
+
+    /** Shows the changed members of a class that the view hides. */
+    fun showHiddenChanges(classId: String)
     fun showImplementations(id: String)
     fun listUnresolved(id: String, at: RelativePoint)
     fun listCallers(id: String, at: RelativePoint)

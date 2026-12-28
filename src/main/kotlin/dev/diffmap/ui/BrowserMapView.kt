@@ -121,6 +121,7 @@ class BrowserMapView(private val events: MapEvents) : MapView {
             is FromPage.Toggle -> events.toggle(message.id)
             is FromPage.More -> if (message.direction == "callers") events.showCallers(message.id, at(message.x, message.y)) else events.showCallees(message.id, at(message.x, message.y))
             is FromPage.Hidden -> events.toggleHidden(message.id, message.direction == "callers")
+            is FromPage.HiddenChanges -> events.showHiddenChanges(message.id)
             is FromPage.Action -> when (message.action) {
                 "implementations" -> events.showImplementations(message.id)
                 "unresolved" -> events.listUnresolved(message.id, at(message.x, message.y))

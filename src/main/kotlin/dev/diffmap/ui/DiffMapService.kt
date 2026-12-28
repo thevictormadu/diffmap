@@ -106,9 +106,10 @@ import dev.diffmap.view.deletedRow
 import dev.diffmap.view.explainable
 import dev.diffmap.view.fileOfAnchor
 import dev.diffmap.view.initiallyCollapsed
-import dev.diffmap.view.isDeletedRow
+import dev.diffmap.view.isRow
 import dev.diffmap.view.label
 import dev.diffmap.view.project
+import dev.diffmap.view.unchangedRow
 import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryChangeListener
 import git4idea.repo.GitRepositoryManager
@@ -486,13 +487,11 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
 
     private fun opened(
         start: Start, map: DiffMap, changes: ChangeSet, groupBy: GroupBy, options: ViewOptions, refreshed: MapModel?, branches: List<String>,
-    ) = Open(
-        start, map, changes, Grouping.of(map.model, groupBy), emptyList(),
-        options.copy(
-            collapsed = if (refreshed == null) initiallyCollapsed(map.model, options) else collapsedAfterRefresh(options.collapsed, refreshed, map.model, options),
-            absent = emptySet(), revealed = if (refreshed == null) emptyMap() else options.revealed,
-        ), branches,
-    )
+    ): Open {
+        val kept = if (refreshed == null) options.copy(revealed = emptyMap(), asked = emptySet()) else options
+        val collapsed = if (refreshed == null) initiallyCollapsed(map.model, kept) else collapsedAfterRefresh(kept.collapsed, refreshed, map.model, kept)
+        return Open(start, map, changes, Grouping.of(map.model, groupBy), emptyList(), kept.copy(collapsed = collapsed, absent = emptySet()), branches)
+    }
 
     private fun nothingToShow(start: Start, changes: ChangeSet): String {
         val names = anyOf(languages)
@@ -558,7 +557,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
                 target.options = target.options.run {
                     // What is added inside a flow stays there, so that leaving it brings back the same map.
                     if (inFlow) copy(flowAdded = flowAdded + added(model), absent = absent + new)
-                    else copy(absent = absent - added(model).toSet())
+                    else copy(absent = absent - added(model).toSet(), asked = asked + added(model) + id)
                 }
                 // What was asked for is shown, also when it is not part of the changes since the last review.
                 target.options = target.options.run { copy(since = since?.plus(id)) }
@@ -656,11 +655,15 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
             if (file.test) next = next.copy(tests = true)
             if (next.since?.let { id !in around(model, it) } == true && projection?.picture?.members?.none { it.id == id } == true) next = next.copy(since = null)
             if (member?.status == Status.DELETED) next = next.copy(unfolded = next.unfolded + deletedRow(member.classId))
+            if (member?.status == Status.EXISTING) next = next.copy(unfolded = next.unfolded + unchangedRow(member.classId))
+            // What is only linked to hidden changes has to be asked for.
+            val classOf = model.members.associate { it.id to it.classId }
+            next = next.copy(asked = next.asked + projection?.leftOut.orEmpty().filter { it == id || classOf[it] == id })
             if (member != null) {
                 val own = next.togglesOf(member.classId)
                 if (!own.shows(member.kind)) next = next.copy(classToggles = next.classToggles + (member.classId to own.with(member.kind)))
             }
-            if (projection?.picture?.members?.none { it.id == id } == true) next = next.copy(unchangedCallers = true)
+            if (projection?.picture?.members?.none { it.id == id } == true) next = next.copy(unchangedMethods = true)
             next
         }
         listener?.select(id)
@@ -685,7 +688,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
 
     override fun toggle(id: String) = change { options ->
         fun Set<String>.flipped() = if (id in this) this - id else this + id
-        if (isDeletedRow(id)) options.copy(unfolded = options.unfolded.flipped()) else options.collapsing { it.flipped() }
+        if (isRow(id)) options.copy(unfolded = options.unfolded.flipped()) else options.collapsing { it.flipped() }
     }
     override fun showCallers(id: String, at: RelativePoint) {
         val before = drawnAround(id, callers = true)
@@ -696,8 +699,25 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         grow(id, added = { it.calledBy(id) }, then = { tellAbout(id, false, before, at) }) { it.addCallees(id) }
     }
 
-    private fun drawnAround(id: String, callers: Boolean): Set<String> =
-        projection?.arrows.orEmpty().values.flatten().filter { (if (callers) it.to else it.from) == id }.map { if (callers) it.from else it.to }.toSet()
+    /** What is drawn next to [id]. What was folded and now is not counts as new. */
+    private fun drawnAround(id: String, callers: Boolean): Set<String> {
+        val open = projection?.picture?.members.orEmpty().map { it.id }.toSet()
+        return projection?.arrows.orEmpty().values.flatten().filter { (if (callers) it.to else it.from) == id }
+            .map { if (callers) it.from else it.to }.map { if (it in open) "$it shown" else it }.toSet()
+    }
+
+    /** Shows the kinds of members that have hidden changes in a class, in that class only. */
+    override fun showHiddenChanges(classId: String) {
+        val model = open?.model ?: return
+        change { options ->
+            val now = options.togglesOf(classId)
+            val hidden = model.members.filter { it.classId == classId && it.status != Status.EXISTING && !now.shows(it.kind) }.map { it.kind }.distinct()
+            options.copy(classToggles = options.classToggles + (classId to hidden.fold(now) { toggles, kind -> toggles.with(kind) }))
+        }
+    }
+
+    internal fun hiddenChanges(classId: String): Boolean = projection?.picture?.classes?.any { it.id == classId && it.notes.isNotEmpty() } == true
+    internal fun rowOf(id: String) = projection?.picture?.members?.firstOrNull { it.id == id && it.folded != null }
 
     internal fun hiddenAround(id: String, callers: Boolean): PictureHidden? =
         projection?.picture?.members?.firstOrNull { it.id == id }?.let { if (callers) it.hiddenCallers else it.hiddenCallees }
@@ -802,7 +822,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     }
 
     override fun openMenu(id: String, at: RelativePoint) {
-        if (!isDeletedRow(id)) showMapMenu(this, id, at)
+        if (isRow(id)) showRowMenu(this, id, at) else showMapMenu(this, id, at)
     }
 
     internal fun member(id: String): MapMember? = open?.model?.members?.firstOrNull { it.id == id }

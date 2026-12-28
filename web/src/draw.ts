@@ -110,7 +110,11 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
         svg('title', {}, 'Choose what this class shows'),
         svg('rect', { x: x + width - BUTTON - 6, y: y + 4, width: BUTTON + 2, height: 18, class: 'hit' }),
         ...[0, 5, 10].map((dx) => svg('circle', { cx: x + width - BUTTON - 2 + dx, cy: y + 13, r: 1.4 }))),
-      ...noteLines([...above, ...cls.notes], x + 12, y + HEADER - 4),
+      ...noteLines(above, x + 12, y + HEADER - 4),
+      ...(cls.notes.length === 0 ? [] : [svg('g', { class: 'button', 'data-changes': cls.id },
+        svg('title', {}, 'Click to show them in this class'),
+        svg('rect', { x: x + 8, y: y + HEADER - 5 + above.length * NOTE, width: width - 16, height: cls.notes.length * NOTE, class: 'hit' }),
+        ...noteLines(cls.notes, x + 12, y + HEADER - 4 + above.length * NOTE))]),
       ...noteLines(cls.flags, x + 12, y + HEADER - 4 + (above.length + cls.notes.length) * NOTE, 'flag')));
   }
   const numbers = numbersOf(layout.edges);

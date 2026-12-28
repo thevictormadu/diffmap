@@ -66,6 +66,7 @@ import dev.diffmap.view.Picture
 import dev.diffmap.view.Projection
 import dev.diffmap.view.Toggles
 import dev.diffmap.view.deletedRow
+import dev.diffmap.view.unchangedRow
 import dev.diffmap.walk.Choice
 import dev.diffmap.walk.describe
 import git4idea.repo.GitRepositoryChangeListener
@@ -607,6 +608,51 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         service.refresh()
         settle("Not refreshed") { !service.stale }
         assertTrue("A refresh keeps the row open", window.members.containsAll(gone))
+    }
+
+    fun `test unchanged methods share a row that search opens and a refresh keeps`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) = PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && done() }, 30)
+        fun git(vararg arguments: String) = assertEquals(
+            0, ProcessBuilder(listOf("git", "-c", "user.name=Test", "-c", "user.email=test@example.com") + arguments).directory(File(root.path)).start().waitFor(),
+        )
+        val names = (1..5).map { "helper$it" }
+        // Written outside the IDE, which would otherwise ask whether to add them to Git.
+        fun write(name: String, text: String) = File(root.path, "src/main/java/shop/order/repository/$name").writeText("package shop.order.repository;\n\n$text\n")
+        write("Helpers.java", "class Helpers {\n" + names.joinToString("") { "    static void $it() {}\n" } + "}")
+        git("add", "src/main/java/shop/order/repository/Helpers.java")
+        git("commit", "-q", "-m", "Helpers", "--", "src/main/java/shop/order/repository/Helpers.java")
+        write("Caller.java", "class Caller {\n    void all() {\n" + names.joinToString("") { "        Helpers.$it();\n" } + "    }\n}")
+        VfsUtil.markDirtyAndRefresh(false, true, true, root)
+        service.attach(window)
+        settle("No map") { service.model?.flowsSearched == true }
+
+        val row = unchangedRow("shop.order.repository.Helpers")
+        val ids = names.map { "shop.order.repository.Helpers#$it()" }
+        assertTrue("${window.members}", row in window.members && ids.none { it in window.members })
+        val arrow = window.picture!!.edges.single { it.to == row }
+        assertEquals(5, arrow.count)
+        val before = service.model!!.edges.toSet()
+        service.toggle(row)
+        assertTrue(window.members.containsAll(ids))
+        service.toggle(row)
+        assertTrue(ids.none { it in window.members })
+        assertEquals("Nothing about the analysis changes", before, service.model!!.edges.toSet())
+        service.reveal(ids[2])
+        assertTrue(window.members.containsAll(ids))
+        assertEquals(ids[2], window.selected)
+        service.refresh()
+        settle("Not refreshed") { !service.stale }
+        assertTrue("A refresh keeps the row open", window.members.containsAll(ids))
+        service.toggle(row)
+
+        // A method that someone extends from is one they asked for, and so is what that adds.
+        service.showCallers(ids[0], nowhere)
+        settle("The step does not end") { ids[0] in window.members }
+        assertEquals("Four are left in the row", 4, service.rowOf(row)!!.label.substringBefore(' ').toInt())
     }
 
     fun `test going back warns only when the code changed since that map was read`() {

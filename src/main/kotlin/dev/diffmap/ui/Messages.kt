@@ -60,6 +60,10 @@ sealed interface FromPage {
     data class Hidden(val id: String, val direction: String) : FromPage
 
     @Serializable
+    @SerialName("hiddenChanges")
+    data class HiddenChanges(val id: String) : FromPage
+
+    @Serializable
     @SerialName("action")
     data class Action(val id: String, val action: String, val x: Double, val y: Double) : FromPage
 

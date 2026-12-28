@@ -119,6 +119,7 @@ class MapViewTest : BasePlatformTestCase() {
         assertEquals(FromPage.Tick("m1"), FromPage.parse("""{"type":"tick","id":"m1"}"""))
         assertEquals(FromPage.Ready, FromPage.parse("""{"type":"ready"}"""))
         assertEquals(FromPage.More("m1", "callees", 3.0, 4.0), FromPage.parse("""{"type":"more","id":"m1","direction":"callees","x":3,"y":4}"""))
+        assertEquals(FromPage.HiddenChanges("c1"), FromPage.parse("""{"type":"hiddenChanges","id":"c1"}"""))
         assertEquals(FromPage.Hidden("m1", "callers"), FromPage.parse("""{"type":"hidden","id":"m1","direction":"callers"}"""))
         assertEquals(FromPage.Used, FromPage.parse("""{"type":"used"}"""))
         assertEquals(FromPage.ShowHand("open"), FromPage.parse("""{"type":"hand","hand":"open"}"""))
@@ -148,6 +149,7 @@ class MapViewTest : BasePlatformTestCase() {
         override fun showCallers(id: String, at: RelativePoint) = Unit
         override fun showCallees(id: String, at: RelativePoint) = Unit
         override fun toggleHidden(id: String, callers: Boolean) = Unit
+        override fun showHiddenChanges(classId: String) = Unit
         override fun showImplementations(id: String) = Unit
         override fun listUnresolved(id: String, at: RelativePoint) = Unit
         override fun listCallers(id: String, at: RelativePoint) = Unit

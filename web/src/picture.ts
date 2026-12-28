@@ -46,7 +46,7 @@ export interface PictureMember {
   explanation: Explanation | null;
   /** Null when there is nothing to review. */
   reviewed: boolean | null;
-  /** Only set on the row that stands for the deleted methods of a class: whether they are folded into it, or listed below it. */
+  /** Only set on the row that stands for the deleted or the unchanged methods of a class: whether they are folded into it, or listed below it. */
   folded?: boolean | null;
   /** Known callers and calls that the view hides, or that are only shown because they were asked for here. */
   hiddenCallers?: Hidden | null;

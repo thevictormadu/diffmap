@@ -43,14 +43,15 @@ data class Toggles(val constructors: Boolean = false, val fields: Boolean = fals
  * With [onlyFlow], a chosen flow is a view of its own: its steps and what was [flowAdded] there, with its own [flowCollapsed] boxes.
  * So the whole map is still as it was when the flow is left. [absent] holds what only came onto the map for a flow.
  *
- * [unfolded] holds the rows of deleted methods that were opened, by [deletedRow].
+ * [unfolded] holds the rows that were opened, by [deletedRow] and [unchangedRow]. [asked] holds what someone added to the map, which is
+ * never folded or switched off. Without [unchangedMethods], unchanged methods are left out unless they link two changes.
  * [revealed] holds what is shown for one method although the view hides it, and [flowRevealed] the same for a flow on its own.
  */
 data class ViewOptions(
     val toggles: Toggles = Toggles(),
     val classToggles: Map<String, Toggles> = emptyMap(),
     val tests: Boolean = true,
-    val unchangedCallers: Boolean = true,
+    val unchangedMethods: Boolean = true,
     val collapsed: Set<String> = emptySet(),
     val flow: String? = null,
     val since: Set<String>? = null,
@@ -59,6 +60,7 @@ data class ViewOptions(
     val flowAdded: Set<String> = emptySet(),
     val absent: Set<String> = emptySet(),
     val unfolded: Set<String> = emptySet(),
+    val asked: Set<String> = emptySet(),
     val revealed: Map<Around, Set<String>> = emptyMap(),
     val flowRevealed: Map<Around, Set<String>> = emptyMap(),
 ) {
@@ -74,17 +76,25 @@ data class Around(val id: String, val callers: Boolean)
  * [arrows] leads from a drawn arrow back to the calls behind it. [summary] counts what is not on the screen.
  * [flowNote] is set when only a flow is shown, and says what that leaves out.
  * [hidden] holds the known callers and calls of the members on the screen that the view hides.
+ * [leftOut] holds the unchanged methods that are only linked to hidden changes.
  */
 class Projection(
     val picture: Picture, val arrows: Map<String, List<MapEdge>>, val summary: String, val flowNote: String? = null,
-    val hidden: Map<Around, List<String>> = emptyMap(),
+    val hidden: Map<Around, List<String>> = emptyMap(), val leftOut: Set<String> = emptySet(),
 )
 
+/** Up to this many unchanged methods of a class are drawn one by one. */
+const val MAX_UNCHANGED = 3
+
 private const val DELETED_ROW = "deleted:"
+private const val UNCHANGED_ROW = "unchanged:"
 
 /** The id of the row that stands for the deleted methods of a class. */
 fun deletedRow(classId: String) = DELETED_ROW + classId
-fun isDeletedRow(id: String) = id.startsWith(DELETED_ROW)
+
+/** The id of the row that stands for the unchanged methods of a class. */
+fun unchangedRow(classId: String) = UNCHANGED_ROW + classId
+fun isRow(id: String) = id.startsWith(DELETED_ROW) || id.startsWith(UNCHANGED_ROW)
 
 /** The deleted methods that share a row, by class. One on its own needs as much room as the row would. */
 private fun deletedTogether(members: List<MapMember>) =
@@ -102,8 +112,10 @@ fun initiallyCollapsed(model: MapModel, options: ViewOptions = ViewOptions()): S
             { file -> arrows[file] ?: 0 },
         ),
     )
-    // Deleted methods that share a row take the room of one.
-    val rows = methods.mapValues { (_, own) -> own.size - deletedTogether(own).values.sumOf { it.size - 1 } }
+    // Only what would be drawn counts, and methods that share a row take the room of one.
+    val everything = options.copy(collapsed = emptySet(), unfolded = emptySet(), flow = null, since = null)
+    val drawnIn = Projector(model, everything, { null }, { null }).rowsByFile()
+    val rows = methods.mapValues { (file, _) -> drawnIn[file] ?: 0 }
     var open = rows.values.sum()
     val collapsed = buildSet {
         if (model.start == null || !fileOf.getValue(model.start).test) add(TESTS_GROUP)
@@ -165,13 +177,57 @@ private class Projector(
     private val deleted = deletedTogether(model.members.filter { it.id !in off })
     private val rowOf = deleted.filterKeys { deletedRow(it) !in options.unfolded }.flatMap { (cls, own) -> own.map { it.id to deletedRow(cls) } }.toMap()
     private val inView = model.edges.filter { it.from !in outside && it.to !in outside }
-    private val allIdle = if (options.unchangedCallers || flowOnly) emptySet() else unchangedCallers()
-    private val idleCallers = allIdle - revealed
     private val callsOf = model.edges.filter { it.from != it.to }.groupBy({ it.from }, { it.to })
     private val callersOf = model.edges.filter { it.from != it.to }.groupBy({ it.to }, { it.from })
+    /** From the caret, and in a flow on its own, most methods are unchanged and all of them were asked for. */
+    private val aboutChanges = model.start == null && !flowOnly
+    private val asked = if (aboutChanges) options.asked + revealed else revealed
+    /** Unchanged methods between two changes that are shown. Without them, those would look unconnected. */
+    private val links = if (!aboutChanges) emptySet() else model.members.filter { member ->
+        member.status == Status.EXISTING && callersOf[member.id].orEmpty().any(::isShownChange) && callsOf[member.id].orEmpty().any(::isShownChange)
+    }.map { it.id }.toSet()
+    /** Unchanged methods that are only on the map because of changed members that the view hides. */
+    private val leftOut = if (aboutChanges) onlyFromHidden() else emptySet()
+    private val allIdle = when {
+        options.unchangedMethods || flowOnly -> emptySet()
+        aboutChanges -> model.members.filter { isUnchanged(it) && it.id !in links && it.id !in options.asked && it.id !in leftOut }.map { it.id }.toSet()
+        else -> unchangedCallers()
+    }
+    private val idle = allIdle - revealed
+    /** The unchanged methods that share a row, by class. */
+    private val same = if (!aboutChanges) emptyMap() else model.members.filter {
+        it.kind == MemberKind.METHOD && isUnchanged(it) && it.id !in off && it.id !in idle && it.id !in leftOut && it.id !in links && it.id !in asked &&
+            it.attention?.reasons.isNullOrEmpty()
+    }.groupBy { it.classId }.filterValues { it.size > MAX_UNCHANGED }
+    private val sameRowOf = same.filterKeys { unchangedRow(it) !in options.unfolded }.flatMap { (cls, own) -> own.map { it.id to unchangedRow(cls) } }.toMap()
     /** Whose callers, and what whose calls, are known but not part of this view. */
     private val callersOutside = model.edges.filter { it.to !in outside && it.from in outside && canShow(it.from) }.map { it.to }.toSet()
     private val calleesOutside = model.edges.filter { it.from !in outside && it.to in outside && canShow(it.to) }.map { it.from }.toSet()
+
+    private fun isUnchanged(member: MapMember) =
+        member.status == Status.EXISTING && (member.kind == MemberKind.METHOD || member.kind == MemberKind.CONSTRUCTOR) && !testOff(member.id) && member.id !in stepOf
+    private fun isShownChange(id: String) = members[id]?.let { it.status != Status.EXISTING && !testOff(id) && id !in off && isOn(it) } == true
+
+    /** Follows calls both ways, from [starts] through unchanged methods. */
+    private fun reachedFrom(starts: Collection<String>): Set<String> {
+        val reached = starts.toMutableSet()
+        val next = ArrayDeque(starts)
+        while (next.isNotEmpty()) {
+            val id = next.removeFirst()
+            for (other in callsOf[id].orEmpty() + callersOf[id].orEmpty()) {
+                val member = members[other] ?: continue
+                if (member.status == Status.EXISTING && member.kind == MemberKind.METHOD && !testOff(other) && other !in off && reached.add(other)) next += other
+            }
+        }
+        return reached
+    }
+
+    private fun onlyFromHidden(): Set<String> {
+        val hidden = model.members.filter { it.status != Status.EXISTING && !isOn(it) && !testOff(it.id) && it.id !in off }.map { it.id }
+        if (hidden.isEmpty()) return emptySet()
+        val shown = model.members.filter { isShownChange(it.id) }.map { it.id } + model.classes.filter { it.status != Status.EXISTING }.map { it.id } + asked + stepOf.keys
+        return reachedFrom(hidden) - hidden.toSet() - reachedFrom(shown)
+    }
 
     private fun canShow(id: String) = !testOff(id) && members[id]?.let(::isOn) == true
     private fun groupCollapsed(file: MapFile) = file.groupId != null && file.groupId in collapsed
@@ -179,6 +235,11 @@ private class Projector(
     private fun fileOff(file: MapFile) = file.test && !options.tests && file.id !in filesRevealed
     /** In a test file that is off, also when something else in it is shown. */
     private fun testOff(id: String) = !options.tests && fileOf.getValue(id).test && id !in revealed && id !in classesRevealed
+
+    /** How many rows each file needs when nothing is collapsed. */
+    fun rowsByFile(): Map<String, Int> =
+        (model.members.filter { it.kind == MemberKind.METHOD && anchorOf(it.id) == it.id }.map { it.classId } + deleted.keys + same.keys)
+            .groupingBy { fileOf.getValue(it).id }.eachCount()
 
     fun run(): Projection {
         val arrows = LinkedHashMap<Pair<String, String>, MutableList<MapEdge>>()
@@ -193,8 +254,12 @@ private class Projector(
         val touched = arrows.keys.flatMap { listOf(it.first, it.second) }.toSet()
 
         val open = model.members.filter { anchorOf(it.id) == it.id }
-        val rows = deleted.keys.filter { cls -> fileOf.getValue(cls).let { !fileOff(it) && !groupCollapsed(it) && !fileCollapsed(it) } }
-        val withOpen = open.map { it.classId }.toSet() + rows
+        fun isOpen(cls: String) = fileOf.getValue(cls).let { !fileOff(it) && !groupCollapsed(it) && !fileCollapsed(it) }
+        val rows = deleted.keys.filter(::isOpen)
+        val sameRows = same.keys.filter(::isOpen)
+        val inRows = (rows.flatMap(deleted::getValue) + sameRows.flatMap(same::getValue)).map { it.id }.toSet()
+        fun listed(own: List<MapMember>) = own.filter { anchorOf(it.id) == it.id }.map(::pictureMember)
+        val withOpen = open.map { it.classId }.toSet() + rows + sameRows
         val shownClasses = LinkedHashSet<String>()
         for (cls in model.classes) {
             val file = fileOf.getValue(cls.id)
@@ -232,8 +297,8 @@ private class Projector(
                 val mark = if (cls.kind == ClassKind.INTERFACE) "interface" else "abstract class".takeIf { cls.abstract }
                 PictureClass(cls.id, cls.fileId, cls.parentClassId, cls.kindInWords() + cls.name, hiddenChanges(cls), cls.attention?.reasons.orEmpty(), reviewed(cls.id), mark)
             },
-            members = open.filter { it.classId !in deleted || it.status != Status.DELETED || it.kind != MemberKind.METHOD }.map(::pictureMember) +
-                rows.flatMap { cls -> listOf(foldedRow(cls)) + open.filter { it in deleted.getValue(cls) }.map(::pictureMember) },
+            members = open.filter { it.id !in inRows }.map(::pictureMember) + rows.flatMap { cls -> listOf(deletedRowOf(cls)) + listed(deleted.getValue(cls)) } +
+                sameRows.flatMap { cls -> listOf(unchangedRowOf(cls)) + listed(same.getValue(cls)) },
             edges = edges + busy.map { PictureEdge("callers ${it.id}", callersId(it), it.id, Certainty.EXACT, 1, callersText(it)) },
             links = (inView.map { Link(fileOf.getValue(it.from).id, fileOf.getValue(it.to).id) }.filter { it.from != it.to } +
                 busy.map { Link(callersId(it), fileOf.getValue(it.id).id) }).distinct(),
@@ -241,14 +306,14 @@ private class Projector(
         )
         val hidden = open.filter { it.status != Status.DELETED }.flatMap { listOf(Around(it.id, callers = true), Around(it.id, callers = false)) }
             .associateWith(::hiddenAround).filterValues { it.isNotEmpty() }
-        return Projection(picture, ids, summary(counted.size), if (flowOnly) flowNote(flow!!) else null, hidden)
+        return Projection(picture, ids, summary(counted.size), if (flowOnly) flowNote(flow!!) else null, hidden, leftOut)
     }
 
     /** A file that only came onto the map for a flow. */
     private fun isOutside(file: MapFile) = file.status == Status.EXISTING && membersIn[file.id].orEmpty().let { it.isNotEmpty() && it.all { member -> member.id in outside } }
 
     /** The file, or the collapsed group, that an arrow's end is drawn in. */
-    private fun homeOf(anchor: String) = fileOf[anchor.removePrefix(DELETED_ROW)]?.id ?: anchor
+    private fun homeOf(anchor: String) = fileOf[anchor.removePrefix(DELETED_ROW).removePrefix(UNCHANGED_ROW)]?.id ?: anchor
 
     private fun arrowId(from: String, to: String) = "$from -> $to"
 
@@ -282,12 +347,12 @@ private class Projector(
         val file = fileOf.getValue(id)
         val member = members[id]
         return when {
-            testOff(id) || id in idleCallers || id in off -> null
+            testOff(id) || id in idle || id in leftOut || id in off -> null
             member != null && !isOn(member) && member.kind != MemberKind.CONSTRUCTOR -> null
             groupCollapsed(file) -> file.groupId
             fileCollapsed(file) -> file.id
             member != null && !isOn(member) -> member.classId
-            else -> rowOf[id] ?: id
+            else -> rowOf[id] ?: sameRowOf[id] ?: id
         }
     }
 
@@ -312,18 +377,18 @@ private class Projector(
 
     /** `1 constructor and 2 fields, hidden in View`. Each is counted once, under the first thing that hides it. */
     private fun hiddenInWords(ids: List<String>): String {
-        fun kinds(some: List<String>) = some.groupingBy { members[it]?.kind?.name?.lowercase() ?: "class" }.eachCount().toSortedMap().map { (kind, n) -> count(n, kind) }
+        fun kinds(some: List<String>, before: String = "") = some.groupingBy { members[it]?.kind?.name?.lowercase() ?: "class" }.eachCount().toSortedMap().map { (kind, n) -> count(n, before + kind) }
             .let { if (it.size < 2) it.joinToString() else it.dropLast(1).joinToString(", ") + " and " + it.last() }
         val (tests, others) = ids.partition { !options.tests && fileOf.getValue(it).test }
         // A constructor that is off is still shown by an arrow to its class, so something else hides it.
         val (kindOff, rest) = others.partition { id -> members[id]?.let { it.kind != MemberKind.CONSTRUCTOR && !kindIsOn(it) } == true }
         val (old, later) = rest.partition { it in allBefore }
-        val (idle, notInFlow) = later.partition { it in allIdle }
+        val (unchanged, notInFlow) = later.partition { it in allIdle }
         return listOfNotNull(
             kindOff.takeIf { it.isNotEmpty() }?.let { kinds(it) + ", hidden in View" },
             tests.takeIf { it.isNotEmpty() }?.let { kinds(it) + " in test files, hidden in View" },
             old.takeIf { it.isNotEmpty() }?.let { kinds(it) + " left out by Since My Last Review" },
-            idle.takeIf { it.isNotEmpty() }?.let { count(it.size, "unchanged caller") + ", hidden in View" },
+            unchanged.takeIf { it.isNotEmpty() }?.let { (if (aboutChanges) kinds(it, "unchanged ") else count(it.size, "unchanged caller")) + ", hidden in View" },
             notInFlow.takeIf { it.isNotEmpty() }?.let { kinds(it) + " not in this flow" },
         ).joinToString("; ")
     }
@@ -336,12 +401,20 @@ private class Projector(
     }
 
     private fun methodsIn(file: MapFile) =
-        membersIn[file.id].orEmpty().filter { it.kind == MemberKind.METHOD && !testOff(it.id) && it.id !in idleCallers && it.id !in off }
+        membersIn[file.id].orEmpty().filter { it.kind == MemberKind.METHOD && !testOff(it.id) && it.id !in idle && it.id !in leftOut && it.id !in off }
 
     private fun hiddenChanges(cls: MapClass): List<String> =
         membersOf[cls.id].orEmpty().filter { !isOn(it) && !testOff(it.id) && it.status != Status.EXISTING && it.id !in off }
             .groupBy { it.kind }.toSortedMap(compareBy { it.name })
-            .map { (kind, hidden) -> count(hidden.size, "changed ${kind.name.lowercase()}") + " hidden" }
+            .map { (kind, hidden) ->
+                fun leftOutBy(calls: Map<String, List<String>>) = hidden.flatMap { calls[it.id].orEmpty() }.filter { it in leftOut }.distinct().size
+                val used = if (kind == MemberKind.CONSTRUCTOR) "called by" else "used by"
+                listOfNotNull(
+                    count(hidden.size, "changed ${kind.name.lowercase()}") + " hidden",
+                    leftOutBy(callsOf).takeIf { it > 0 }?.let { (if (hidden.size == 1) "calls " else "call ") + count(it, "method") },
+                    leftOutBy(callersOf).takeIf { it > 0 }?.let { "$used " + count(it, "method") },
+                ).joinToString(", ")
+            }
 
     private fun pictureFile(file: MapFile, shownClasses: Set<String>): PictureFile {
         val hasChanges = membersIn[file.id].orEmpty().any { it.status != Status.EXISTING } ||
@@ -399,7 +472,7 @@ private class Projector(
     }
 
     /** Stands for the deleted methods of a class. Those still count for the review and for look hard, so it says how many of each it holds. */
-    private fun foldedRow(classId: String): PictureMember {
+    private fun deletedRowOf(classId: String): PictureMember {
         val own = deleted.getValue(classId)
         val hard = own.count { it.attention?.level == AttentionLevel.LOOK_HARD }
         val done = own.count { reviewed(it.id) == true }
@@ -411,6 +484,21 @@ private class Projector(
         return PictureMember(
             deletedRow(classId), classId, label, (listOf(label) + own.map { it.signature }).joinToString("\n"), Status.DELETED, tags,
             moreCallers = false, moreCallees = false, folded = deletedRow(classId) !in options.unfolded,
+        )
+    }
+
+    /** Stands for unchanged methods, so that the changes of the class stand out. Calls between them have nowhere to be drawn. */
+    private fun unchangedRowOf(classId: String): PictureMember {
+        val own = same.getValue(classId)
+        val ids = own.map { it.id }.toSet()
+        val between = own.sumOf { member -> callsOf[member.id].orEmpty().count { it in ids } }
+        val label = count(own.size, "unchanged method")
+        val names = own.take(MAX_NAMES).map { it.signature } + listOfNotNull((own.size - MAX_NAMES).takeIf { it > 0 }?.let { "and $it more" })
+        val folded = unchangedRow(classId) !in options.unfolded
+        val calls = between.takeIf { it > 0 && folded }?.let { count(it, "call") + " between them, not drawn" }
+        return PictureMember(
+            unchangedRow(classId), classId, label, (listOfNotNull(label, calls) + names).joinToString("\n"), Status.EXISTING, emptyList(),
+            moreCallers = false, moreCallees = false, folded = folded,
         )
     }
 
@@ -452,8 +540,10 @@ private class Projector(
         val kindsOff = (visible - boxed.toSet()).filter { !isOn(it) }.groupingBy { it.kind }.eachCount().toSortedMap(compareBy { it.name })
         return listOfNotNull(
             count(model.members.count { it.kind == MemberKind.METHOD && anchorOf(it.id) == it.id }, "method") + " shown",
-            boxed.count { it.kind == MemberKind.METHOD && it.id !in idleCallers }.takeIf { it > 0 }?.let { count(it, "method") + " in collapsed boxes" },
+            boxed.count { it.kind == MemberKind.METHOD && it.id !in idle && it.id !in leftOut }.takeIf { it > 0 }?.let { count(it, "method") + " in collapsed boxes" },
             visible.count { it.id in rowOf && it !in boxed }.takeIf { it > 0 }?.let { count(it, "deleted method") + " folded" },
+            visible.count { it.id in sameRowOf && it !in boxed }.takeIf { it > 0 }?.let { count(it, "unchanged method") + " folded" },
+            leftOut.size.takeIf { it > 0 }?.let { count(it, "unchanged method") + " linked only to hidden changes off" },
             counted.takeIf { it > 0 }?.let { count(it, "arrow") + " shown as counts" },
             // The changed methods are in the note about the flow.
             outside.takeIf { flowOnly }?.map { members.getValue(it) }?.filter { it.kind != MemberKind.METHOD || it.status == Status.EXISTING }
@@ -463,7 +553,9 @@ private class Projector(
             kindsOff.takeIf { it.isNotEmpty() }?.let { kinds -> kinds.map { (kind, n) -> count(n, kind.name.lowercase()) }.joinToString(", ") + " off" },
             left.first.size.takeIf { it > 0 }?.let { count(it, "change") + " from before your last review off" },
             left.second.size.takeIf { it > 0 }?.let { count(it, "unchanged member") + " off" },
-            idleCallers.size.takeIf { it > 0 }?.let { count(it, "unchanged caller") + " off" },
+            if (aboutChanges) idle.map(members::getValue).filter(::isOn).groupingBy { it.kind }.eachCount().toSortedMap(compareBy { it.name })
+                .map { (kind, n) -> count(n, "unchanged ${kind.name.lowercase()}") + " off" }.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+            else idle.size.takeIf { it > 0 }?.let { count(it, "unchanged caller") + " off" },
             model.files.count { fileOff(it) }.takeIf { it > 0 }?.let { count(it, "test file") + " off" },
             testsLeft.takeIf { it > 0 }?.let { count(it, "other member") + " of test files off" },
             model.unresolved.size.takeIf { it > 0 }?.let { count(it, "unresolved call") },

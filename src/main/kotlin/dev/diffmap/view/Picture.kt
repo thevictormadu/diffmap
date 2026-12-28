@@ -77,7 +77,7 @@ data class PictureMember(
     val explanation: PictureExplanation? = null,
     /** Null when there is nothing to review. */
     val reviewed: Boolean? = null,
-    /** Only set on the row that stands for the deleted methods of a class: whether they are folded into it, or listed below it. */
+    /** Only set on the row that stands for the deleted or the unchanged methods of a class: whether they are folded into it, or listed below it. */
     val folded: Boolean? = null,
     /** Known callers and calls that the view hides, or that are only shown because they were asked for here. */
     val hiddenCallers: PictureHidden? = null,

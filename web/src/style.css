@@ -128,7 +128,8 @@ svg .tag.step text { fill: var(--surface); font-weight: 600; }
 .button.tick.done > .tick-box { fill: var(--muted); stroke: var(--muted); }
 .button.tick.done > path, .button.tick.done:hover > path { fill: none; stroke: var(--surface); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .member.reviewed > .box { fill: var(--surface); stroke: color-mix(in srgb, var(--accent) 45%, var(--surface)); }
-.member.reviewed > .name { fill: var(--muted); }
+.member.reviewed > .name, .member.fold.status-existing > .name { fill: var(--muted); }
+.button[data-changes]:hover .note { fill: var(--foreground); }
 
 /* A chosen flow. Hovering or selecting brings a dimmed part back. */
 .off-flow:not(.edge) { opacity: 0.35; }

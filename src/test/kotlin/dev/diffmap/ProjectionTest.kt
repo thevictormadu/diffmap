@@ -34,6 +34,7 @@ import dev.diffmap.view.collapsedAfterRefresh
 import dev.diffmap.view.deletedRow
 import dev.diffmap.view.initiallyCollapsed
 import dev.diffmap.view.project
+import dev.diffmap.view.unchangedRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
@@ -104,8 +105,8 @@ class ProjectionTest {
 
     @Test
     fun `since my last review shows those changes with one step around them, and counts the rest`() {
-        val all = project(model, ViewOptions(tests = true, unchangedCallers = true))
-        val since = project(model, ViewOptions(tests = true, unchangedCallers = true, since = setOf("Pay#pay()")))
+        val all = project(model, ViewOptions(tests = true, unchangedMethods = true))
+        val since = project(model, ViewOptions(tests = true, unchangedMethods = true, since = setOf("Pay#pay()")))
         assertEquals(listOf("Api#run()", "Pay#pay()"), since.picture.members.map { it.id })
         assertEquals(listOf("Api#run() -> Pay#pay()"), since.picture.edges.map { it.id })
         assertEquals(listOf("a/Api.java", "b/Pay.java"), since.picture.files.map { it.name }.map { name -> model.files.single { it.name == name }.path })
@@ -147,8 +148,8 @@ class ProjectionTest {
     fun `each thing that hides a neighbour is named`() {
         fun callers(options: ViewOptions) = project(asked, options).run().hiddenCallers?.text
         assertEquals("Called by 1 method in test files, hidden in View", callers(ViewOptions(tests = false)))
-        assertEquals("Called by 2 unchanged callers, hidden in View", callers(ViewOptions(unchangedCallers = false)))
-        assertEquals("Called by 1 method in test files, hidden in View; 1 unchanged caller, hidden in View", callers(ViewOptions(tests = false, unchangedCallers = false)))
+        assertEquals("Called by 2 unchanged methods, hidden in View", callers(ViewOptions(unchangedMethods = false)))
+        assertEquals("Called by 1 method in test files, hidden in View; 1 unchanged method, hidden in View", callers(ViewOptions(tests = false, unchangedMethods = false)))
         val since = project(asked, ViewOptions(since = setOf("Pay#pay()"))).run()
         assertEquals("Called by 2 methods left out by Since My Last Review", since.hiddenCallers!!.text)
         assertEquals("Calls 1 field and 1 property, hidden in View; 1 constructor and 1 method left out by Since My Last Review", since.hiddenCallees!!.text)
@@ -160,7 +161,7 @@ class ProjectionTest {
     @Test
     fun `whatever hides a neighbour, showing it works and every count stays right`() {
         val views = listOf(
-            ViewOptions(tests = false), ViewOptions(unchangedCallers = false), ViewOptions(since = setOf("Pay#pay()")), ViewOptions(tests = false, unchangedCallers = false),
+            ViewOptions(tests = false), ViewOptions(unchangedMethods = false), ViewOptions(since = setOf("Pay#pay()")), ViewOptions(tests = false, unchangedMethods = false),
             ViewOptions(flow = "w"), ViewOptions(flow = "w", onlyFlow = false, tests = false),
         )
         val withFlow = asked.copy(flows = listOf(flow))
@@ -191,6 +192,124 @@ class ProjectionTest {
         assertTrue(run.moreCallees && run.hiddenCallees != null)
         val around = Around("Api#run()", callers = false)
         assertEquals(emptyMap<Around, Set<String>>(), ViewOptions(flow = "w", flowRevealed = mapOf(around to setOf("Order#total"))).withFlow(null).flowRevealed)
+    }
+
+    /** `Hub.run()` changed and calls [n] unchanged methods of `Util`. The constructor of `Hub` changed too, and calls 2 methods of `Setup`. */
+    private fun hub(n: Int, start: String? = null, more: List<MapMember> = emptyList(), edges: List<MapEdge> = emptyList()) = MapModel(
+        files = listOf("Hub", "Util", "Setup").map { file("h/$it.java", "shop.hub").copy(status = if (it == "Hub") Status.CHANGED else Status.EXISTING) },
+        classes = listOf("Hub", "Util", "Setup").map { MapClass(it, "h/$it.java", null, it, ClassKind.CLASS) },
+        members = listOf(member("Hub#run()", METHOD, Status.CHANGED), member("Hub#Hub()", CONSTRUCTOR, Status.CHANGED)) + (1..n).map { member("Util#u$it()", METHOD) } +
+            (1..2).map { member("Setup#s$it()", METHOD) } + more,
+        edges = (1..n).map { edge("Hub#run()", "Util#u$it()") } + (1..2).map { edge("Hub#Hub()", "Setup#s$it()") } + edges, start = start,
+    )
+    private val utilRow = unchangedRow("Util")
+    private fun Projection.of(cls: String) = picture.members.filter { it.classId == cls }.map { it.id }
+
+    @Test
+    fun `more than three unchanged methods of a class share a row, and it opens`() {
+        assertEquals("Three stay as they are", listOf("Util#u1()", "Util#u2()", "Util#u3()"), draw(model = hub(3)).of("Util"))
+        val folded = draw(model = hub(4, edges = listOf(edge("Util#u1()", "Util#u2()"), edge("Util#u3()", "Util#u3()"))))
+        assertEquals(listOf(utilRow), folded.of("Util"))
+        val row = folded.picture.members.single { it.id == utilRow }
+        assertEquals("4 unchanged methods" to true, row.label to row.folded)
+        assertEquals(Status.EXISTING, row.status)
+        assertEquals(listOf("4 unchanged methods", "1 call between them, not drawn", "u1()", "u2()", "u3()", "u4()"), row.tooltip.lines())
+        assertTrue("Nothing is drawn from the row to itself", folded.picture.edges.none { it.from == utilRow })
+        assertTrue(folded.summary, folded.summary.startsWith("1 method shown · 4 unchanged methods folded · "))
+
+        val open = draw(ViewOptions(unfolded = setOf(utilRow)), model = hub(4))
+        assertEquals(listOf(utilRow, "Util#u1()", "Util#u2()", "Util#u3()", "Util#u4()"), open.of("Util"))
+        assertFalse(open.summary, "folded" in open.summary)
+        assertEquals("Opening it moves no file", folded.picture.links, open.picture.links)
+        val collapsed = draw(ViewOptions(collapsed = setOf("h/Util.java")), model = hub(4))
+        assertEquals(listOf("4 methods"), collapsed.picture.files.single { it.id == "h/Util.java" }.notes)
+        assertFalse(collapsed.summary, "folded" in collapsed.summary)
+        assertTrue("4 methods in collapsed boxes" in collapsed.summary)
+    }
+
+    @Test
+    fun `the row comes after the changes of its class, and its arrows are merged`() {
+        val more = listOf(member("Util#own()", METHOD, Status.CHANGED)) + (1..2).map { member("Util#gone$it()", METHOD, Status.DELETED) }
+        fun arrow(edges: List<MapEdge>) = draw(model = hub(4, more = more, edges = edges)).also { assertEquals(listOf("Util#own()", deletedRow("Util"), utilRow), it.of("Util")) }
+            .picture.edges.single { it.from == "Hub#run()" && it.to == utilRow }
+        assertEquals(4, arrow(emptyList()).count)
+        assertEquals(Certainty.EXACT, arrow(emptyList()).certainty)
+        val possible = hub(4).let { it.copy(edges = it.edges.map { e -> if (e.to.startsWith("Util")) e.copy(certainty = Certainty.POSSIBLE) else e }) }
+        fun certainty(of: MapModel) = draw(model = of).picture.edges.single { it.to == utilRow }.certainty
+        assertEquals("Dashed only when every call is possible", Certainty.POSSIBLE, certainty(possible))
+        assertEquals(Certainty.EXACT, certainty(possible.copy(edges = possible.edges + edge("Hub#run()", "Util#u1()"))))
+    }
+
+    @Test
+    fun `what matters is never folded, and maps from the caret fold nothing`() {
+        fun left(model: MapModel, options: ViewOptions = ViewOptions()) = draw(options, model = model).of("Util") - utilRow
+        val changed = listOf(member("Setup#new()", METHOD, Status.NEW))
+        assertEquals("It links two changes", listOf("Util#u1()"), left(hub(5, more = changed, edges = listOf(edge("Util#u1()", "Setup#new()")))))
+        assertEquals("A hidden change is no link", emptyList<String>(), left(hub(5, edges = listOf(edge("Util#u1()", "Hub#Hub()")))))
+        val hard = hub(5).let { it.copy(members = it.members.map { m -> if (m.id == "Util#u2()") m.copy(attention = Attention(AttentionLevel.LOOK_HARD, listOf("Writes to database"))) else m }) }
+        assertEquals(listOf("Util#u2()"), left(hard))
+        assertEquals(listOf("Util#u3()"), left(hub(5), ViewOptions(asked = setOf("Util#u3()"))))
+        assertEquals(listOf("Util#u3()"), left(hub(5), ViewOptions(revealed = mapOf(Around("Hub#run()", callers = false) to setOf("Util#u3()")))))
+        val withFlow = hub(6).copy(flows = listOf(MapFlow("w", "GET /run", listOf("Hub#run()", "Util#u4()"))))
+        assertEquals(listOf("Util#u4()"), left(withFlow, ViewOptions(flow = "w", onlyFlow = false)))
+        val rest = draw(ViewOptions(asked = setOf("Util#u1()", "Util#u2()")), model = hub(5))
+        assertEquals("Three that are left need no row", 5, rest.of("Util").size)
+        val caret = draw(model = hub(5, start = "Hub#run()"))
+        assertEquals(5, caret.of("Util").size)
+        assertEquals(listOf("Setup#s1()", "Setup#s2()"), caret.of("Setup"))
+    }
+
+    @Test
+    fun `methods that only a hidden change brings in are left out, and its class says so`() {
+        val hidden = draw(model = hub(1))
+        assertEquals(emptyList<String>(), hidden.of("Setup"))
+        assertFalse(hidden.picture.files.any { it.name == "Setup.java" })
+        assertEquals(listOf("1 changed constructor hidden, calls 2 methods"), hidden.picture.classes.single { it.id == "Hub" }.notes)
+        assertTrue(hidden.summary, "2 unchanged methods linked only to hidden changes off" in hidden.summary)
+        assertEquals(setOf("Setup#s1()", "Setup#s2()"), hidden.leftOut)
+
+        for (options in listOf(ViewOptions(Toggles(constructors = true)), ViewOptions(classToggles = mapOf("Hub" to Toggles(constructors = true))))) {
+            val shown = draw(options, model = hub(1))
+            assertEquals(listOf("Setup#s1()", "Setup#s2()"), shown.of("Setup"))
+            assertFalse(shown.summary, "hidden changes" in shown.summary)
+        }
+        val both = draw(model = hub(1, edges = listOf(edge("Hub#run()", "Setup#s1()"))))
+        assertEquals("A shown change calls it too", listOf("Setup#s1()"), both.of("Setup"))
+        assertEquals(listOf("1 changed constructor hidden, calls 1 method"), both.picture.classes.single { it.id == "Hub" }.notes)
+
+        val further = hub(1, more = listOf(member("Setup#impl()", METHOD), member("Hub#limit", FIELD, Status.CHANGED), member("Setup#reads()", METHOD)),
+            edges = listOf(edge("Setup#s1()", "Setup#impl()"), edge("Setup#reads()", "Hub#limit")))
+        val drawn = draw(model = further)
+        assertEquals("Also what is only reached through them", emptyList<String>(), drawn.of("Setup"))
+        assertEquals(listOf("1 changed constructor hidden, calls 2 methods", "1 changed field hidden, used by 1 method"), drawn.picture.classes.single { it.id == "Hub" }.notes)
+        assertTrue(drawn.summary, "4 unchanged methods linked only to hidden changes off" in drawn.summary)
+        assertEquals("One can be asked for", listOf("Setup#s2()"), draw(ViewOptions(asked = setOf("Setup#s2()")), model = hub(1)).of("Setup"))
+    }
+
+    @Test
+    fun `without unchanged methods the changes and what links them stay`() {
+        val linked = hub(5, more = listOf(member("Setup#new()", METHOD, Status.NEW)), edges = listOf(edge("Util#u1()", "Setup#new()")))
+        val off = draw(ViewOptions(unchangedMethods = false), model = linked)
+        assertEquals(setOf("Hub#run()", "Util#u1()", "Setup#new()"), off.ids())
+        assertTrue(off.summary, "4 unchanged methods off" in off.summary)
+        assertTrue("Each is counted once", "2 unchanged methods linked only to hidden changes off" in off.summary)
+        assertEquals("What was asked for stays", setOf("Hub#run()", "Util#u2()"), draw(ViewOptions(unchangedMethods = false, asked = setOf("Util#u2()")), model = hub(5)).ids())
+        assertEquals("A step of the flow stays", true, "Util#u4()" in draw(ViewOptions(unchangedMethods = false, flow = "w", onlyFlow = false),
+            model = hub(5).copy(flows = listOf(MapFlow("w", "GET /run", listOf("Hub#run()", "Util#u4()"))))).ids())
+        val caret = draw(ViewOptions(unchangedMethods = false), model = hub(5, start = "Hub#run()"))
+        assertEquals("From the caret it still only covers callers", 5, caret.of("Util").size)
+    }
+
+    @Test
+    fun `every unchanged method is drawn, folded or counted as off`() {
+        val model = hub(6, more = listOf(member("Setup#new()", METHOD, Status.NEW)), edges = listOf(edge("Util#u1()", "Setup#new()")))
+        val all = model.members.count { it.status == Status.EXISTING }
+        fun number(summary: String, what: String) = Regex("(\\d+) unchanged methods? $what").find(summary)?.groupValues?.get(1)?.toInt() ?: 0
+        for (options in listOf(ViewOptions(), ViewOptions(unchangedMethods = false), ViewOptions(unfolded = setOf(utilRow)), ViewOptions(asked = setOf("Util#u2()", "Setup#s1()")), ViewOptions(Toggles(constructors = true)))) {
+            val drawn = draw(options, model = model)
+            val shown = drawn.picture.members.count { it.status == Status.EXISTING && it.folded == null }
+            assertEquals(drawn.summary, all, shown + number(drawn.summary, "folded") + number(drawn.summary, "linked only") + number(drawn.summary, "off"))
+        }
     }
 
     @Test
@@ -289,8 +408,8 @@ class ProjectionTest {
     }
 
     @Test fun `everything hidden or unresolved is counted`() {
-        val summary = draw(ViewOptions(unchangedCallers = false, tests = false)).summary
-        for (part in listOf("1 constructor, 2 fields, 1 property off", "1 unchanged caller off", "1 test file off", "1 unresolved call", "2 changed files that are not Java")) {
+        val summary = draw(ViewOptions(unchangedMethods = false, tests = false)).summary
+        for (part in listOf("1 constructor, 2 fields, 1 property off", "2 unchanged methods off", "1 test file off", "1 unresolved call", "2 changed files that are not Java")) {
             assertTrue("$part in $summary", part in summary)
         }
         assertEquals("1 unresolved", draw().picture.members.first().tags.single { it.action == "unresolved" }.text)
@@ -340,14 +459,16 @@ class ProjectionTest {
 
     @Test fun `tests start collapsed, and so do the least important files above 40 methods`() {
         assertEquals(setOf(TESTS_GROUP), initiallyCollapsed(model))
-        val extra = (1..50).map { member("Pay#m$it()", METHOD) }
-        val large = model.copy(members = model.members + extra + (1..30).map { member("Order#n$it()", METHOD, Status.CHANGED) })
-        assertEquals(setOf(TESTS_GROUP, "b/Pay.java"), initiallyCollapsed(large))
+        val extra = (1..50).map { member("Pay#m$it()", METHOD, Status.CHANGED) }
+        val large = model.copy(members = model.members + extra + (1..60).map { member("Order#n$it()", METHOD, Status.CHANGED) })
+        assertEquals(setOf(TESTS_GROUP, "a/Api.java", "b/Pay.java"), initiallyCollapsed(large))
+        val unchanged = model.copy(members = model.members + (1..50).map { member("Pay#m$it()", METHOD) } + (1..30).map { member("Order#n$it()", METHOD, Status.CHANGED) })
+        assertEquals("Unchanged methods share a row, so they take the room of one", setOf(TESTS_GROUP), initiallyCollapsed(unchanged))
     }
 
     @Test fun `a refresh keeps what is open, but does not open a flood of new files`() {
         val added = MapFile("n/New.java", path = "n/New.java", status = Status.NEW)
-        val methods = (1..50).map { member("New#m$it()", METHOD) }
+        val methods = (1..50).map { member("New#m$it()", METHOD).copy(attention = Attention(AttentionLevel.LOOK_HARD, listOf("Writes to database"))) }
         val now = model.copy(files = model.files + added, classes = model.classes + MapClass("New", added.id, null, "New", ClassKind.CLASS), members = model.members + methods)
         assertEquals(setOf("a/Api.java", added.id), collapsedAfterRefresh(setOf("a/Api.java"), model, now))
         assertEquals("Files opened by hand stay open.", emptySet<String>(), collapsedAfterRefresh(emptySet(), now, now))
