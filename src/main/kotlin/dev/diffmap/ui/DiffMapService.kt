@@ -117,6 +117,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -825,6 +826,8 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         if (isRow(id)) showRowMenu(this, id, at) else showMapMenu(this, id, at)
     }
 
+    override fun openMapMenu(at: RelativePoint) = showEmptyMenu(this, at)
+
     internal fun member(id: String): MapMember? = open?.model?.members?.firstOrNull { it.id == id }
     internal fun isClass(id: String) = open?.model?.classes.orEmpty().any { it.id == id }
     internal fun hasDifference(id: String) = differenceFile(id) != null
@@ -884,6 +887,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     internal class Unexplained(val methods: List<MapMember>, val connections: List<MapEdge>, val flow: MapFlow?, val leftOut: Int = 0) {
         val isEmpty get() = methods.isEmpty() && connections.isEmpty() && flow == null
         fun only(ids: Set<String>) = Unexplained(methods.filter { it.id in ids }, connections.filter { it.connectionId() in ids }, flow?.takeIf { it.id in ids })
+        fun without(ids: Set<String>) = Unexplained(methods.filter { it.id !in ids }, connections.filter { it.connectionId() !in ids }, flow?.takeIf { it.id !in ids })
         override fun toString() = listOfNotNull(
             methods.size.takeIf { it > 0 }?.let { count(it, "method") }, connections.size.takeIf { it > 0 }?.let { count(it, "connection") },
             flow?.let { "the flow ${it.label}" },
@@ -913,11 +917,48 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         )
     }
 
+    internal val offersInMenus get() = settings.state.offer
+    val offersExplanations get() = settings.offers(project)
+
+    /** What the bulbs on the map say. Nothing while they could not be used. */
+    internal val offer: Offer? get() =
+        if (!offersExplanations || explainingNow || waitsForLoading || open == null) null
+        else unexplained.methods.map { it.id }.toSet().takeIf { it.isNotEmpty() }?.let { Offer(explainText(), it) }
+
+    /** `Explain 14 methods in view`, with the arrows and the flow when they would be explained too. */
+    internal fun explainText() = if (unexplained.isEmpty) "Explain This View" else "Explain $unexplained in view"
+
+    /** Why the view cannot be explained now, or null. */
+    internal fun whyNotView(): String? = whyNotNow() ?: if (!unexplained.isEmpty) null
+        else "Everything in this view that can be explained is explained" + if (unexplained.leftOut > 0) ". ${unexplained.leftOut} left out." else ""
+
+    internal fun whyNotMethod(id: String): String? {
+        val member = member(id)?.takeIf { it.canBeExplained() } ?: return "Only the code of a method can be explained"
+        return whyNotNow() ?: when {
+            member.explainable() in leftOut -> "This method was left out, because it may not be sent or is too long"
+            explanationOf(member.explainable())?.outOfDate == false -> "This method is explained"
+            else -> null
+        }
+    }
+
+    private fun whyNotNow() = when {
+        open == null -> "There is no map to explain"
+        explainingNow -> "Waiting for the AI tool"
+        waitsForLoading -> "Waits until the project has loaded and the map is complete"
+        else -> null
+    }
+
     /** Explains what [unexplained] holds: the view as it is now, with its scope, flow and toggles. */
-    fun explainView() {
+    override fun explainView() = explain(unexplained)
+
+    /** Explains one method, without the calls around it. */
+    fun explainOnly(id: String) {
+        if (whyNotMethod(id) == null) explain(Unexplained(listOf(member(id)!!), emptyList(), null))
+    }
+
+    private fun explain(wanted: Unexplained) {
         val target = open ?: return
         val connection = connect() ?: return openSettings()
-        val wanted = unexplained
         if (wanted.isEmpty || explainingNow || waitsForLoading) return
         used()
         val keep = if (target.mayMissCalls) target.unsaved else explanations
@@ -941,7 +982,8 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
                 }
                 val prepared = prepare(methods, wanted.flow?.let { source(it, model, sources) }, excludes)
                 withContext(Dispatchers.EDT) { leaveOut(wanted, members, prepared.skipped) }
-                val explainer = explainer(connection, "Explaining with ${connection.provider.name}", settings.state.alwaysShow)
+                val sent = wanted.without(prepared.skipped.map { it.id }.toSet())
+                val explainer = explainer(connection, "Explaining with ${connection.provider.name}", "Explaining $sent…", settings.state.alwaysShow)
                 val done = mutableSetOf<String>()
                 val outcome = explainer.explain(connection, prepared) { found ->
                     keep.add(found)
@@ -975,10 +1017,26 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         listener?.stateChanged()
     }
 
-    private fun explainer(connection: Connection, title: String, always: Boolean): Explainer {
+    /** What the AI tool is doing, from the moment something is sent. */
+    internal var working: String? = null
+        private set
+
+    private suspend fun work(text: String?) = withContext(NonCancellable + Dispatchers.EDT) {
+        working = text
+        listener?.stateChanged()
+    }
+
+    private fun explainer(connection: Connection, title: String, doing: String, always: Boolean): Explainer {
         val consent = settings.consentOf(project)
         val first = !consent.givenTo(connection)
-        return Explainer(consent, always, during = { ask -> withBackgroundProgress(project, title, true) { ask() } }) { preview ->
+        return Explainer(consent, always, during = { ask ->
+            work(doing)
+            try {
+                withBackgroundProgress(project, title, true) { ask() }
+            } finally {
+                work(null)
+            }
+        }) { preview ->
             withContext(Dispatchers.EDT) { confirm(preview, first) }
         }
     }
@@ -1025,7 +1083,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
             }.filter { it.lines.isNotEmpty() }.sortedBy { file -> fileOf.values.any { it.path == file.path && it.test } }
             val prepared = prepareComparison(task, files, excludes)
             // What was allowed before was about explaining methods, so this is always shown first.
-            val compared = explainer(connection, "Comparing the task with ${connection.provider.name}", always = true).compare(connection, prepared) ?: return@askTool
+            val compared = explainer(connection, "Comparing the task with ${connection.provider.name}", "Comparing the change with its task…", always = true).compare(connection, prepared) ?: return@askTool
             withContext(Dispatchers.EDT) {
                 val names = compared.foundNotAsked.associate { it.id to nameOf(it.id, model) }
                 val result = TaskResult(compared, names, target.changes.otherFiles, changed)

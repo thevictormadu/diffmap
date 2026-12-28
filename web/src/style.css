@@ -153,6 +153,13 @@ svg .hidden-count:hover text { fill: var(--foreground); }
 /* No circle around it, so it does not look like the + buttons. The outline keeps it apart from the box's edge. */
 .ai-mark path { fill: var(--selection); stroke: var(--surface); stroke-width: 3; paint-order: stroke; }
 
+.bulb { visibility: hidden; }
+.member:hover .bulb, .member.selected .bulb { visibility: visible; }
+.member.offered:is(:hover, .selected) .ai-mark { visibility: hidden; }
+.bulb > path { fill: var(--selection); stroke: var(--surface); stroke-width: 3; paint-order: stroke; }
+.bulb:hover > path { fill: var(--flag); }
+.button.bulb > .hit { fill: transparent; }
+
 svg text.detail { font-size: 11px; }
 svg text.detail.in-out, svg text.detail.ai-title { fill: var(--muted); }
 svg text.detail.ai-title { font-weight: 600; }
@@ -172,7 +179,12 @@ svg text.detail.ai-title { font-weight: 600; }
   padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--foreground);
   box-shadow: 0 6px 20px rgb(0 0 0 / 25%); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; user-select: text;
 }
-#popup[hidden] { display: none; }
+#popup[hidden], #tip[hidden] { display: none; }
+#tip {
+  position: fixed; z-index: 2; box-sizing: border-box; width: max-content; max-width: min(320px, calc(100vw - 12px)); padding: 4px 8px; pointer-events: none;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--foreground); box-shadow: 0 3px 10px rgb(0 0 0 / 25%);
+  font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-line;
+}
 #popup .heading, #popup .name { font-weight: 600; }
 #popup .ai-title { margin-top: 8px; color: var(--muted); font-size: 11px; }
 #popup .ai { font-size: 13px; }

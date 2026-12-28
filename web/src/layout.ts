@@ -33,7 +33,7 @@ export interface PlacedFile extends Rect { file: PictureFile }
 /** `as` is the file that it is one box with. */
 export interface PlacedClass extends Rect { cls: PictureClass; as?: PictureFile }
 export interface PlacedTag extends Rect, Tag {}
-export interface PlacedLine extends Point { text: string; kind: 'in-out' | 'ai-title' | 'ai' }
+export interface PlacedLine extends Point { text: string; kind: 'in-out' | 'ai-title' | 'ai'; /** Room is kept at its end for the bulb. */ room?: boolean }
 /** How many calls a box makes and gets that are not drawn. Clicking it draws them. */
 export interface PlacedCalls extends Point { id: string; into: number; out: number; width: number }
 export interface PlacedMember extends Rect { member: PictureMember; tags: PlacedTag[]; lines: PlacedLine[] }
@@ -80,6 +80,7 @@ export const markRoom = (cls: PictureClass) => (cls.mark === null ? 0 : MARK);
 const FLAG = 19;
 /** How wide the lines shown when zoomed in may get before they wrap. */
 const NEAR_WIDTH = 300;
+const BULB_ROOM = 22;
 const GAP = 6;
 /** Between the methods of a class. Leaves room for the outline of a selected one. */
 const ROW_GAP = 8;
@@ -371,7 +372,7 @@ function buildBlock(whole: PictureFile, picture: Picture, localEdges: PictureEdg
   const rowWidth = (m: PictureMember) => 2 * PAD + Math.max(
     leadRoom(m) + measure(m.label, 'member') + m.tags.filter((t) => t.kind !== 'flag').reduce((sum, t) => sum + TAG_GAP + tagWidth(t.text), 0) + callsRoom(m.id),
     ...flagsOf(m).map((t) => tagWidth(t.text)),
-    ...linesOf.get(m.id)!.map((line) => measure(line.text, 'tag')));
+    ...linesOf.get(m.id)!.map((line) => measure(line.text, 'tag') + (line.room ? BULB_ROOM : 0)));
   const classWidth = (c: PictureClass): number =>
     2 * PAD + Math.max(
       tickRoom(c.reviewed) + markRoom(c) + measure(c.title, 'title') + PAD + BUTTON,
@@ -441,25 +442,26 @@ function buildBlock(whole: PictureFile, picture: Picture, localEdges: PictureEdg
   return { file, width: inner + gutter, height: y, classes, members, anchors, calls, localEdges: routed };
 }
 
-function nearLines(m: PictureMember, measure: Measure): { text: string; kind: PlacedLine['kind'] }[] {
-  const lines = (text: string | null | undefined, kind: PlacedLine['kind']) => (text ? wrap(text, measure).map((part) => ({ text: part, kind })) : []);
+function nearLines(m: PictureMember, measure: Measure): { text: string; kind: PlacedLine['kind']; room?: boolean }[] {
+  const lines = (text: string | null | undefined, kind: PlacedLine['kind'], room = false) =>
+    (text ? wrap(text, measure, room ? NEAR_WIDTH - BULB_ROOM : NEAR_WIDTH).map((part, i, all) => ({ text: part, kind, ...(room && i === all.length - 1 ? { room } : {}) })) : []);
   const { inOut, explanation } = m;
   return [
-    ...lines(inOut, 'in-out'), ...lines(explanation?.title, 'ai-title'), ...lines(explanation?.text, 'ai'),
+    ...lines(inOut, 'in-out', !explanation), ...lines(explanation?.title, 'ai-title', true), ...lines(explanation?.text, 'ai'),
     ...lines(explanation?.warning && `Warning: ${explanation.warning}`, 'ai'),
   ];
 }
 
 /** Breaks between words, and inside a word only when it is too long for a line of its own. */
-export function wrap(text: string, measure: Measure): string[] {
+export function wrap(text: string, measure: Measure, widest = NEAR_WIDTH): string[] {
   const lines: string[] = [];
   let line = '';
   for (let word of text.split(' ')) {
-    if (line && measure(`${line} ${word}`, 'tag') <= NEAR_WIDTH) { line += ` ${word}`; continue; }
+    if (line && measure(`${line} ${word}`, 'tag') <= widest) { line += ` ${word}`; continue; }
     if (line) lines.push(line);
-    while (measure(word, 'tag') > NEAR_WIDTH) {
+    while (measure(word, 'tag') > widest) {
       let end = word.length - 1;
-      while (end > 1 && measure(word.slice(0, end), 'tag') > NEAR_WIDTH) end--;
+      while (end > 1 && measure(word.slice(0, end), 'tag') > widest) end--;
       lines.push(word.slice(0, end));
       word = word.slice(end);
     }

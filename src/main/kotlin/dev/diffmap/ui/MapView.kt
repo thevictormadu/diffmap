@@ -5,6 +5,7 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.jcef.JBCefApp
 import dev.diffmap.view.Picture
+import kotlinx.serialization.Serializable
 import javax.swing.JComponent
 
 /** One way of showing a map: the web page, or a tree when the IDE has no web browser. */
@@ -14,7 +15,14 @@ interface MapView : Disposable {
     /** [fresh] starts a new map. Otherwise every file keeps its place. */
     fun show(picture: Picture, fresh: Boolean)
     fun select(id: String)
+
+    /** Offers to explain the view at the methods in [offer], or nowhere. */
+    fun offer(offer: Offer?)
 }
+
+/** [text] says what would be explained, and [ids] are the methods that have no explanation of their current code. */
+@Serializable
+data class Offer(val text: String, val ids: Set<String>)
 
 /** What the developer did on the map. Ids are those of a [Picture]. */
 interface MapEvents {
@@ -33,6 +41,10 @@ interface MapEvents {
     fun listCallers(id: String, at: RelativePoint)
     fun openArrow(id: String, at: RelativePoint)
     fun openMenu(id: String, at: RelativePoint)
+
+    /** The menu of the map itself, on an empty part of it. */
+    fun openMapMenu(at: RelativePoint)
+    fun explainView()
     fun toggleReviewed(id: String)
 
     /** Clicked, moved or zoomed, or used with the keyboard. */

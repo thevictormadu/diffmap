@@ -1,4 +1,4 @@
-import { BUTTON, HEADER, NOTE, ROW, callsText, leadRoom, tickRoom, type Layout, type PlacedCalls, type PlacedEdge, type PlacedMember, type Point, type Rect } from './layout';
+import { BUTTON, HEADER, NOTE, ROW, callsText, leadRoom, tickRoom, type Layout, type PlacedCalls, type PlacedEdge, type PlacedLine, type PlacedMember, type Point, type Rect } from './layout';
 import { type NameKind, type PlacedName } from './names';
 import type { Hidden, Picture, PictureClass, Status } from './picture';
 
@@ -18,14 +18,14 @@ const statusClass = (status: Status) => `status-${status}`;
 /** The small triangle that opens and closes a box. */
 const chevron = (id: string, collapsed: boolean, x: number, y: number) =>
   svg('g', { class: 'button', 'data-toggle': id },
-    svg('title', {}, collapsed ? 'Open' : 'Collapse'),
+    svg('desc', {}, collapsed ? 'Open' : 'Collapse'),
     svg('rect', { x: x - 4, y: y - 9, width: BUTTON + 2, height: 18, class: 'hit' }),
     svg('path', { d: collapsed ? `M${x} ${y - 4} l6 4 l-6 4 z` : `M${x - 1} ${y - 3} l8 0 l-4 6 z` }));
 
 /** The box to tick once a change was reviewed. Nothing is drawn when there is nothing to review. */
 const tick = (id: string, reviewed: boolean | null, x: number, y: number) =>
   reviewed === null ? [] : [svg('g', { class: `button tick${reviewed ? ' done' : ''}`, 'data-tick': id },
-    svg('title', {}, reviewed ? 'Reviewed. Click to undo' : 'Mark as reviewed'),
+    svg('desc', {}, reviewed ? 'Reviewed. Click to undo' : 'Mark as reviewed'),
     svg('rect', { x: x - 8, y: y - 12, width: 26, height: 24, class: 'hit' }),
     svg('rect', { x, y: y - 6.5, width: 13, height: 13, rx: 3, class: 'tick-box' }),
     ...(reviewed ? [svg('path', { d: `M${x + 3} ${y} l2.6 2.8 l4.6 -5.6` })] : []))];
@@ -33,7 +33,7 @@ const tick = (id: string, reviewed: boolean | null, x: number, y: number) =>
 /** Grey, because green and blue already mean new and changed. A solid ring, because dashes already mean possible. */
 const classMark = (mark: PictureClass['mark'], x: number, y: number) =>
   mark === null ? [] : [svg('g', { class: 'class-mark', role: 'img', 'aria-label': mark === 'interface' ? 'Interface' : 'Abstract class' },
-    svg('title', {}, mark === 'interface' ? 'Interface' : 'Abstract class'),
+    svg('desc', {}, mark === 'interface' ? 'Interface' : 'Abstract class'),
     svg('circle', { cx: x + 6.5, cy: y, r: 6.5 }),
     svg('text', { x: x + 6.5, y: y + 3.2, 'text-anchor': 'middle' }, mark === 'interface' ? 'I' : 'A'))];
 
@@ -41,6 +41,18 @@ const classMark = (mark: PictureClass['mark'], x: number, y: number) =>
 const aiMark = (x: number, y: number, attributes: Attributes = {}) =>
   svg('g', { class: 'ai-mark', transform: `translate(${x} ${y})`, ...attributes },
     svg('path', { d: 'M0 -8 Q1.3 -1.3 8 0 Q1.3 1.3 0 8 Q-1.3 1.3 -8 0 Q-1.3 -1.3 0 -8 z' }));
+
+/**
+ * Offers to explain the view. It takes the place of the mark: on the edge of the box, or from close by where the explanation will be.
+ * So it covers nothing, and there is never one with the other.
+ */
+export function drawBulb({ x, y, width, lines }: Rect & { lines: PlacedLine[] }, text: string): SVGGElement {
+  const line = lines.find((l) => l.room);
+  return svg('g', { class: 'button bulb', 'data-explain': '', transform: line ? `translate(${x + width - 14} ${line.y + 6})` : `translate(${x + width - 16} ${y - 2})` },
+    svg('desc', {}, text),
+    svg('circle', { r: 9, class: 'hit' }),
+    svg('path', { transform: 'scale(.85)', d: 'M-2.4 4 V3 C-2.4 1.8 -4.8 .6 -4.8 -2.6 A4.8 4.8 0 0 1 4.8 -2.6 C4.8 .6 2.4 1.8 2.4 3 V4 Z M-2 5.4 H2 V6.8 H-2 Z' }));
+}
 
 /** The middle of the longest stretch, where a mark on the line has most room. */
 export function middleOf(points: Point[]): Point {
@@ -92,7 +104,7 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
       class: `file ${statusClass(file.status)}${file.collapsed ? ' collapsed nav' : ''}${file.callersOf ? ' callers' : ''}`, 'data-id': file.id,
       ...(file.callersOf ? { 'data-callers': file.callersOf } : {}),
     },
-      svg('title', {}, file.tooltip),
+      svg('desc', {}, file.tooltip),
       svg('rect', { x, y, width, height, rx: 8, class: 'box' }),
       ...(file.callersOf ? [] : [chevron(file.id, file.collapsed, x + 12, y + 13)]),
       ...noteLines(file.notes, x + 12, y + HEADER)));
@@ -101,18 +113,18 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
     const left = x + 12 + (as ? BUTTON : 0);
     const above = as?.notes ?? [];
     root.append(svg('g', { class: `class${as ? ' only' : ''}`, 'data-id': cls.id },
-      ...(as ? [svg('title', {}, as.tooltip)] : []),
+      ...(as ? [svg('desc', {}, as.tooltip)] : []),
       svg('rect', { x, y, width, height, rx: as ? 8 : 5, class: 'box' }),
       ...(as ? [chevron(as.id, false, x + 12, y + HEADER / 2)] : []),
       ...tick(cls.id, cls.reviewed, left, y + HEADER / 2),
       ...classMark(cls.mark, left + tickRoom(cls.reviewed), y + HEADER / 2),
       svg('g', { class: 'button', 'data-menu': cls.id },
-        svg('title', {}, 'Choose what this class shows'),
+        svg('desc', {}, 'Choose what this class shows'),
         svg('rect', { x: x + width - BUTTON - 6, y: y + 4, width: BUTTON + 2, height: 18, class: 'hit' }),
         ...[0, 5, 10].map((dx) => svg('circle', { cx: x + width - BUTTON - 2 + dx, cy: y + 13, r: 1.4 }))),
       ...noteLines(above, x + 12, y + HEADER - 4),
       ...(cls.notes.length === 0 ? [] : [svg('g', { class: 'button', 'data-changes': cls.id },
-        svg('title', {}, 'Click to show them in this class'),
+        svg('desc', {}, 'Click to show them in this class'),
         svg('rect', { x: x + 8, y: y + HEADER - 5 + above.length * NOTE, width: width - 16, height: cls.notes.length * NOTE, class: 'hit' }),
         ...noteLines(cls.notes, x + 12, y + HEADER - 4 + above.length * NOTE))]),
       ...noteLines(cls.flags, x + 12, y + HEADER - 4 + (above.length + cls.notes.length) * NOTE, 'flag')));
@@ -142,7 +154,7 @@ export function drawNames(root: SVGSVGElement, names: PlacedName[], scale: numbe
   layer.replaceChildren(...names.map(({ id, kind, text, full, x, y, height, plate, size }) => {
     const box = root.querySelector(`[data-id="${CSS.escape(id)}"]`);
     return svg('g', { class: `name-of ${styles[kind]}${box?.classList.contains('off-flow') ? ' off-flow' : ''}`, 'data-for': id },
-      svg('title', {}, kind === 'layer' ? full : box?.querySelector(':scope > title')?.textContent ?? full),
+      svg('desc', {}, kind === 'layer' ? full : box?.querySelector(':scope > desc')?.textContent ?? full),
       ...(plate ? [svg('rect', { ...plate, class: 'plate' })] : []),
       svg('text', size === 1 ? { x, y: y + height / 2 + 4 } : { transform: `translate(${x} ${y + height / 2 + 4 * size}) scale(${size})` }, text));
   }));
@@ -189,7 +201,7 @@ export function drawEdge({ edge, points, crossesGroups, joins, countAtEnd }: Pla
 /** `4 calls →`, in place of the arrows. */
 function drawCalls(calls: PlacedCalls): SVGGElement {
   return svg('g', { class: 'button calls', 'data-calls': calls.id },
-    svg('title', {}, 'Click to draw these calls'),
+    svg('desc', {}, 'Click to draw these calls'),
     svg('rect', { x: calls.x - 4, y: calls.y - 2, width: calls.width, height: 17, rx: 3, class: 'hit' }),
     svg('text', { x: calls.x, y: calls.y + 10 }, callsText(calls).join('\u2003')));
 }
@@ -199,7 +211,7 @@ const hiddenNote = (hidden: Hidden | null | undefined) => (hidden && !hidden.sho
 function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember): SVGGElement {
   const more = (direction: 'callers' | 'callees', cx: number) =>
     svg('g', { class: 'button more', 'data-more': direction },
-      svg('title', {}, (direction === 'callers' ? 'Show what calls this' : 'Show what this calls') + hiddenNote(direction === 'callers' ? member.hiddenCallers : member.hiddenCallees)),
+      svg('desc', {}, (direction === 'callers' ? 'Show what calls this' : 'Show what this calls') + hiddenNote(direction === 'callers' ? member.hiddenCallers : member.hiddenCallees)),
       svg('circle', { cx, cy: y + height / 2, r: 7 }),
       svg('path', { d: `M${cx - 3.5} ${y + height / 2} h7 M${cx} ${y + height / 2 - 3.5} v7` }));
   /** In place of the plus when there is nothing more to find, only something hidden. */
@@ -207,7 +219,7 @@ function drawMember({ member, tags, lines, x, y, width, height }: PlacedMember):
     const wide = what.label.length * 5.5 + 12;
     const left = direction === 'callers' ? x - wide + 6 : x + width - 6;
     return svg('g', { class: 'button more hidden-count', 'data-hidden': direction },
-      svg('title', {}, `${what.text}\n${what.names}\n${what.shown ? 'Click to hide them again' : 'Click to show them'}`),
+      svg('desc', {}, `${what.text}\n${what.names}\n${what.shown ? 'Click to hide them again' : 'Click to show them'}`),
       svg('rect', { x: left, y: y + height / 2 - 8, width: wide, height: 16, rx: 8 }),
       svg('text', { x: left + wide / 2, y: y + height / 2 + 3.5, 'text-anchor': 'middle' }, what.label));
   };

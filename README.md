@@ -45,7 +45,13 @@ A circled I marks an interface and a circled A an abstract class. A solid arrow 
 
 ## Explanations
 
-These are off until you turn them on. **Explain with AI** uses a command-line tool you already have, with your own sign-in.
+These are off until you agree to them. They use a command-line AI tool you already have, with your own sign-in. Choose it under **Settings > Tools > DiffMap**.
+
+- **Everything in view:** point at a method and click the bulb. It says how many methods it will explain.
+- **One method:** right-click it and choose **Explain Only This Method**.
+- **To hide the bulb,** switch off **Offer explanations on the map** in the settings.
+
+Then rest on a method or an arrow to read what it does.
 
 - Before anything is sent for the first time, you see exactly what it is and have to agree.
 - Paths you exclude under **Settings > Tools > DiffMap** are never sent. The list starts empty, so fill it in first.

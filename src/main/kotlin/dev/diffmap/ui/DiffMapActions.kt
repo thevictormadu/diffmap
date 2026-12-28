@@ -26,6 +26,7 @@ import dev.diffmap.changes.Scope
 import dev.diffmap.model.MemberKind
 import dev.diffmap.model.Status
 import dev.diffmap.view.GroupBy
+import dev.diffmap.view.canBeExplained
 import dev.diffmap.view.unchangedRow
 import dev.diffmap.view.Toggles
 import dev.diffmap.view.count
@@ -142,19 +143,16 @@ private fun flowItems(service: DiffMapService): List<AnAction> {
 
 /** In the menu of the tool window, because these are needed rarely. */
 internal fun createWindowMenu(service: DiffMapService): ActionGroup = DefaultActionGroup(
-    Do("Turn Off Explanations for This Project", enabled = { service.explanationsOn }) { service.turnExplanationsOff() },
+    Do("Turn Off Explanations for This Project", enabled = { service.offersExplanations }) { service.turnExplanationsOff() },
     Do("Forget This Project’s Explanations") { service.forgetExplanations() },
     Do("DiffMap Settings…") { service.openSettings() },
 )
 
-/** The buttons on the right always stay in sight. When space is tight, first Explain with AI loses its words, then the menus on the left are shortened. */
+/** The buttons on the right always stay in sight. When space is tight, the menus on the left are shortened. */
 internal interface Room {
     /** How many letters the name of a menu may have. */
     val nameLength: Int
-    val explainInWords: Boolean
 }
-
-internal const val EXPLAIN = "Explain with AI"
 
 private fun scopeName(service: DiffMapService) = when ((service.start as? Start.Changes)?.scope) {
     Scope.Uncommitted -> "All uncommitted"
@@ -213,7 +211,7 @@ internal fun createMenus(service: DiffMapService, room: Room): ActionGroup {
 }
 
 /** On the right: what can be done with it. */
-internal fun createButtons(service: DiffMapService, room: Room, find: AnAction): ActionGroup {
+internal fun createButtons(service: DiffMapService, find: AnAction): ActionGroup {
     fun toggles(change: Toggles.() -> Toggles) = service.change { it.copy(toggles = it.toggles.change()) }
 
     val refresh = object : DumbAwareAction() {
@@ -243,34 +241,7 @@ internal fun createButtons(service: DiffMapService, room: Room, find: AnAction):
         templatePresentation.description = "What is shown, and how it is grouped"
         templatePresentation.icon = AllIcons.Actions.Show
     }
-    return DefaultActionGroup(ExplainAction(service, room, withText = true), ExplainAction(service, room, withText = false), refresh, view, find)
-}
-
-/** There are two of these, one [withText]. Only the one that fits is visible, because a button cannot gain or lose its text. */
-internal class ExplainAction(private val service: DiffMapService, private val room: Room, private val withText: Boolean) : DumbAwareAction() {
-    init {
-        // Needed from the start, because the button is measured before its first update.
-        templatePresentation.text = EXPLAIN
-        templatePresentation.putClientProperty(ActionUtil.SHOW_TEXT_IN_TOOLBAR, withText)
-    }
-
-    override fun getActionUpdateThread() = ActionUpdateThread.EDT
-    override fun update(event: AnActionEvent) {
-        val left = service.unexplained
-        event.presentation.isVisible = room.explainInWords == withText
-        event.presentation.icon = if (service.explainingNow) AllIcons.Actions.Suspend else AllIcons.Actions.IntentionBulb
-        event.presentation.text = if (service.explainingNow) "Stop the AI Tool" else EXPLAIN
-        event.presentation.isEnabled = service.explainingNow || !left.isEmpty && !service.waitsForLoading
-        event.presentation.description = when {
-            service.explainingNow -> "Waiting for the AI tool"
-            service.model == null -> "There is no map to explain"
-            service.waitsForLoading -> "Waits until the project has loaded and the map is complete"
-            left.isEmpty -> "Everything in this view that can be explained is explained" + if (left.leftOut > 0) ". ${left.leftOut} left out." else ""
-            else -> "Explains this view: $left"
-        }
-    }
-
-    override fun actionPerformed(event: AnActionEvent) = if (service.explainingNow) service.stopExplaining() else service.explainView()
+    return DefaultActionGroup(refresh, view, find)
 }
 
 /** In the title bar of the tool window. */
@@ -294,33 +265,65 @@ internal fun showRowMenu(service: DiffMapService, id: String, at: RelativePoint)
 private fun String.titled() = split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
 
 private fun show(group: DefaultActionGroup, at: RelativePoint) = JBPopupFactory.getInstance().createActionGroupPopup(
-    null, group, DataManager.getInstance().getDataContext(at.component), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, false,
+    null, group, DataManager.getInstance().getDataContext(at.component), JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, true,
 ).show(at)
+
+/** Explains with AI. While it cannot be used, it stays in the menu and its tooltip says why. */
+internal class Explain(text: String, private val whyNot: () -> String?, private val run: () -> Unit) : DumbAwareAction(text) {
+    override fun getActionUpdateThread() = ActionUpdateThread.EDT
+    override fun update(event: AnActionEvent) {
+        val reason = whyNot()
+        event.presentation.isEnabled = reason == null
+        event.presentation.description = reason
+    }
+
+    override fun actionPerformed(event: AnActionEvent) = run()
+}
+
+/** What can be explained: the method [id], and the whole view. */
+internal fun explainItems(service: DiffMapService, id: String? = null): List<Explain> = if (!service.offersInMenus) emptyList() else listOfNotNull(
+    id?.let { Explain("Explain Only This Method", { service.whyNotMethod(it) }) { service.explainOnly(it) } },
+    Explain(service.explainText(), service::whyNotView, service::explainView),
+)
+
+/** The menu of an empty part of the map. */
+internal fun showEmptyMenu(service: DiffMapService, at: RelativePoint) {
+    val items = explainItems(service)
+    if (service.model != null && items.isNotEmpty()) show(DefaultActionGroup(items), at)
+}
 
 /** The menu of a method or a class on the map. */
 internal fun showMapMenu(service: DiffMapService, id: String, at: RelativePoint) {
     val member = service.member(id)
-    val classId = member?.classId ?: id.takeIf(service::isClass) ?: return
+    val classId = member?.classId ?: id.takeIf(service::isClass) ?: return showEmptyMenu(service, at)
     val group = DefaultActionGroup()
+    // What cannot be used now is left out.
+    fun add(text: String, enabled: Boolean = true, run: () -> Unit) {
+        if (enabled) group.add(Do(text, run = run))
+    }
     val gone = member?.status == Status.DELETED
     if (!gone) group.add(Do("Open Code") { service.open(id, focus = true) })
-    group.add(Do("Show Before and After", enabled = { service.hasDifference(id) }) { service.showDifference(id) })
+    add("Show Before and After", service.hasDifference(id)) { service.showDifference(id) }
     service.reviewed(id)?.let { done -> group.add(Do(if (done) "Mark as Not Reviewed" else "Mark as Reviewed") { service.toggleReviewed(id) }) }
     if (member != null && !gone) {
         val callable = member.kind == MemberKind.METHOD || member.kind == MemberKind.CONSTRUCTOR
         group.addSeparator()
         if (member.kind != MemberKind.FIELD) group.add(Do("Start from Here") { service.startFrom(id) })
-        group.add(Do("Add Its Callers", enabled = { !member.callersShown && member.callerCount != 0 || service.offersCallers(id) }) {
+        add("Add Its Callers", !member.callersShown && member.callerCount != 0 || service.offersCallers(id)) {
             if ((member.callerCount ?: 0) > MAX_SHOWN_CALLERS) service.listCallers(id, at) else service.showCallers(id, at)
-        })
-        if (callable) group.add(Do("Add What It Calls", enabled = { !member.calleesShown || service.offersCallees(id) }) { service.showCallees(id, at) })
+        }
+        if (callable) add("Add What It Calls", !member.calleesShown || service.offersCallees(id)) { service.showCallees(id, at) }
         for (callers in listOf(true, false)) service.hiddenAround(id, callers)?.let { hidden ->
             val what = if (callers) "Callers" else "Calls"
             group.add(Do(if (hidden.shown) "Hide Its ${hidden.label.removePrefix("Hide ")} Hidden $what Again" else "Show Its ${hidden.label.removeSuffix(" hidden")} Hidden $what") { service.toggleHidden(id, callers) })
         }
         if (member.implementationCount > 1) {
-            group.add(Do("Add Its ${member.implementationCount} Implementations", enabled = { !member.implementationsShown }) { service.showImplementations(id) })
+            add("Add Its ${member.implementationCount} Implementations", !member.implementationsShown) { service.showImplementations(id) }
         }
+    }
+    explainItems(service, id.takeIf { member?.canBeExplained() == true }).takeIf { it.isNotEmpty() }?.let {
+        group.addSeparator()
+        group.addAll(it)
     }
     group.addSeparator("Show in this class")
     if (service.hiddenChanges(classId)) group.add(Do("Hidden Changes") { service.showHiddenChanges(classId) })
@@ -329,6 +332,6 @@ internal fun showMapMenu(service: DiffMapService, id: String, at: RelativePoint)
     group.add(Check("Constructors", { toggles().constructors }) { service.setClassToggles(classId, toggles().copy(constructors = it)) })
     group.add(Check("Fields", { toggles().fields }) { service.setClassToggles(classId, toggles().copy(fields = it)) })
     group.add(Check("Getters and Setters", { toggles().accessors }) { service.setClassToggles(classId, toggles().copy(accessors = it)) })
-    group.add(Do("Same as the Rest of the Map", enabled = { classId in service.options.classToggles }) { service.setClassToggles(classId, null) })
+    add("Same as the Rest of the Map", classId in service.options.classToggles) { service.setClassToggles(classId, null) }
     show(group, at)
 }

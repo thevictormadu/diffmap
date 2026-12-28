@@ -427,3 +427,16 @@ test('a file and its only class are one box, with everything both had', async ()
   assert.equal(after.edges.length, before.edges.length);
   assert.deepEqual(arrowsOverMethods(after), []);
 });
+
+test('from close by there is room for the bulb after the last word before an explanation', async () => {
+  const picture = pictureOf(small as unknown as MapModel);
+  for (const m of picture.members) m.inOut = 'in: OrderRequest request, String customer, long total, boolean express, out: Order';
+  picture.members[0]!.explanation = { title: 'AI explanation. Out of date, because the code has changed', text: 'Places an order.', warning: null, provider: 'Fake' };
+  const layout = await layoutMap(picture, measure, undefined, true);
+  for (const m of layout.members) {
+    const places = m.lines.filter((l) => l.room);
+    assert.equal(places.length, 1, m.member.id);
+    assert.equal(places[0]!.kind, m.member.explanation ? 'ai-title' : 'in-out');
+    assert.ok(places[0]!.x + measure(places[0]!.text) <= m.x + m.width - 24, 'the bulb covers no text');
+  }
+});

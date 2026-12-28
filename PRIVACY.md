@@ -8,9 +8,9 @@ DiffMap runs inside your IDE. Its author receives nothing from it: no code, no u
 
 Maps are made on your computer. DiffMap makes no network requests.
 
-## With Explain with AI
+## With AI explanations
 
-This is off until you use it and agree, separately for each project.
+These are off until you ask for one and agree, separately for each project.
 
 - **Who receives it:** the command-line AI tool you choose. DiffMap starts that tool on your computer and gives it the text. The tool then sends it to its own provider, with your own sign-in and under that provider's terms.
 - **What is sent:** the code of the methods being explained, the code that calls them, and the names of what they call. If you ask it to compare a change with its task, it also sends the task you paste in and the changed lines.
@@ -18,6 +18,8 @@ This is off until you use it and agree, separately for each project.
 - **What is never sent:** files that match your list under **Settings > Tools > DiffMap**. The list starts empty.
 - **Secrets:** obvious ones are masked, but not every kind can be recognised.
 - **Sign-in:** DiffMap never asks for or stores a password or token.
+
+Pointing at a method, or seeing the bulb on it, sends nothing.
 
 **Test Connection** in the settings sends one made-up method, never your code.
 

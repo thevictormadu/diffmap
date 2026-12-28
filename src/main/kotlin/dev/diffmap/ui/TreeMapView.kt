@@ -57,21 +57,33 @@ class TreeMapView(private val events: MapEvents) : MapView {
         })
         tree.addMouseListener(object : PopupHandler() {
             override fun invokePopup(component: Component, x: Int, y: Int) {
-                TreeUtil.selectPath(tree, tree.getPathForLocation(x, y) ?: return)
-                selected()?.takeIf { it.hasMenu }?.let { events.openMenu(it.id, RelativePoint(tree, Point(x, y))) }
+                val path = tree.getPathForLocation(x, y)
+                if (path == null) tree.clearSelection() else TreeUtil.selectPath(tree, path)
+                openMenu(Point(x, y))
             }
         })
         tree.addKeyListener(object : KeyAdapter() {
             override fun keyPressed(event: KeyEvent) {
                 events.used()
-                if (event.keyCode != KeyEvent.VK_ENTER) return
+                val menu = event.keyCode == KeyEvent.VK_CONTEXT_MENU || event.keyCode == KeyEvent.VK_F10 && event.isShiftDown
+                if (event.keyCode != KeyEvent.VK_ENTER && !menu) return
                 event.consume()
+                if (menu) return openMenu(tree.selectionPath?.let(tree::getPathBounds)?.let { Point(it.x, it.y + it.height) } ?: Point())
                 if (!activate(tree.getPathBounds(tree.selectionPath ?: return)!!.location)) openSelected(focus = true)
             }
         })
     }
 
     private fun selected() = (tree.selectionPath?.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? Entry
+
+    /** The menu of the selected method or class, or of the map. */
+    internal fun openMenu(at: Point) {
+        val entry = selected()?.takeIf { it.hasMenu }
+        if (entry == null) events.openMapMenu(RelativePoint(tree, at)) else events.openMenu(entry.id, RelativePoint(tree, at))
+    }
+
+    /** The menus offer it here. */
+    override fun offer(offer: Offer?) = Unit
 
     /** What a click does. Returns false when it only selects. */
     internal fun activate(at: Point): Boolean {

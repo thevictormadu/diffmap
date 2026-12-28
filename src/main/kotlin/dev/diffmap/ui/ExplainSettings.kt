@@ -31,6 +31,10 @@ class ExplainSettings : PersistentStateComponent<ExplainSettings.Values> {
         var excludes = ""
         var alwaysShow = false
         var consents: MutableSet<String> = mutableSetOf()
+        /** Whether the map says that methods can be explained. */
+        var offer = true
+        /** The projects in which explanations were turned off. */
+        var offIn: MutableSet<String> = mutableSetOf()
     }
 
     private var values = Values()
@@ -53,12 +57,16 @@ class ExplainSettings : PersistentStateComponent<ExplainSettings.Values> {
         override fun give(connection: Connection) {
             // A new set each time, because the interface thread may be reading the old one.
             values.consents = (values.consents + key(project, connection)).toMutableSet()
+            values.offIn = (values.offIn - project.locationHash).toMutableSet()
         }
     }
 
     fun isOn(project: Project) = values.consents.any { it.startsWith("${project.locationHash}:") }
 
+    fun offers(project: Project) = values.offer && project.locationHash !in values.offIn
+
     fun turnOff(project: Project) {
+        values.offIn = (values.offIn + project.locationHash).toMutableSet()
         values.consents = values.consents.filterNot { it.startsWith("${project.locationHash}:") }.toMutableSet()
     }
 

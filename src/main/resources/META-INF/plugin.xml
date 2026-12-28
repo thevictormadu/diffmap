@@ -14,7 +14,7 @@
     </ul>
     <p>Arrows come only from code analysis. A solid arrow is a certain call, and a dashed one is possible, such as a call through an interface.</p>
     <p><b>Languages:</b> Java, Kotlin, Groovy, JavaScript, TypeScript, Python and C#, where the IDE supports them. Python in IntelliJ IDEA needs JetBrains' Python plugin. C# is mapped in Rider only.</p>
-    <p><b>Privacy:</b> maps are made on your computer. Optional explanations use a command-line AI tool you already have, and send code only after you see it and agree. Without them, DiffMap makes no network requests.
+    <p><b>Privacy:</b> maps are made on your computer. Optional explanations, from the bulb on a method, use a command-line AI tool you already have, and send code only after you see it and agree. Without them, DiffMap makes no network requests.
       <a href="https://github.com/thevictormadu/diffmap/blob/main/PRIVACY.md">Privacy</a></p>
     <p><a href="https://github.com/thevictormadu/diffmap#readme">Guide and known limits</a> · <a href="https://github.com/thevictormadu/diffmap/issues">Report a problem</a></p>
   ]]></description>

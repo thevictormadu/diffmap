@@ -1,7 +1,8 @@
-import { drawEdge, drawMap, drawNames, endRingOf, lineOf, outlineOf } from './draw';
+import { drawBulb, drawEdge, drawMap, drawNames, endRingOf, lineOf, outlineOf } from './draw';
 import { nextBox, type Direction } from './keys';
 import { placeNames } from './names';
 import { noteFor, Popup } from './popup';
+import { Tip } from './tip';
 import { HEADER, layoutMap, type Layout, type PlacedEdge, type Rect, type TextStyle } from './layout';
 import { routeCounted } from './routes';
 import type { Placement } from './placement';
@@ -16,6 +17,7 @@ type FromPlugin =
   | { type: 'theme'; theme: Theme }
   | { type: 'picture'; picture: Picture; fresh: boolean }
   | { type: 'select'; id: string }
+  | { type: 'offer'; offer: Offer | null }
   | { type: 'zoom'; by: number; x: number; y: number };
 
 type ToPlugin =
@@ -29,6 +31,8 @@ type ToPlugin =
   | { type: 'action'; id: string; action: string; x: number; y: number }
   | { type: 'tick'; id: string }
   | { type: 'menu'; id: string; x: number; y: number }
+  | { type: 'mapMenu'; x: number; y: number }
+  | { type: 'explain' }
   | { type: 'callers'; id: string; x: number; y: number }
   | { type: 'arrow'; id: string; x: number; y: number }
   | { type: 'used' }
@@ -59,6 +63,24 @@ let shown: Picture | undefined;
 /** The flow that is shown on its own, and how the whole map was when it was left for a flow. */
 let onlyFlow: string | undefined;
 let whole: { placement: Placement; scale: number; zoomed: boolean; near: boolean; left: number; top: number; selected: string | undefined } | undefined;
+
+/** What a bulb on each of these methods says it would explain. Hovering only shows it. */
+interface Offer { text: string; ids: string[] }
+let offer: Offer | null = null;
+function showOffer(): void {
+  tip.close();
+  const ids = new Set(offer?.ids);
+  for (const placed of layout?.members ?? []) {
+    const box = find(placed.member.id);
+    box?.querySelector('.bulb')?.remove();
+    const offered = ids.has(placed.member.id);
+    box?.classList.toggle('offered', offered);
+    if (offered) {
+      box?.append(drawBulb(placed, offer!.text));
+      box?.setAttribute('aria-description', `Not explained yet. The menu can explain it. ${offer!.text}`);
+    } else box?.removeAttribute('aria-description');
+  }
+}
 
 /** The plugin only draws a map again by itself while the reader has done nothing with it. */
 let used = false;
@@ -217,6 +239,7 @@ async function show(picture: Picture, fresh: boolean): Promise<void> {
     if (fresh) zoomed = false;
     if (back) ({ zoomed, scale } = back);
     map.replaceChildren(drawMap(layout, picture.flow));
+    showOffer();
     routed.clear();
     marked = undefined;
     pointedAt = null;
@@ -361,6 +384,7 @@ function select(id: string, center: boolean): void {
 }
 
 const popup = new Popup((id) => (shown ? noteFor(shown, id) : undefined));
+const tip = new Tip((id) => shown !== undefined && noteFor(shown, id) !== undefined);
 
 /**
  * Pointing at an arrow marks it and the boxes at its ends. The arrows that stood out until then step back, because there is
@@ -424,7 +448,10 @@ map.addEventListener('pointerdown', () => {
   popup.close();
   map.classList.remove('keys');
 });
-map.addEventListener('scroll', () => popup.close());
+map.addEventListener('scroll', () => {
+  popup.close();
+  tip.close();
+});
 
 /** What a click does to a box as a whole. Returns whether the box has code, which a double-click or Enter opens. */
 function activate(box: SVGGElement, x: number, y: number): boolean {
@@ -448,7 +475,7 @@ map.addEventListener('click', (event) => {
     send({ type: 'open', id: first, focus: false });
     return;
   }
-  const part = target.closest<SVGGElement>('[data-calls], [data-toggle], [data-tick], [data-menu], [data-more], [data-hidden], [data-changes], [data-action], [data-edge]');
+  const part = target.closest<SVGGElement>('[data-calls], [data-toggle], [data-tick], [data-menu], [data-more], [data-hidden], [data-changes], [data-explain], [data-action], [data-edge]');
   const box = target.closest<SVGGElement>('[data-id]');
   const data = part?.dataset;
   if (data?.['calls']) select(data['calls'], false);
@@ -459,7 +486,8 @@ map.addEventListener('click', (event) => {
   else if (data?.['more']) {
     select(box!.dataset['id']!, false);
     send({ type: 'more', id: selected!, direction: data['more'], ...at });
-  } else if (data?.['changes']) send({ type: 'hiddenChanges', id: data['changes'] });
+  } else if (part?.matches('.bulb')) send({ type: 'explain' });
+  else if (data?.['changes']) send({ type: 'hiddenChanges', id: data['changes'] });
   else if (data?.['hidden']) {
     select(box!.dataset['id']!, false);
     send({ type: 'hidden', id: selected!, direction: data['hidden'] });
@@ -482,7 +510,7 @@ map.addEventListener('click', (event) => {
 map.addEventListener('contextmenu', (event) => {
   event.preventDefault();
   const box = targetOf(event).closest<SVGGElement>('.member, .class');
-  if (!box) return;
+  if (!box) return send({ type: 'mapMenu', x: event.clientX, y: event.clientY });
   select(box.dataset['id']!, false);
   send({ type: 'menu', id: selected!, x: event.clientX, y: event.clientY });
 });
@@ -509,6 +537,9 @@ document.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       if (activate(current, point.x, point.y)) send({ type: 'open', id: selected!, focus: true });
     } else send({ type: 'menu', id: selected!, ...point });
+  } else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+    event.preventDefault();
+    send({ type: 'mapMenu', x: Math.round(map.clientWidth / 2), y: Math.round(map.clientHeight / 3) });
   }
 });
 
@@ -568,7 +599,10 @@ const diffMap = {
   receive(message: FromPlugin): void {
     if (message.type === 'theme') applyTheme(message.theme);
     else if (message.type === 'picture') void show(message.picture, message.fresh);
-    else if (message.type === 'zoom') {
+    else if (message.type === 'offer') {
+      offer = message.offer;
+      showOffer();
+    } else if (message.type === 'zoom') {
       use();
       zoomAt(scale * message.by, message.x, message.y);
     }

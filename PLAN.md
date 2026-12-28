@@ -148,7 +148,7 @@ One action opens the map, and one click reaches any code.
 2. The map opens in a tool window on the right, beside the editor (see “The tool window”). A menu switches to staged only or this branch.
 3. A **Flow** menu in the toolbar lists the flows, for example `POST /orders`. Choosing one shows only that flow, with its steps numbered.
    A line below the map counts the changed methods this leaves out, beside **Show whole map**. The View menu can show the whole map with the rest dimmed instead.
-4. **Explain with AI** explains what is on the map now. Resting on a method then shows what it does, and resting on a line shows why one method calls the other, in a small pop-up.
+4. The **bulb** on a method explains what is on the map now. Resting on a method then shows what it does, and resting on a line shows why one method calls the other, in a small pop-up.
 5. Clicking a method highlights what it calls and what calls it. Double-clicking it opens its code in the editor. Its menu also opens the before-and-after diff. The map stays in place.
 6. Methods marked **Look hard** state the reason, such as `Writes to database`.
 7. The developer ticks a method as reviewed. The line below the map shows `14 of 23 reviewed, 2 look-hard left`.
@@ -180,12 +180,11 @@ On the left of the toolbar, what the map shows:
 
 On the right, always in sight:
 
-- **Explain with AI:** one button for the current view: its scope, flow and what is shown. It is off when everything in view is explained.
 - **Refresh**.
 - **View:** shows or hides constructors, fields, getters and setters, tests and unchanged methods, and groups by package, layer, module or none.
 - **Find:** an icon that opens a text box. Type a name to centre it. Esc closes it.
 
-When space is tight, Explain with AI becomes an icon first, then the names on the left are shortened.
+When space is tight, the names on the left are shortened. Explaining starts from the map itself: see [Explaining from the map](#explaining-from-the-map).
 Zoom and fit are on the map, bottom right. **Expand** is in the window’s title bar.
 
 Everything else goes in a menu.
@@ -955,6 +954,24 @@ changed methods among dozens of plain ones. This is display only: the arrows sta
   without a visible reason. Its class says so, such as `1 changed constructor hidden, calls 8 methods`, and a click shows them.
 - [x] **One switch for unchanged methods.** In the eye menu, **Unchanged Methods** replaces **Unchanged Callers** and covers both directions.
   Off, they are left out and counted. A method between two changed ones stays, or those would look unconnected.
+
+## Explaining from the map
+
+The toolbar's **Explain with AI** button is replaced by a bulb on the methods, where the explanation will appear. Consent, the preview,
+masking, the exclude list and the cache stay as they are. Pointing at a method never sends or prepares anything.
+
+- [x] **A bulb on methods that are not explained, or whose explanation is out of date.** It shows while the method is pointed at or selected,
+  in the place of the explanation's mark, and never with it. It explains the whole view and says how much, such as `Explain 14 methods, 9 connections in view`.
+  From close by it is where the explanation will be written.
+  - No bulb on deleted methods, methods that were left out, rows of folded methods, while the project loads or while the tool works.
+  - Methods inside a folded row are not in view, so they are not sent. Open the row first.
+- [x] **Explain Only This Method** in the menu sends one method, without the calls around it. The view can be explained from the menu of a method, a class
+  or an empty part of the map. An item that cannot be used says why in its tooltip.
+- [x] **Progress.** While the tool works, a line below the map says what is being explained, with **Stop**. The task comparison shows it too.
+- [x] **Tooltips the map draws itself.** Those of the browser do not appear inside the IDE, so the plus, the bulb and the other small buttons seemed to have none.
+- [x] **One hint**, once for each user, after the first hint was closed.
+- [x] **Turning it off.** The settings have **Offer explanations on the map**. Turned off for one project, the bulb goes and the menu items stay, so it can be used again.
+  With no tool chosen, the bulb leads to the settings, as the button did.
 
 ## Testing, risks and open decisions
 

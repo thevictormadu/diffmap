@@ -75,11 +75,13 @@ class ExplainConfigurable : Configurable {
         private val arguments = JBTextField()
         private val excludes = JBTextArea(5, 40)
         private val alwaysShow = JBCheckBox("Show what will be sent every time")
+        private val offer = JBCheckBox("Offer explanations on the map")
         private val testButton = JButton("Test Connection")
         private val result = WrappingText()
 
         val component = panel {
             group("Explanations") {
+                row { cell(offer).comment("Shows a bulb on methods that have no explanation, and the menu items to explain them.") }
                 row("Explain with:") { cell(tool) }
                 row("Program:") { cell(path).align(AlignX.FILL).comment("The full path. It is started directly, not through a shell.") }
                 row("Arguments:") {
@@ -132,13 +134,16 @@ class ExplainConfigurable : Configurable {
             it.excludes = excludes.text.trim()
             it.alwaysShow = alwaysShow.isSelected
             it.consents = settings.state.consents
+            it.offer = offer.isSelected
+            // Switching it on again is for every project.
+            it.offIn = if (offer.isSelected && !settings.state.offer) mutableSetOf() else settings.state.offIn
         }
 
         fun isModified(): Boolean {
             val new = edited()
             val old = settings.state
             return new.provider != old.provider || new.paths != old.paths || new.arguments != old.arguments ||
-                new.excludes != old.excludes || new.alwaysShow != old.alwaysShow
+                new.excludes != old.excludes || new.alwaysShow != old.alwaysShow || new.offer != old.offer
         }
 
         fun reset() {
@@ -149,6 +154,7 @@ class ExplainConfigurable : Configurable {
             arguments.text = values.arguments
             excludes.text = values.excludes
             alwaysShow.isSelected = values.alwaysShow
+            offer.isSelected = values.offer
             tool.selectedIndex = PROVIDERS.indexOfFirst { it.id == values.provider } + 1
             show((tool.selectedItem as Choice).provider)
         }

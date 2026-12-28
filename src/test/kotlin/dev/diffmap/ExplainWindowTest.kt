@@ -82,6 +82,28 @@ class ExplainWindowTest : BasePlatformTestCase() {
         assertFalse(restarted.isOn(project))
     }
 
+    fun `test explanations are offered until they are turned off, and again after agreeing`() {
+        val connection = Connection(FakeProvider("good", mutableListOf()), Tool("x"))
+        assertTrue(settings.offers(project))
+        settings.turnOff(project)
+        assertFalse(settings.offers(project))
+        settings.consentOf(project).give(connection)
+        assertTrue(settings.offers(project))
+
+        val page = ExplainConfigurable()
+        val box = UIUtil.findComponentsOfType(page.createComponent(), javax.swing.JCheckBox::class.java).single { it.text.startsWith("Offer") }
+        box.isSelected = false
+        assertTrue(page.isModified)
+        page.apply()
+        assertFalse(settings.offers(project))
+        assertTrue("Consent is another matter", settings.isOn(project))
+        settings.turnOff(project)
+        box.isSelected = true
+        page.apply()
+        assertTrue("Switching it on is for every project", settings.offers(project))
+        page.disposeUIResources()
+    }
+
     fun `test the connection test sends only the made-up method`() {
         val sent = mutableListOf<String>()
         assertEquals("Explains Sample#add(int, int).", runBlocking { tryOut(Connection(FakeProvider("good", sent), Tool("x"))) })

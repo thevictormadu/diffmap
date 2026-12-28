@@ -15,6 +15,7 @@ import dev.diffmap.view.project
 import java.awt.Point
 import dev.diffmap.ui.FromPage
 import dev.diffmap.ui.MapTheme
+import dev.diffmap.ui.Offer
 import dev.diffmap.ui.ToPage
 import dev.diffmap.ui.TreeMapView
 import dev.diffmap.ui.buildTree
@@ -114,6 +115,18 @@ class MapViewTest : BasePlatformTestCase() {
         assertEquals(listOf("shop.OrderService#placeOrder(OrderRequest)"), events.opened)
     }
 
+    fun `test the tree has a menu for a method and one for the map`() {
+        val events = Recorder()
+        val view = TreeMapView(events)
+        Disposer.register(testRootDisposable, view)
+        view.show(picture(), fresh = true)
+        view.select("shop.OrderService#placeOrder(OrderRequest)")
+        view.openMenu(Point())
+        view.tree.clearSelection()
+        view.openMenu(Point())
+        assertEquals(listOf("shop.OrderService#placeOrder(OrderRequest)", null), events.menus)
+    }
+
     fun `test messages use the shape the page expects`() {
         assertEquals(FromPage.Open("m1", false), FromPage.parse("""{"type":"open","id":"m1","focus":false}"""))
         assertEquals(FromPage.Tick("m1"), FromPage.parse("""{"type":"tick","id":"m1"}"""))
@@ -124,6 +137,10 @@ class MapViewTest : BasePlatformTestCase() {
         assertEquals(FromPage.Used, FromPage.parse("""{"type":"used"}"""))
         assertEquals(FromPage.ShowHand("open"), FromPage.parse("""{"type":"hand","hand":"open"}"""))
         assertEquals(FromPage.ShowHand(null), FromPage.parse("""{"type":"hand","hand":null}"""))
+        assertEquals(FromPage.Explain, FromPage.parse("""{"type":"explain"}"""))
+        assertEquals(FromPage.MapMenu(3.0, 4.0), FromPage.parse("""{"type":"mapMenu","x":3,"y":4}"""))
+        assertEquals("""{"type":"offer","offer":{"text":"Explain 1 method in view","ids":["m1"]}}""", ToPage.ShowOffer(Offer("Explain 1 method in view", setOf("m1"))).toJson())
+        assertEquals("""{"type":"offer","offer":null}""", ToPage.ShowOffer(null).toJson())
         assertEquals("""{"type":"select","id":"m1"}""", ToPage.Select("m1").toJson())
         val theme = ToPage.ThemeChanged(MapTheme.current()).toJson()
         assertTrue(theme, theme.startsWith("""{"type":"theme","theme":{"dark":"""))
@@ -154,7 +171,10 @@ class MapViewTest : BasePlatformTestCase() {
         override fun listUnresolved(id: String, at: RelativePoint) = Unit
         override fun listCallers(id: String, at: RelativePoint) = Unit
         override fun openArrow(id: String, at: RelativePoint) = Unit
-        override fun openMenu(id: String, at: RelativePoint) = Unit
+        val menus = mutableListOf<String?>()
+        override fun openMenu(id: String, at: RelativePoint) { menus += id }
+        override fun openMapMenu(at: RelativePoint) { menus += null }
+        override fun explainView() = Unit
         override fun toggleReviewed(id: String) = Unit
         override fun used() = Unit
     }

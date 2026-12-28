@@ -59,6 +59,7 @@ import dev.diffmap.ui.DiffMapListener
 import dev.diffmap.ui.DiffMapService
 import dev.diffmap.review.reviewablesOf
 import dev.diffmap.ui.ExplainSettings
+import dev.diffmap.ui.explainItems
 import dev.diffmap.ui.HintLink
 import dev.diffmap.ui.ReviewState
 import dev.diffmap.ui.Start
@@ -930,6 +931,91 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         service.turnExplanationsOff()
         assertEmpty(window.explained.values)
         assertFalse(service.explanationsOn)
+    }
+
+    fun `test the bulb offers the view, and the menu one method`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        val settings = ExplainSettings.get()
+        Disposer.register(testRootDisposable) { settings.loadState(ExplainSettings.Values()) }
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) =
+            PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && !service.explainingNow && done() }, 30)
+        fun items(id: String? = null) = explainItems(service, id).map { it.templatePresentation.text }
+
+        val sent = mutableListOf<String>()
+        var asked = 0
+        service.connect = { Connection(FakeProvider("good", sent), Tool("fake")) }
+        service.confirm = { _, _ -> asked++; true }
+        service.notify = { _, _ -> }
+        service.forgetExplanations()
+        assertNull("No map", service.offer)
+        service.attach(window)
+        settle("No map") { window.methods.size == 16 && service.model!!.flowsSearched }
+
+        // The bulb is on what would be sent, and says how much that is. Nothing was sent or asked for it.
+        val all = service.unexplained
+        assertEquals(all.methods.map { it.id }.toSet(), service.offer!!.ids)
+        assertEquals("Explain ${all.methods.size} methods, ${all.connections.size} connections in view", service.offer!!.text)
+        assertTrue(window.methods.containsAll(service.offer!!.ids))
+        val deleted = service.model!!.members.filter { it.status == Status.DELETED }.map { it.id }
+        assertFalse(deleted.isEmpty())
+        assertTrue(service.offer!!.ids.none { it in deleted })
+        assertEmpty(sent)
+        assertEquals(0, asked)
+
+        // One method, without the calls around it.
+        val one = "shop.order.service.OrderService#cancel(long)"
+        assertEquals(listOf("Explain Only This Method", service.offer!!.text), items(one))
+        assertEquals("On a class or the map there is only the view", listOf(service.offer!!.text), items())
+        assertNull(service.whyNotMethod(one))
+        service.explainOnly(one)
+        settle("The method is not explained") { window.explained.isNotEmpty() }
+        assertEquals(setOf(one), window.explained.keys)
+        assertEmpty(window.explainedArrows)
+        assertEquals(1, asked)
+        assertEquals(listOf(one), Regex("^### (?:Method|Connection|Flow): (.+)$", RegexOption.MULTILINE).findAll(sent.single()).map { it.groupValues[1] }.toList())
+        assertFalse(one in service.offer!!.ids)
+        assertEquals(all.methods.size - 1, service.offer!!.ids.size)
+        assertEquals("This method is explained", service.whyNotMethod(one))
+        service.explainOnly(one)
+        assertFalse(service.explainingNow)
+
+        // Stop ends it, and the bulb comes back.
+        val slow = FakeProvider("slow", mutableListOf())
+        service.connect = { Connection(slow, Tool("fake")) }
+        val left = service.offer!!
+        service.explainView()
+        PlatformTestUtil.waitWithEventsDispatching("Not started", { slow.running }, 30)
+        assertEquals(left.text.replace("Explain ", "Explaining ").replace(" in view", "…"), service.working)
+        assertNull("No bulb while it works", service.offer)
+        assertEquals("Waiting for the AI tool", service.whyNotView())
+        service.stopExplaining()
+        settle("Not stopped") { service.working == null }
+        assertFalse(slow.running)
+        assertEquals(left, service.offer)
+
+        // Another view offers only what is new in it.
+        service.connect = { Connection(FakeProvider("good", sent), Tool("fake")) }
+        val post = service.model!!.flows.single { it.label == "POST /orders" }
+        service.chooseFlow(post.id)
+        settle("The flow is not shown") { post.steps.first() in window.methods }
+        service.explainView()
+        settle("The flow is not explained") { service.unexplained.isEmpty }
+        assertNull(service.offer)
+        assertTrue(service.whyNotView()!!, service.whyNotView()!!.startsWith("Everything in this view"))
+        val explained = window.explained.keys
+        service.chooseFlow(null)
+        settle("The whole map is not shown") { one in window.methods && service.offer != null }
+        assertTrue(service.offer!!.ids.none { it in explained || it == one })
+
+        // Turned off for the project there is no bulb, but the menu can turn it on again. Switched off in the settings there is neither.
+        service.turnExplanationsOff()
+        assertNull(service.offer)
+        assertEquals(2, items(one).size)
+        settings.state.offer = false
+        assertEmpty(items(one))
     }
 
     fun `test the code to explain is the version on the map`() {

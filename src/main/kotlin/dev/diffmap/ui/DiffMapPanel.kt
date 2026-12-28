@@ -47,7 +47,7 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
 
         override fun actionPerformed(event: AnActionEvent) = showFind(true)
     }
-    private val buttons = ActionManager.getInstance().createActionToolbar("DiffMap", createButtons(service, this, find), true)
+    private val buttons = ActionManager.getInstance().createActionToolbar("DiffMap", createButtons(service, find), true)
     private val cards = CardLayout()
     private val center = JPanel(cards)
     /** Fills the window, so that a long message wraps instead of being cut off. */
@@ -63,6 +63,7 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
     private val loadBar = EditorNotificationPanel(EditorNotificationPanel.Status.Warning).apply { isVisible = false }
     private val loadLink = loadBar.createActionLabel("Refresh") { service.refresh() }
     private val explainBar = ExplainBar(service)
+    private val workBar = WorkBar(service)
     // Long counts wrap in a narrow panel rather than being cut off.
     private val summary = WrappingText().apply {
         border = JBUI.Borders.empty(4, 8)
@@ -90,6 +91,9 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
         "Double-click a method to open its code, or click + to see who calls it and what it calls. Right-click for more. To follow one request, choose it in the flow menu.",
         parent,
     ).withHeader("Reading the map")
+    private val explainTip = GotItTooltip(
+        "dev.diffmap.explain", "Point at a method and click the bulb to explain it with AI. Right-click for one method only. You see what is sent before you agree to it.", parent,
+    ).withHeader("Explanations")
 
     init {
         toolbar.targetComponent = this
@@ -145,21 +149,19 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
         add(JPanel(BorderLayout()).apply {
             add(flowBar, BorderLayout.NORTH)
             add(summary, BorderLayout.CENTER)
+            add(workBar, BorderLayout.SOUTH)
         }, BorderLayout.SOUTH)
         service.attach(this)
         // The project outlives a window that is closed for good.
         Disposer.register(parent) { service.detach(this) }
     }
 
-    override val explainInWords: Boolean
-        get() = leftOver(menuNames(service)) >= widthOf(EXPLAIN) + JBUI.scale(8)
-
     override val nameLength: Int
         get() = NAME_LENGTHS.first { length -> length == NAME_LENGTHS.last() || leftOver(menuNames(service).map { shorten(it, length) }) >= 0 }
 
     /** The width left when the menus have these names and every button is only an icon. */
     private fun leftOver(names: List<String>): Int {
-        val icons = 4 + (if (search.isVisible) -1 else 0) + (if (service.canGoBack) 1 else 0)
+        val icons = 3 + (if (search.isVisible) -1 else 0) + (if (service.canGoBack) 1 else 0)
         val find = if (search.isVisible) search.preferredSize.width else 0
         return width - find - JBUI.scale(icons * 26 + names.size * 40 + 24) - names.sumOf(::widthOf)
     }
@@ -204,7 +206,10 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
         flowBar.isVisible = flowText.text.isNotEmpty()
         cards.show(center, "map")
         if (fresh) countFound()
-        tip.show(toolbar.component, GotItTooltip.BOTTOM_LEFT)
+        view.offer(service.offer)
+        // One at a time.
+        if (tip.canShow()) tip.show(toolbar.component, GotItTooltip.BOTTOM_LEFT)
+        else if (service.offer != null && explainTip.canShow()) explainTip.show(toolbar.component, GotItTooltip.BOTTOM_LEFT)
     }
 
     override fun select(id: String) = view.select(id)
@@ -224,6 +229,8 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
         loadLink.isVisible = load?.canRefresh == true
         view.component.accessibleContext.accessibleDescription = load?.text
         explainBar.update()
+        workBar.update()
+        view.offer(service.offer)
         updateToolbars()
     }
 }

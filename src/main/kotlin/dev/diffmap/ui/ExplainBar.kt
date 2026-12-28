@@ -1,5 +1,6 @@
 package dev.diffmap.ui
 
+import com.intellij.ui.JBColor
 import com.intellij.ui.components.ActionLink
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
@@ -30,6 +31,30 @@ internal class ExplainBar(private val service: DiffMapService) : JPanel(BorderLa
         isVisible = note != null
         if (note == null) return
         text.text = note.text
+        revalidate()
+        repaint()
+    }
+}
+
+/** Says what the AI tool is doing, and can stop it. */
+internal class WorkBar(private val service: DiffMapService) : JPanel(BorderLayout()) {
+    private val text = WrappingText().apply { border = JBUI.Borders.empty(4, 8) }
+    private val stop = ActionLink("Stop") { service.stopExplaining() }
+
+    init {
+        border = JBUI.Borders.customLineTop(JBColor.border())
+        add(text, BorderLayout.CENTER)
+        add(JPanel(BorderLayout()).apply {
+            isOpaque = false
+            border = JBUI.Borders.empty(4, 0, 0, 8)
+            add(stop, BorderLayout.NORTH)
+        }, BorderLayout.EAST)
+        update()
+    }
+
+    fun update() {
+        isVisible = service.working != null
+        text.text = service.working.orEmpty()
         revalidate()
         repaint()
     }
