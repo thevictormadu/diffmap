@@ -808,6 +808,30 @@ before the next one starts.
 
   Pictures are in [docs/large-maps](docs/large-maps): `deleted-folded`, `deleted-open` and `where-to-start`. No expected test result changed, and the map of the sample project is the same as after step 3, pixel for pixel.
 
+**How groups connect, and arrows that are not drawn**
+
+Asked for in a side chat, after trying it on a real change: two groups looked unrelated until a method was clicked.
+
+- [x] While arrows are shown as counts, draw one faint arrow each way between connected groups, with the total, such as `39 calls`
+- [x] Say below the map when arrows are shown as counts, with **Show all** and the way back
+
+  How it works now.
+
+  - The total adds up the calls behind the counted arrows, and nothing else. The arrow is dashed when all of them are only possible.
+  - Clicking it lists the calls, and choosing one goes to it. Pointing at it, and a screen reader, name both groups and the total.
+  - When the arrows of a box are drawn, their calls are taken off the total, such as `32 more`. So no call is on the screen twice.
+  - These arrows run on the right of all the groups. All that leave a group share one line.
+  - **Show all** is for the map that is open, also after a refresh. A new map starts with counts. The tree view has no arrows, so it does not say this.
+  - Without groups, in a flow shown on its own, and on maps with 40 arrows or fewer, nothing is different.
+
+  In the sample with 289 changed methods, 6 of these arrows stand for 204 of the calls. The map is 750 wide at 0.82 of full size, and was at 0.90 before.
+  Drawing all 175 arrows took 303 ms and gave 0.39.
+
+  Not settled: a limit for maps with many groups. In a made-up change where 18 groups call each other at random, there were 119 of these arrows.
+  Their totals could be read, but a single line could hardly be followed.
+
+  Pictures are in [docs/large-maps](docs/large-maps): `groups-before` and `groups-after`, in both themes. No expected test result changed.
+
 **One box for a file and its only class**
 
 Asked for in a side chat, after step 4. It replaces the earlier rule to always draw both boxes.

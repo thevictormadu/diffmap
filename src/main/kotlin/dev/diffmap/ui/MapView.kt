@@ -12,6 +12,9 @@ import javax.swing.JComponent
 interface MapView : Disposable {
     val component: JComponent
 
+    /** Whether calls are drawn as lines, which a large map has too many of. */
+    val drawsArrows: Boolean
+
     /** [fresh] starts a new map. Otherwise every file keeps its place. */
     fun show(picture: Picture, fresh: Boolean)
     fun select(id: String)

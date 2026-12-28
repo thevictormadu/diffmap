@@ -24,6 +24,7 @@ import dev.diffmap.model.MemberKind.PROPERTY
 import dev.diffmap.model.Status
 import dev.diffmap.model.UnresolvedCall
 import dev.diffmap.view.Around
+import dev.diffmap.view.PictureEdge
 import dev.diffmap.view.GroupBy
 import dev.diffmap.view.Grouping
 import dev.diffmap.view.PictureExplanation
@@ -589,6 +590,55 @@ class ProjectionTest {
         val lit = draw(ViewOptions(flow = "w", onlyFlow = false), model = lots.copy(flows = listOf(flow))).picture
         assertEquals(listOf("C0#run() -> C1#run()"), lit.edges.filter { !it.counted }.map { it.id })
         assertEquals(listOf(false), draw(ViewOptions(flow = "w"), model = lots.copy(flows = listOf(flow))).picture.edges.map { it.counted })
+    }
+
+    private fun Projection.sums() = picture.between.associate { (it.from.substringAfter("part") to it.to.substringAfter("part")) to it.count }
+
+    @Test fun `one arrow each way between groups adds up the counted arrows`() {
+        // Files 0 to 29 in three packages of ten. Each calls the next five, and the last one calls the first.
+        val lots = many(30, 5).let { it.copy(edges = it.edges + edge("C29#run()", "C0#run()")) }
+        val drawn = draw(model = lots)
+        assertEquals(mapOf(("0" to "1") to 15, ("1" to "2") to 15, ("2" to "0") to 1), drawn.sums())
+        for (arrow in drawn.picture.between) {
+            assertEquals("Each call is behind it once", arrow.count, drawn.betweenGroups.getValue(arrow.id).toSet().size)
+            assertTrue(drawn.picture.edges.map { it.id }.containsAll(arrow.behind))
+        }
+        val text = drawn.picture.between.single { it.count == 1 }.tooltip
+        assertTrue(text, " calls " in text && "\n1 call\n" in text)
+
+        val overview = draw(ViewOptions(collapsed = initiallyCollapsed(lots)), model = lots)
+        assertEquals("Collapsing files changes no total", drawn.sums(), overview.sums())
+        val groups = drawn.picture.groups.map { it.id }
+        assertEquals("Nor does collapsing one group", drawn.sums(), draw(ViewOptions(collapsed = setOf(groups.last())), model = lots).sums())
+    }
+
+    @Test fun `an arrow between groups is dashed only when every call is possible`() {
+        fun certainties(sure: Int) = many(30, 5).let { map ->
+            draw(model = map.copy(edges = map.edges.mapIndexed { i, e -> e.copy(certainty = if (i < sure) Certainty.EXACT else Certainty.POSSIBLE) })).picture.between.map { it.certainty }
+        }
+        assertEquals(listOf(Certainty.POSSIBLE, Certainty.POSSIBLE), certainties(0))
+        assertEquals("The calls of file 9 come after 45 others", listOf(Certainty.EXACT, Certainty.POSSIBLE), certainties(50))
+    }
+
+    @Test fun `there are no arrows between groups on small maps, without groups, or in a flow`() {
+        assertEquals(emptyList<PictureEdge>(), draw(model = many(40, 1)).picture.between)
+        assertEquals(emptyList<PictureEdge>(), draw(model = many(30, 5) { "shop.big" }).picture.between)
+        val flow = MapFlow("w", "GET /run", listOf("C9#run()", "C10#run()"))
+        val lots = many(30, 5).copy(flows = listOf(flow))
+        assertEquals(emptyList<PictureEdge>(), draw(ViewOptions(flow = "w"), model = lots).picture.between)
+        assertEquals("The call that the flow draws is not counted again", 14, draw(ViewOptions(flow = "w", onlyFlow = false), model = lots).sums()["0" to "1"])
+    }
+
+    @Test fun `every arrow of a large map can be asked for`() {
+        val lots = many(30, 5)
+        val counted = draw(model = lots)
+        val all = draw(ViewOptions(allArrows = true), model = lots)
+        assertEquals(lots.edges.size, counted.tooMany)
+        assertEquals("So the way back can still be offered", lots.edges.size, all.tooMany)
+        assertFalse(all.picture.edges.any { it.counted })
+        assertEquals(emptyList<PictureEdge>(), all.picture.between)
+        assertFalse(all.summary, "shown as counts" in all.summary)
+        assertEquals("A small map offers neither", 0, draw(model = many(40, 1)).tooMany)
     }
 
     @Test fun `the caret's own file stays open in an overview`() {

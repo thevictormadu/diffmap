@@ -516,7 +516,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     private fun opened(
         start: Start, map: DiffMap, changes: ChangeSet, groupBy: GroupBy, options: ViewOptions, refreshed: MapModel?, branches: List<String>,
     ): Open {
-        val kept = if (refreshed == null) options.copy(revealed = emptyMap(), asked = emptySet()) else options
+        val kept = if (refreshed == null) options.copy(revealed = emptyMap(), asked = emptySet(), allArrows = false) else options
         val collapsed = if (refreshed == null) initiallyCollapsed(map.model, kept) else collapsedAfterRefresh(kept.collapsed, refreshed, map.model, kept)
         return Open(start, map, changes, Grouping.of(map.model, groupBy), emptyList(), kept.copy(collapsed = collapsed, absent = emptySet()), branches)
     }
@@ -913,7 +913,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     }
 
     override fun openArrow(id: String, at: RelativePoint) {
-        val calls = projection?.arrows?.get(id) ?: return id.removePrefix("callers ").let { if (it != id) listCallers(it, at) }
+        val calls = projection?.run { arrows[id] ?: betweenGroups[id] } ?: return id.removePrefix("callers ").let { if (it != id) listCallers(it, at) }
         val sites = calls.flatMap { edge ->
             val lines: List<Int?> = edge.callSites.map { it.line }.distinct().ifEmpty { listOf(null) }
             lines.map { line -> Choice("${nameOf(edge.from)} ${edge.kind.name.lowercase()} ${nameOf(edge.to)}" + line?.let { ", line $it" }.orEmpty()) { openCall(edge, line) } }

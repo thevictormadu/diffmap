@@ -62,6 +62,8 @@ export interface Hidden { label: string; text: string; names: string; shown: boo
 export interface PictureEdge { id: string; from: string; to: string; certainty: 'exact' | 'possible'; count: number; tooltip: string; explanation: Explanation | null;
   /** On a large map: only drawn when asked for. Its two boxes say how many calls they have. */
   counted?: boolean;
+  /** For an arrow between groups: the counted arrows that it stands for. */
+  behind?: string[];
 }
 
 export interface Picture {
@@ -71,6 +73,10 @@ export interface Picture {
   classes: PictureClass[];
   members: PictureMember[];
   edges: PictureEdge[];
+  /** One arrow each way between two groups, for all the counted arrows from one to the other. */
+  between?: PictureEdge[];
+  /** Set when every arrow of a large map was asked for. */
+  allArrows?: boolean;
   /** Which files are joined over the whole map, hidden parts included. */
   links: { from: string; to: string }[];
   /** The chosen flow: the ids of its steps, what is around them, and its arrows. The rest is dimmed, unless `only` the flow is shown. */

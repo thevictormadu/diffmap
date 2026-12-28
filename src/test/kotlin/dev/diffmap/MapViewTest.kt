@@ -26,6 +26,7 @@ import javax.swing.tree.DefaultMutableTreeNode
 class MapViewTest : BasePlatformTestCase() {
     fun `test tree is shown when the browser is unavailable`() {
         val view = createMapView(testRootDisposable, Recorder(), browserAvailable = false)
+        assertFalse("So it never says that arrows are shown as counts", view.drawsArrows)
         assertInstanceOf(view, TreeMapView::class.java)
     }
 

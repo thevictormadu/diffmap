@@ -1,5 +1,6 @@
 import ELK from 'elkjs/lib/elk.bundled.js';
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
+import { betweenRoom, layoutBetween } from './between';
 import { joinsOf, separate, simplify } from './geometry';
 import { placeFiles, type Placement } from './placement';
 import { NEAR_LANE, Ports } from './ports';
@@ -51,6 +52,8 @@ export interface Layout {
   classes: PlacedClass[];
   members: PlacedMember[];
   edges: PlacedEdge[];
+  /** From group to group, on the right of them all. */
+  between: PlacedEdge[];
   calls: PlacedCalls[];
   /** Pass this to the next layout of the same map to keep every file in place. */
   placement: Placement;
@@ -145,8 +148,10 @@ export async function layoutMap(whole: Picture, measure: Measure, previous?: Pla
     })];
   }));
 
-  const result: Layout = { width: 0, height: 0, groups: [], files: [], classes: [], members: [], edges: [], calls: [], placement };
+  const result: Layout = { width: 0, height: 0, groups: [], files: [], classes: [], members: [], edges: [], between: [], calls: [], placement };
   if (sections.length === 0) return result;
+  const between = whole.between ?? [];
+  for (const s of sections) if (s.group) s.height = Math.max(s.height, betweenRoom(s.group.id, between));
   const anchors = new Map<string, Rect>();
   const stack = stackSections(sections, outer, ports);
   result.width = stack.width;
@@ -170,6 +175,12 @@ export async function layoutMap(whole: Picture, measure: Measure, previous?: Pla
       result.members.push(...block.members.map((m) => ({ ...moveIn(m), tags: m.tags.map(moveIn), lines: m.lines.map(moveIn) })));
       result.edges.push(...block.localEdges.map((e) => ({ ...e, points: e.points.map(moveIn) })));
     }
+  }
+
+  if (between.length > 0) {
+    const lines = layoutBetween(result.groups, between, stack.lanesEnd, (text) => measure(text, 'member'));
+    result.between = lines.placed;
+    result.width = Math.max(result.width, lines.right + MARGIN);
   }
 
   // Routes end at the frame of a file. The last stretch to the anchor itself is a straight line.
@@ -309,6 +320,8 @@ function stackSections(sections: Section[], outer: PictureEdge[], ports: Ports) 
   return {
     placed,
     width: end + MARGIN,
+    /** Where the lanes for single arrows end. */
+    lanesEnd: end,
     height: y + MARGIN,
     routeOuter(edge: PictureEdge): Point[] {
       const port = ports.of(edge).in;
@@ -338,7 +351,7 @@ function countCalls(picture: Picture): Map<string, Calls> {
   return calls;
 }
 
-const callsOf = (n: number) => `${n} call${n === 1 ? '' : 's'}`;
+export const callsOf = (n: number) => `${n} call${n === 1 ? '' : 's'}`;
 /** The arrow says which way the calls go: into the box, or out of it. */
 export const callsText = ({ into, out }: Calls) => [...(into ? [`→ ${callsOf(into)}`] : []), ...(out ? [`${callsOf(out)} →`] : [])];
 const CALLS_GAP = 14;

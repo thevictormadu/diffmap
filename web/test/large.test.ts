@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { callsText, layoutMap, type Layout, type Point, type Rect } from '../src/layout';
+import { callsOf, callsText, layoutMap, type Layout, type Point, type Rect } from '../src/layout';
 import { numbersOf } from '../src/draw';
 import { routeCounted } from '../src/routes';
-import type { Picture } from '../src/picture';
+import type { Picture, PictureEdge } from '../src/picture';
 import { fanMap, randomMap } from './fan-map';
 import { pictureOf } from './map-model';
 
@@ -108,4 +108,61 @@ test('arrows that share a line have one number for all their calls', async () =>
   const layout = await layoutMap(picture, measure);
   const numbers = [...numbersOf(layout.edges)].filter(([e, n]) => e.edge.from === 'Hub#many' && n.calls > 1);
   assert.deepEqual(numbers.map(([, n]) => n.calls), [3 * picture.edges.filter((e) => e.from === 'Hub#many').length]);
+});
+
+/** Joins the groups of a map as the plugin does. */
+function joined(picture: Picture): Picture {
+  const groupOf = new Map(picture.members.map((m) => [m.id, picture.files.find((f) => `${f.id}:c` === m.classId)!.groupId!]));
+  const between = new Map<string, PictureEdge>();
+  for (const e of picture.edges.filter((edge) => edge.counted)) {
+    const [from, to] = [groupOf.get(e.from)!, groupOf.get(e.to)!];
+    if (from === to) continue;
+    const id = `groups ${from} -> ${to}`;
+    const line = between.get(id) ?? { id, from, to, certainty: 'exact', count: 0, tooltip: '', explanation: null, behind: [] };
+    between.set(id, { ...line, count: line.count + e.count, behind: [...line.behind!, e.id] });
+  }
+  return { ...picture, between: [...between.values()] };
+}
+
+/** Forty files in as many groups as asked for. */
+function grouped(many: number): Picture {
+  const picture = counted(overview());
+  const id = (i: number) => `g${String(i % many).padStart(2, '0')}`;
+  return joined({ ...picture, groups: Array.from({ length: many }, (_, i) => ({ id: id(i), name: id(i), collapsed: false, summary: '' })),
+    files: picture.files.map((f, i) => ({ ...f, groupId: id(i) })) });
+}
+
+test('arrows between groups run on the right of every group, and none hides another or a number', async () => {
+  for (const many of [2, 3, 8, 20]) {
+    const picture = grouped(many);
+    const layout = await layoutMap(picture, measure);
+    assert.equal(layout.between.length, picture.between!.length);
+    const right = Math.max(...layout.groups.map((g) => g.x + g.width));
+    const arrivals = layout.between.map(({ edge, points }) => {
+      const [from, to] = [edge.from, edge.to].map((id) => layout.groups.find((g) => g.group.id === id)!) as unknown as [Rect, Rect];
+      const [start, end] = [points[0]!, points.at(-1)!];
+      assert.equal(start.x, from.x + from.width);
+      assert.equal(end.x, to.x + to.width);
+      assert.ok(start.y > from.y && start.y < from.y + from.height && end.y > to.y && end.y < to.y + to.height, 'both ends are at their group');
+      const lane = points[1]!.x;
+      assert.ok(lane >= right + measure(callsOf(edge.count)) + 10, 'the number has room');
+      assert.ok(lane < layout.width);
+      return { id: edge.id, from: edge.from, lane, y: end.y, out: start.y };
+    });
+    for (const a of arrivals) {
+      for (const b of arrivals) {
+        if (a.id !== b.id) assert.ok(Math.abs(a.y - b.y) >= 14, `${a.id} and ${b.id} arrive apart`);
+        assert.ok(Math.abs(a.y - b.out) >= 14, `${a.id} arrives apart from where ${b.id} leaves`);
+        if (a.from !== b.from && a.lane === b.lane) {
+          const span = (of: string) => arrivals.filter((x) => x.from === of).flatMap((x) => [x.y, x.out]);
+          assert.ok(Math.max(...span(a.from)) < Math.min(...span(b.from)) || Math.max(...span(b.from)) < Math.min(...span(a.from)), 'no two groups share a stretch');
+        }
+      }
+    }
+  }
+});
+
+test('a map without arrows between groups is laid out as before', async () => {
+  const { between: _, ...picture } = grouped(3);
+  assert.deepEqual(await layoutMap({ ...picture, between: [] }, measure), await layoutMap(picture, measure));
 });

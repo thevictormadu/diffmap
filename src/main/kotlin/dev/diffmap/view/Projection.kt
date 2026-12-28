@@ -45,6 +45,7 @@ data class Toggles(val constructors: Boolean = false, val fields: Boolean = fals
  *
  * [unfolded] holds the rows that were opened, by [deletedRow] and [unchangedRow]. [asked] holds what someone added to the map, which is
  * never folded or switched off. Without [unchangedMethods], unchanged methods are left out unless they link two changes.
+ * With [allArrows], a large map draws its arrows instead of counting them.
  * [revealed] holds what is shown for one method although the view hides it, and [flowRevealed] the same for a flow on its own.
  */
 data class ViewOptions(
@@ -64,6 +65,7 @@ data class ViewOptions(
     val revealed: Map<Around, Set<String>> = emptyMap(),
     val flowRevealed: Map<Around, Set<String>> = emptyMap(),
     val walk: WalkOnMap? = null,
+    val allArrows: Boolean = false,
 ) {
     fun togglesOf(classId: String) = classToggles[classId] ?: toggles
 
@@ -82,6 +84,8 @@ data class Around(val id: String, val callers: Boolean)
 /**
  * [short] says the same as [summary] with one total for everything hidden.
  * [arrows] leads from a drawn arrow back to the calls behind it. [summary] counts what is not on the screen.
+ * [betweenGroups] does the same for the arrows from group to group. [tooMany] is how many arrows are only counted, or would be if
+ * they had not been asked for.
  * [flowNote] is set when only a flow is shown, and says what that leaves out.
  * [hidden] holds the known callers and calls of the members on the screen that the view hides.
  * [leftOut] holds the unchanged methods that are only linked to hidden changes.
@@ -89,6 +93,7 @@ data class Around(val id: String, val callers: Boolean)
 class Projection(
     val picture: Picture, val arrows: Map<String, List<MapEdge>>, val summary: String, val flowNote: String? = null,
     val hidden: Map<Around, List<String>> = emptyMap(), val leftOut: Set<String> = emptySet(), val short: String = summary,
+    val betweenGroups: Map<String, List<MapEdge>> = emptyMap(), val tooMany: Int = 0,
 )
 
 /** Up to this many unchanged methods of a class are drawn one by one. */
@@ -298,9 +303,16 @@ private class Projector(
             )
         }
         val between = arrows.keys.filter { homeOf(it.first) != homeOf(it.second) }.map { arrowId(it.first, it.second) }.toSet()
-        val counted = if (between.size <= MAX_ARROWS || flowOnly) emptySet() else between - pictureFlow?.edges.orEmpty().toSet() - pictureWalk?.edges.orEmpty().toSet()
+        val tooMany = if (between.size <= MAX_ARROWS || flowOnly) emptySet() else between - pictureFlow?.edges.orEmpty().toSet() - pictureWalk?.edges.orEmpty().toSet()
+        val counted = if (options.allArrows) emptySet() else tooMany
         val edges = arrows.map { (ends, calls) -> pictureEdge(ends.first, ends.second, calls, arrowId(ends.first, ends.second) in counted) }
         val ids = edges.map { it.id }.zip(arrows.values).toMap()
+        val groupIds = groups.map { it.id }.toSet()
+        val groupOfFile = model.files.associate { it.id to it.groupId }
+        fun groupOf(anchor: String) = (if (anchor in groupIds) anchor else groupOfFile[homeOf(anchor)])?.takeIf { it in groupIds }
+        val joined = edges.filter { it.counted }.groupBy { groupOf(it.from) to groupOf(it.to) }.filterKeys { (from, to) -> from != null && to != null && from != to }
+        val names = groups.associate { it.id to it.name }
+        val betweenGroups = joined.map { (ends, behind) -> groupEdge(ends.first!!, ends.second!!, behind, names) }
         val filesIn = model.files.groupBy { it.groupId }
         val picture = Picture(
             groups = groups.map { group ->
@@ -319,10 +331,13 @@ private class Projector(
                 busy.map { Link(callersId(it), fileOf.getValue(it.id).id) }).distinct(),
             flow = pictureFlow,
             walk = pictureWalk,
+            between = betweenGroups,
+            allArrows = options.allArrows,
         )
         val hidden = open.filter { it.status != Status.DELETED }.flatMap { listOf(Around(it.id, callers = true), Around(it.id, callers = false)) }
             .associateWith(::hiddenAround).filterValues { it.isNotEmpty() }
-        return Projection(picture, ids, summary(counted.size), if (flowOnly) flowNote(flow!!) else null, hidden, leftOut, short())
+        return Projection(picture, ids, summary(counted.size), if (flowOnly) flowNote(flow!!) else null, hidden, leftOut, short(),
+            betweenGroups.associate { edge -> edge.id to edge.behind.flatMap(ids::getValue) }, tooMany.size)
     }
 
     /** A file that only came onto the map for a flow. */
@@ -545,6 +560,16 @@ private class Projector(
         // Only an arrow that stands for one connection can have a text of its own.
         val connection = calls.mapNotNull { it.explainable(members) }.distinct().singleOrNull()?.takeIf { calls.all { call -> call.connectionId() == it.id } }
         return PictureEdge(arrowId(from, to), from, to, certainty, maxOf(1, sites), tooltip, connection?.let(explained)?.toPicture(), counted)
+    }
+
+    /** Adds up the arrows [behind] it, and nothing else. */
+    private fun groupEdge(from: String, to: String, behind: List<PictureEdge>, names: Map<String, String>): PictureEdge {
+        val calls = behind.sumOf { it.count }
+        val certainty = if (behind.any { it.certainty == Certainty.EXACT }) Certainty.EXACT else Certainty.POSSIBLE
+        val tooltip = listOfNotNull(
+            "${names[from]} calls ${names[to]}", count(calls, "call") + if (certainty == Certainty.POSSIBLE) ", only possible" else "", "Click to list them",
+        ).joinToString("\n")
+        return PictureEdge("groups ${arrowId(from, to)}", from, to, certainty, calls, tooltip, behind = behind.map { it.id })
     }
 
     private fun nameOf(id: String) = members[id]?.let { "${classes.getValue(it.classId).name}.${it.label()}" } ?: classes.getValue(id).name

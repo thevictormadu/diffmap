@@ -16,7 +16,7 @@ export function noteFor(picture: Picture, id: string): Note | undefined {
       ],
     };
   }
-  const edge = picture.edges.find((e) => e.id === id);
+  const edge = [...picture.edges, ...(picture.between ?? [])].find((e) => e.id === id);
   if (edge) {
     const [heading = '', ...facts] = edge.tooltip.split('\n');
     return { heading, facts, explanations: edge.explanation ? [{ name: null, explanation: edge.explanation }] : [] };

@@ -43,6 +43,7 @@ class BrowserMapView(private val events: MapEvents) : MapView {
     private var hand: Hand? = null
     private var usual = Cursor.DEFAULT_CURSOR
 
+    override val drawsArrows = true
     override val component: JComponent = PinchPanel { by, at -> if (ready) send(ToPage.Zoom(by, at.x, at.y)) }
 
     // The browser's own component does nothing with a pinch.

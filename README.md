@@ -36,6 +36,8 @@ If you have Code Map, as DiffMap was called before, uninstall it first. The IDE 
 | See unchanged methods | More than three in a class share a row, so the changes stand out. Click it to open it, or switch off **Unchanged Methods** under the eye button |
 | See what a hidden change calls | Click the note on its class, such as `1 changed constructor hidden, calls 8 methods` |
 | See the arrows on a large map | Point at a box that says `4 calls →`, or click that count to keep them |
+| See how groups connect on a large map | The arrows on the right say how many calls go from one group to another. Click one to list them |
+| Draw every arrow on a large map | **Show all** below the map. **Show counts** goes back |
 | Hide tests or fields, or change the grouping | The eye button above the map |
 | Find a name | The magnifying glass above the map |
 | Add callers or callees | Click **+** on a method. If nothing appears, a message says why |

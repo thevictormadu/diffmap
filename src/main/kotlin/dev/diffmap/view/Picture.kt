@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
  *
  * An arrow can end at a member, a class, a collapsed file or a collapsed group, so all of their ids are unique.
  * [links] joins files over the whole map, hidden parts included. Columns come from it, so a toggle cannot move a file.
+ * [between] joins groups on a large map, one arrow each way for all the counted arrows. With [allArrows], a large map draws every arrow.
  */
 @Serializable
 data class Picture(
@@ -20,6 +21,8 @@ data class Picture(
     val links: List<Link>,
     val flow: PictureFlow? = null,
     val walk: PictureWalk? = null,
+    val between: List<PictureEdge> = emptyList(),
+    val allArrows: Boolean = false,
 )
 
 /** The boxes on the way to where a walk is, which is the last of them, and the arrows of the last call. */
@@ -106,11 +109,15 @@ data class PictureExplanation(val title: String, val text: String, val warning: 
 @Serializable
 data class Tag(val text: String, val kind: String, val action: String? = null)
 
-/** [counted] is set on a large map: the arrow is only drawn when it is asked for, and its two boxes say how many calls they have. */
+/**
+ * [counted] is set on a large map: the arrow is only drawn when it is asked for, and its two boxes say how many calls they have.
+ * An arrow between groups names the counted arrows [behind] it.
+ */
 @Serializable
 data class PictureEdge(
     val id: String, val from: String, val to: String, val certainty: Certainty, val count: Int, val tooltip: String,
     val explanation: PictureExplanation? = null, val counted: Boolean = false,
+    val behind: List<String> = emptyList(),
 )
 
 @Serializable

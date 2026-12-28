@@ -3,7 +3,7 @@ import { nextBox, type Direction } from './keys';
 import { placeNames } from './names';
 import { noteFor, Popup } from './popup';
 import { Tip } from './tip';
-import { HEADER, layoutMap, type Layout, type PlacedEdge, type Rect, type TextStyle } from './layout';
+import { HEADER, callsOf, layoutMap, type Layout, type PlacedEdge, type Rect, type TextStyle } from './layout';
 import { routeCounted } from './routes';
 import type { Placement } from './placement';
 import type { Picture } from './picture';
@@ -64,6 +64,9 @@ let near = false;
 /** Where the reader zoomed. What is there stays there when the boxes change size. */
 let lookingAt: Point | undefined;
 let shown: Picture | undefined;
+/** Where the files were when every arrow of a large map was asked for. They need more room between them. */
+let beforeAll: Placement | undefined;
+let allArrows = false;
 /** The flow that is shown on its own, and how the whole map was when it was left for a flow. */
 let onlyFlow: string | undefined;
 interface View { placement: Placement; scale: number; zoomed: boolean; near: boolean; left: number; top: number; selected: string | undefined }
@@ -238,6 +241,14 @@ async function show(picture: Picture, fresh: boolean): Promise<void> {
     centerNext = undefined;
     near = false;
   }
+  if (fresh) beforeAll = undefined;
+  else if (!!picture.allArrows !== allArrows && flow === undefined) {
+    const kept = picture.allArrows ? undefined : beforeAll;
+    if (picture.allArrows) beforeAll = placement;
+    placement = kept;
+    beforeWalk = undefined;
+  }
+  if (flow === undefined) allArrows = !!picture.allArrows;
   try {
     const next = await layoutMap(picture, measure, placement, near);
     if (draw !== latestDraw) return; // A newer picture arrived while this one was being laid out.
@@ -327,7 +338,20 @@ function drawAsked(): PlacedEdge[] {
   drawn.forEach((e) => e.remove());
   const before = map.querySelector('.member, .calls');
   for (const arrow of wanted) before?.before(drawEdge(arrow));
+  countBetween(new Set(wanted.map((a) => a.edge.id)));
   return wanted;
+}
+
+/** An arrow between groups leaves out the calls whose own arrows are drawn, so no call is on the screen twice. */
+function countBetween(drawn: Set<string>): void {
+  const counts = new Map(shown?.edges.map((e) => [e.id, e.count]));
+  for (const { edge } of layout?.between ?? []) {
+    const own = (edge.behind ?? []).filter((id) => drawn.has(id)).reduce((sum, id) => sum + counts.get(id)!, 0);
+    const line = map.querySelector<SVGGElement>(`[data-edge="${CSS.escape(edge.id)}"]`);
+    line?.classList.toggle('drawn', own === edge.count);
+    const text = line?.querySelector('.count');
+    if (text) text.textContent = own === 0 ? callsOf(edge.count) : `${edge.count - own} more`;
+  }
 }
 
 /** The arrows stay while the pointer follows them, and go when it reaches another box. */
@@ -346,6 +370,7 @@ let pointsOf = new Map<string, Point[]>();
 
 /** An arrow keeps clear of what is drawn around the boxes at its ends. */
 function drawLine(edge: SVGGElement): void {
+  if (edge.matches('.between')) return; // It ends on the other side of its box, where nothing is drawn.
   const { from, to } = edge.dataset;
   const pointed = edge.classList.contains('pointed');
   const ends = pointed ? { from: true, to: true } : edge.classList.contains('on') ? { from: from === selected, to: to === selected } : undefined;

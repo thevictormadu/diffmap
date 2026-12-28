@@ -1,4 +1,4 @@
-import { BUTTON, HEADER, NOTE, ROW, callsText, leadRoom, tickRoom, type Layout, type PlacedCalls, type PlacedEdge, type PlacedLine, type PlacedMember, type Point, type Rect } from './layout';
+import { BUTTON, HEADER, NOTE, ROW, callsOf, callsText, leadRoom, tickRoom, type Layout, type PlacedCalls, type PlacedEdge, type PlacedLine, type PlacedMember, type Point, type Rect } from './layout';
 import { type NameKind, type PlacedName } from './names';
 import type { Hidden, Picture, PictureClass, Status } from './picture';
 
@@ -129,6 +129,7 @@ export function drawMap(layout: Layout, flow: Picture['flow']): SVGSVGElement {
         ...noteLines(cls.notes, x + 12, y + HEADER - 4 + above.length * NOTE))]),
       ...noteLines(cls.flags, x + 12, y + HEADER - 4 + (above.length + cls.notes.length) * NOTE, 'flag')));
   }
+  for (const placed of layout.between) root.append(drawBetween(placed));
   const numbers = numbersOf(layout.edges);
   for (const placed of layout.edges) root.append(drawEdge(placed, numbers.get(placed)));
   for (const placed of layout.members) root.append(drawMember(placed));
@@ -196,6 +197,17 @@ export function drawEdge({ edge, points, crossesGroups, joins, countAtEnd }: Pla
     ...joins.map(({ x, y }) => svg('circle', { cx: x, cy: y, r: 2.75, class: 'join' })),
     ...(number.calls > 1 ? [svg('text', { ...at, class: 'count' }, `×${number.calls}`)] : []),
     ...(edge.explanation ? [aiMark(middle.x, middle.y)] : []));
+}
+
+/** One arrow for all the calls from one group to another. */
+function drawBetween({ edge, points, joins }: PlacedEdge): SVGGElement {
+  const d = roundedPath(points);
+  const end = points.at(-1)!;
+  return svg('g', { class: `edge between ${edge.certainty}`, 'data-edge': edge.id, 'data-from': edge.from, 'data-to': edge.to, role: 'button', 'aria-label': edge.tooltip.replaceAll('\n', '. ') },
+    svg('path', { d, class: 'hit' }),
+    svg('path', { d, class: 'line', 'marker-end': 'url(#arrow)' }),
+    ...joins.map(({ x, y }) => svg('circle', { cx: x, cy: y, r: 2.5, class: 'join' })),
+    svg('text', { x: end.x + 10, y: end.y - 4, class: 'count' }, callsOf(edge.count)));
 }
 
 /** `4 calls →`, in place of the arrows. */

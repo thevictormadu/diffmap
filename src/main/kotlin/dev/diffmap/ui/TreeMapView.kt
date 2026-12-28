@@ -34,6 +34,7 @@ class TreeMapView(private val events: MapEvents) : MapView {
     private val treeModel = DefaultTreeModel(DefaultMutableTreeNode())
     internal val tree = Tree(treeModel)
 
+    override val drawsArrows = false
     override val component: JComponent = JPanel(BorderLayout()).apply {
         add(
             JBLabel("This IDE has no built-in web browser, so the map is shown as a tree.").apply { border = JBUI.Borders.empty(8) },

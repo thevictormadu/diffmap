@@ -19,8 +19,10 @@ import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import dev.diffmap.view.Projection
+import dev.diffmap.view.count
 import java.awt.BorderLayout
 import java.awt.CardLayout
+import java.awt.FlowLayout
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.awt.event.FocusAdapter
@@ -70,6 +72,15 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
     private val flowText = WrappingText().apply { border = JBUI.Borders.empty(4, 8, 4, 12) }
     private val flowLink = ActionLink("") { suggested.let { if (it == null) service.chooseFlow(null) else service.chooseFlow(it) } }
     private var suggested: String? = null
+    /** Says that a large map has arrows that are not drawn, or the way back when they are. */
+    private val arrowText = JBLabel().apply { foreground = UIUtil.getContextHelpForeground() }
+    private val arrowLink = ActionLink("") { service.change { it.copy(allArrows = !it.allArrows) } }
+    private val arrowBar = JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(8), 0)).apply {
+        border = JBUI.Borders.empty(4, 0)
+        add(arrowText)
+        add(arrowLink)
+        isVisible = false
+    }
     private val flowBar = JPanel(BorderLayout()).apply {
         border = JBUI.Borders.customLineTop(JBColor.border())
         add(flowText, BorderLayout.CENTER)
@@ -149,7 +160,10 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
         walkBar.registerKeys(this)
         add(JPanel(BorderLayout()).apply {
             add(flowBar, BorderLayout.NORTH)
-            add(summary, BorderLayout.CENTER)
+            add(JPanel(BorderLayout()).apply {
+                add(summary, BorderLayout.CENTER)
+                add(arrowBar, BorderLayout.EAST)
+            }, BorderLayout.CENTER)
             add(workBar, BorderLayout.SOUTH)
         }, BorderLayout.SOUTH)
         service.attach(this)
@@ -206,6 +220,10 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
         flowLink.text = if (first == null) "Show whole map" else "Show this flow"
         flowText.text = projection.flowNote ?: first?.let { "Where to start: ${it.flow.label} · ${it.left} left to look hard at" }.orEmpty()
         flowBar.isVisible = flowText.text.isNotEmpty()
+        val all = service.options.allArrows
+        arrowText.text = count(projection.tooMany, "arrow") + if (all) " drawn" else " shown as counts"
+        arrowLink.text = if (all) "Show counts" else "Show all"
+        arrowBar.isVisible = view.drawsArrows && projection.tooMany > 0
         cards.show(center, "map")
         if (fresh) countFound()
         view.offer(service.offer)
@@ -220,6 +238,7 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
         message.text = "<html><div style='text-align: center'>${StringUtil.escapeXmlEntities(text)}</div></html>"
         summary.show(emptyList(), emptyList())
         flowBar.isVisible = false
+        arrowBar.isVisible = false
         cards.show(center, "message")
     }
 

@@ -71,6 +71,10 @@ svg .class-mark text { fill: var(--muted); font: 700 9.5px ui-monospace, Menlo, 
 .edge.crosses-groups { --stroke: color-mix(in srgb, var(--foreground) 25%, var(--edge)); }
 .edge.crosses-groups .line { stroke-width: 1.75; }
 .edge .count { font-size: 10px; fill: var(--muted); }
+/* Quieter than any single arrow. */
+.edge.between { --stroke: color-mix(in srgb, var(--edge) 60%, var(--background)); }
+.edge.between.drawn { visibility: hidden; }
+.edge.between .count { font-size: 12px; }
 .edge.on, .edge:hover { --stroke: var(--selection); }
 .edge.on .line, .edge:hover .line { stroke-width: 2.25; }
 .edge.on .line { marker-end: url(#arrow-on); }
