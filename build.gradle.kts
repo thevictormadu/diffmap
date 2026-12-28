@@ -169,6 +169,7 @@ tasks.test {
 }
 
 sourceSets.main { resources.srcDir(files(webOutput).builtBy(buildWeb)) }
+tasks.processResources { from(listOf("LICENSE", "THIRD-PARTY-NOTICES.md")) { into("META-INF") } }
 tasks.check { dependsOn(checkWeb, testWeb) }
 
 // --- The plugin -----------------------------------------------------------------------------------
@@ -179,6 +180,12 @@ intellijPlatform {
             sinceBuild = "253.29346"
             untilBuild = provider { null }
         }
+    }
+    // For a release. The key stays outside this repository, and without these the ZIP is built unsigned.
+    signing {
+        certificateChainFile = layout.file(providers.environmentVariable("DIFFMAP_CERTIFICATE_FILE").map(::File))
+        privateKeyFile = layout.file(providers.environmentVariable("DIFFMAP_KEY_FILE").map(::File))
+        password = providers.environmentVariable("DIFFMAP_KEY_PASSWORD")
     }
     pluginVerification {
         ides {

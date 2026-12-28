@@ -1,12 +1,26 @@
-<idea-plugin>
+<idea-plugin url="https://github.com/thevictormadu/diffmap">
   <!-- Never change this once it is published. IDEs match updates by this alone. -->
   <id>dev.diffmap</id>
   <name>DiffMap</name>
-  <vendor>Victor Madu</vendor>
+  <vendor url="https://github.com/thevictormadu/diffmap" email="thevictormadu@gmail.com">Victor Madu</vendor>
   <description><![CDATA[
-    Shows a set of Java, Kotlin, Groovy, JavaScript, TypeScript, Python and C# changes as a clickable map of files, classes and methods,
-    so you can see what the code does and where to look hard.
+    <p>See code changes and method calls as a map. DiffMap draws your uncommitted, staged or branch changes as files, classes and methods, with arrows for the calls between them.</p>
+    <ul>
+      <li><b>Follow one request.</b> Choose an entry point, such as <code>POST /orders</code>, to see its steps in order.</li>
+      <li><b>Know where to look hard.</b> Fixed rules mark methods to check, such as an empty catch block, a changed access rule or a missing test. Each mark gives its reason.</li>
+      <li><b>Start from any method.</b> Right-click it to see what calls it and what it calls, then add more callers.</li>
+      <li><b>Keep track of a review.</b> Tick methods as you go. A tick clears when that method's code changes.</li>
+      <li><b>Go to the code.</b> Click a method to open it, or an arrow to go to the call.</li>
+    </ul>
+    <p>Arrows come only from code analysis. A solid arrow is a certain call, and a dashed one is possible, such as a call through an interface.</p>
+    <p><b>Languages:</b> Java, Kotlin, Groovy, JavaScript, TypeScript, Python and C#, where the IDE supports them. Python in IntelliJ IDEA needs JetBrains' Python plugin. C# is mapped in Rider only.</p>
+    <p><b>Privacy:</b> maps are made on your computer. Optional explanations use a command-line AI tool you already have, and send code only after you see it and agree. Without them, DiffMap makes no network requests.
+      <a href="https://github.com/thevictormadu/diffmap/blob/main/PRIVACY.md">Privacy</a></p>
+    <p><a href="https://github.com/thevictormadu/diffmap#readme">Guide and known limits</a> · <a href="https://github.com/thevictormadu/diffmap/issues">Report a problem</a></p>
   ]]></description>
+  <change-notes><![CDATA[
+    <p>First release: maps of changes and of single methods, flows from entry points, look-hard marks, review ticks and optional explanations.</p>
+  ]]></change-notes>
 
   <depends>com.intellij.modules.platform</depends>
   <!-- Each language comes with the plugin that reads it, so DiffMap also loads in an IDE without that plugin. -->

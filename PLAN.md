@@ -708,7 +708,8 @@ also compiles against the libraries of each. So a rebuild for every Rider releas
 ## Renaming to DiffMap
 
 - [x] Rename the plugin, its ID, its code and both halves of the C# support, because another plugin on JetBrains Marketplace is called CodeMap
-- [ ] Prepare it for JetBrains Marketplace: licence, contact details, description, privacy text, pictures and signing. Publishing is the owner's step
+- [x] Prepare it for JetBrains Marketplace: MIT licence, contact details, description, privacy text, pictures and signing
+- [ ] Publish it. Only the owner can, by the [checklist](docs/marketplace/README.md)
 
 - The names under which the IDE saves review ticks, AI settings, consent and explanations stay the same, so they carry over from Code Map.
 - The IDE sees DiffMap as another plugin. Uninstall Code Map by hand first, or both are there.

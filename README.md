@@ -3,7 +3,7 @@
 An IntelliJ IDEA plugin that draws your Java, Kotlin, Groovy, JavaScript, TypeScript, Python and C# changes, or the method under the caret, as a map you can click.
 It shows what changed, what calls it, what it calls, and where to look hard.
 
-![The DiffMap window](docs/phase-3/window-light.png)
+![Opening a map, following a request, ticking a method and adding callers](docs/marketplace/diffmap-small.gif)
 
 ## Install
 
@@ -49,7 +49,7 @@ These are off until you turn them on. **Explain with AI** uses a command-line to
 - Obvious secrets are masked, but not every kind can be recognised.
 - AI text is always labelled, can be wrong, and never adds or changes an arrow.
 
-Without explanations, the plugin makes no network requests.
+Without explanations, the plugin makes no network requests. [PRIVACY.md](PRIVACY.md) says what is sent and what is kept.
 
 ## Limits
 
@@ -83,4 +83,4 @@ To try it in an IDE of your own, with separate settings:
 ./gradlew runLocalIde -PlocalIde="/Applications/IntelliJ IDEA.app"
 ```
 
-The plugin bundles [elkjs](https://github.com/kieler/elkjs) for layout. DiffMap itself has no licence yet.
+DiffMap is under the [MIT License](LICENSE). It bundles [elkjs](https://github.com/kieler/elkjs) for layout, which has [its own licence](THIRD-PARTY-NOTICES.md).
