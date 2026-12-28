@@ -7,6 +7,8 @@ interface Actions {
   /** Space was tapped, and nothing was dragged. */
   tapped(): void;
   zoomTo(area: Area): void;
+  /** The IDE has to show the hand, because its browser cannot. */
+  hand(hand: 'open' | 'closed' | undefined): void;
   /** A drag begins. */
   started(): void;
 }
@@ -22,6 +24,7 @@ export class Drags {
   private armed = false;
   private drag: { kind: 'move' | 'area'; pointer: number; from: Point; to: Point; scroll: Point } | undefined;
   private swallow = false;
+  private hand: 'open' | 'closed' | undefined;
 
   constructor(private readonly map: HTMLElement, private readonly button: HTMLElement, private readonly actions: Actions) {
     this.frame.id = 'area';
@@ -130,6 +133,8 @@ export class Drags {
     classList.toggle('dragging', this.drag !== undefined || this.busy);
     classList.toggle('hand', moving);
     classList.toggle('grabbing', this.drag?.kind === 'move');
+    const hand = !moving ? undefined : this.drag ? 'closed' : 'open';
+    if (hand !== this.hand) this.actions.hand(this.hand = hand);
     this.button.setAttribute('aria-pressed', String(this.armed));
     const area = this.drag?.kind === 'area' ? this.area() : undefined;
     this.frame.hidden = !area;

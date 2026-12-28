@@ -13,8 +13,10 @@ import com.intellij.ui.jcef.JBCefJSQuery
 import dev.diffmap.view.Picture
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
+import org.cef.handler.CefDisplayHandlerAdapter
 import org.cef.handler.CefLoadHandlerAdapter
 import java.awt.BorderLayout
+import java.awt.Cursor
 import java.awt.Point
 import javax.swing.JComponent
 import javax.swing.JPanel
@@ -34,6 +36,10 @@ class BrowserMapView(private val events: MapEvents) : MapView {
 
     @Volatile
     private var disposed = false
+
+    /** The hand that is shown, and what the browser would show without it. */
+    private var hand: Hand? = null
+    private var usual = Cursor.DEFAULT_CURSOR
 
     override val component: JComponent = PinchPanel { by, at -> if (ready) send(ToPage.Zoom(by, at.x, at.y)) }
 
@@ -76,6 +82,16 @@ class BrowserMapView(private val events: MapEvents) : MapView {
                 if (frame.isMain) run("diffMap.connect((message) => { ${fromPage.inject("message")} });")
             }
         }, browser.cefBrowser)
+        // A browser with a window of its own shows the page's cursors itself.
+        if (browser.isOffScreenRendering) browser.jbCefClient.addDisplayHandler(object : CefDisplayHandlerAdapter() {
+            override fun onCursorChange(cefBrowser: CefBrowser, cursor: Int): Boolean {
+                ApplicationManager.getApplication().invokeLater({
+                    usual = cursor
+                    showCursor()
+                }, { disposed })
+                return true
+            }
+        }, browser.cefBrowser)
         ApplicationManager.getApplication().messageBus.connect(this)
             .subscribe(LafManagerListener.TOPIC, LafManagerListener { if (ready) sendTheme() })
 
@@ -111,12 +127,22 @@ class BrowserMapView(private val events: MapEvents) : MapView {
             is FromPage.Menu -> events.openMenu(message.id, at(message.x, message.y))
             is FromPage.Callers -> events.listCallers(message.id, at(message.x, message.y))
             is FromPage.Arrow -> events.openArrow(message.id, at(message.x, message.y))
+            is FromPage.ShowHand -> show(message.hand?.let { if (it == "closed") Hand.CLOSED else Hand.OPEN })
             is FromPage.Used -> events.used()
             is FromPage.Tick -> events.toggleReviewed(message.id)
             is FromPage.Rendered ->
                 LOG.info("Map drawn: ${message.methods} methods, ${message.arrows} arrows, ${message.millis} ms, scale ${message.scale}")
             is FromPage.Failed -> LOG.warn("Map could not be drawn: ${message.message}")
         }
+    }
+
+    private fun show(next: Hand?) {
+        hand = next
+        if (browser.isOffScreenRendering) showCursor()
+    }
+
+    private fun showCursor() {
+        browser.cefBrowser.uiComponent.cursor = hand?.cursor ?: Cursor.getPredefinedCursor(usual)
     }
 
     private fun at(x: Double, y: Double) = RelativePoint(component, Point(x.toInt(), y.toInt()))

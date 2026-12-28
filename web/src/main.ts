@@ -30,6 +30,7 @@ type ToPlugin =
   | { type: 'callers'; id: string; x: number; y: number }
   | { type: 'arrow'; id: string; x: number; y: number }
   | { type: 'used' }
+  | { type: 'hand'; hand: 'open' | 'closed' | null }
   | { type: 'failed'; message: string };
 
 const map = document.getElementById('map')!;
@@ -517,6 +518,7 @@ const drags = new Drags(map, zoomButtons.querySelector('[data-area]')!, {
     pointAt(null);
   },
   zoomTo,
+  hand: (hand) => send({ type: 'hand', hand: hand ?? null }),
   // For the keyboard, what resting the pointer does.
   tapped: () => {
     const current = selected === undefined ? null : find(selected);

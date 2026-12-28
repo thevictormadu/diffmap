@@ -924,7 +924,10 @@ Each is its own commit. They come before step 2 of the walk.
   - Loading is known from the public listeners of Gradle and Maven. The IDE's general sign for a project being set up (`Observation`) also
     stands for reading Git's history and stayed on for 22 seconds after loading had ended, so it only covers the seconds before a build tool starts.
   - Tried in 2026.3.2 with an empty cache: Gradle and Maven, both working and broken, no build tool, and a project opened again.
-- [ ] **Show the hand while Space is held.**
+- [x] **Show the hand while Space is held.** The IDE's browser knows no hand that holds, and turned it into an arrow. The page now tells the plugin
+  when to show an open or a closed hand, and the plugin sets it with two small pictures of its own. They are drawn in code, sharp on fine
+  screens, and white with a dark edge. The real cursor was read in both IDEA versions at each step: pressing, dragging, releasing, Escape
+  and losing the focus. The other cursors of the page are all on the browser's list. IDEA 2025.3.1 shows none of those, with or without this change.
 - [ ] **Move the map by dragging an empty part of it.**
 - [ ] **Say what a plus found when the View menu hides it.**
 

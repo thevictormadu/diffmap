@@ -75,6 +75,11 @@ sealed interface FromPage {
     @SerialName("tick")
     data class Tick(val id: String) : FromPage
 
+    /** The hand to show instead of the usual cursor. */
+    @Serializable
+    @SerialName("hand")
+    data class ShowHand(val hand: String?) : FromPage
+
     /** Sent once for each new map. */
     @Serializable
     @SerialName("used")
