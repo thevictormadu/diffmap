@@ -22,7 +22,7 @@
   <change-notes><![CDATA[
     <p><b>1.1.0</b></p>
     <ul>
-      <li>Walk through the calls of a method, one at a time, like stepping in the debugger but without running anything.</li>
+      <li>Walk through the calls of a method, one at a time, like stepping in the debugger but without running anything. In a chosen flow, the walk keeps to the methods of that flow.</li>
       <li>One click now selects a method, and a double-click opens its code.</li>
       <li>Unchanged methods share a row, so the changes stand out.</li>
       <li>Large maps show how groups connect, say when arrows are shown as counts, and redraw faster.</li>

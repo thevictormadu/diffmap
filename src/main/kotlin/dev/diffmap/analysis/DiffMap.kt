@@ -33,9 +33,9 @@ interface DiffMap {
 
     /**
      * A walk through the calls of a member, which stops at the kinds of members that [stopsAt] accepts. Adds nothing to the map.
-     * Null when the member is not in the working code.
+     * With [within], it keeps to the members that accepts. Null when the member is not in the working code.
      */
-    suspend fun walkFrom(id: String, stopsAt: (MemberKind) -> Boolean): Walk?
+    suspend fun walkFrom(id: String, stopsAt: (MemberKind) -> Boolean, within: ((String) -> Boolean)? = null): Walk?
 
     /** What has to be on the map to show where a walk is. Adds nothing to the map itself, so the walk can end without a trace. */
     suspend fun walkedTo(stop: Stop): Walked

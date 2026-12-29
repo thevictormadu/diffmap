@@ -21,6 +21,10 @@ class WalkBarTest {
             "Call 4 of 6 · in a lambda · line 12 · through Repo.save · 1 more only in tests · not gone into here: 2 calls to what the view hides, 1 library call, 3 unresolved calls · Likely path, from code",
             text(Stop(listOf("Api.create", "Jdbc.save"), 4, 6, 12, "in a lambda", "Repo.save", 1, passed = 2, library = 1, unresolved = 3)),
         )
+        assertEquals(
+            "Call 1 of 2 · through Repo.save · 3 more outside this flow · not gone into here: 2 calls outside this flow · Likely path, from code",
+            text(Stop(listOf("Api.create", "Jdbc.save"), 1, 2, through = "Repo.save", outside = 2, othersOutside = 3)),
+        )
         assertEquals("Back in create · call 2 of 2 · Likely path, from code", text(Stop(listOf("Api.create", "Mail.send"), 2, 2, backIn = "Api.create")))
         assertEquals(
             "Call 1 of 1 · already on the way here, so not gone into again · Likely path, from code",

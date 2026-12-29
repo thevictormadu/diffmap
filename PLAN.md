@@ -1018,6 +1018,17 @@ Asked for after trying 1.1.0 at work, and part of the same version.
   The walk shows the same. The AI tool is asked to put code in backticks, so explanations written before this have none until they are made again.
 - [x] **The logo of the AI tool** in place of a heading. Each provider brings its own, from Simple Icons (CC0). Pointing at it says who wrote the text.
 
+## Walking within a flow
+
+Asked for after walking through a real flow, and also part of 1.1.0.
+
+- [x] **A walk in a chosen flow keeps to its methods.** It used to open every nested method. Now it stops only at the steps of the flow and what was
+  added there with **+**, also during the walk. Calls that lead out of the flow are counted with what is not entered. An interface whose
+  implementations are all outside the flow is the stop itself. Without a flow, or from a method outside it, a walk goes into every call as before.
+- [x] **Explaining during a walk.** It failed without a reason when the walk had brought in methods that are not on the map itself.
+- [x] **Masking a very long text.** One of about 5,000 characters after a name such as `token` ended in a stack overflow, so nothing was explained.
+- [x] **An unexpected error says what it was** and where the details are.
+
 ## Explaining from the map
 
 The toolbar's **Explain with AI** button is replaced by a bulb on the methods, where the explanation will appear. Consent, the preview,

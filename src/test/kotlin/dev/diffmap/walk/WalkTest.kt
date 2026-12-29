@@ -54,6 +54,9 @@ class WalkTest {
     }
 
     private fun Code.from(start: String, stopsAt: (MemberKind) -> Boolean = { it == MemberKind.METHOD }) = runBlocking { Walk.from(start, this@from, stopsAt)!! }
+    private fun Code.within(vararg ids: String) = ids.toMutableSet().let { kept ->
+        kept to runBlocking { Walk.from("a", this@within, { it == MemberKind.METHOD }, { it in kept })!! }
+    }
     private fun Walk.presses(vararg presses: String): String = runBlocking {
         presses.forEach { press ->
             when (press) {
@@ -132,6 +135,44 @@ class WalkTest {
     }
 
     @Test
+    fun `within a flow only its methods are stops, and the rest is counted`() {
+        val (_, walk) = Code("a:x b getX c", "b:x", "c:", "x:c").within("a", "b", "c")
+        assertEquals(1, walk.stop.outside)
+        assertEquals("a getter is not one of them", 1, walk.stop.passed)
+        assertEquals("a > b", walk.presses("next"))
+        assertEquals(listOf<Any?>(1, 2, 1), walk.stop.run { listOf(call, of, outside) })
+        assertEquals("a > c (back in a)", walk.presses("next"))
+        assertEquals(listOf<Any?>(2, 2, 0), walk.stop.run { listOf(call, of, outside) })
+        assertEquals("a (back in a) end", walk.presses("next"))
+    }
+
+    @Test
+    fun `what is added to the flow during a walk is a stop from then on`() {
+        val (kept, walk) = Code("a:x b y c", "b:", "c:", "x:", "y:").within("a", "b", "c")
+        assertEquals("a > b", walk.presses("next"))
+        kept += listOf("x", "y")
+        assertEquals("a > y (back in a)", walk.presses("next"))
+        assertEquals(listOf<Any?>(3, 4), walk.stop.run { listOf(call, of) })
+        assertEquals("a > c (back in a)", walk.presses("next"))
+    }
+
+    @Test
+    fun `within a flow an interface leads only to what is in it`() {
+        val code = Code("a:i b", "i:", "x:", "y:", "b:")
+        code.runs["i"] = Runs(false, listOf("x", "y"), 0, 1)
+        val none = code.within("a", "i", "b").second
+        assertEquals("a > i", none.presses("next"))
+        assertEquals(3, none.stop.othersOutside)
+        val one = code.within("a", "i", "x", "b").second
+        assertEquals("a > x", one.presses("next"))
+        assertEquals("i", one.stop.through)
+        assertEquals(2, one.stop.othersOutside)
+        val both = code.within("a", "i", "x", "y", "b").second
+        assertEquals("a ?", both.presses("next"))
+        assertEquals(listOf<Any?>(0, 1), both.stop.choice!!.run { listOf(unknown, outside) })
+    }
+
+    @Test
     fun `a method that is overridden is an option itself, but not for super`() {
         val code = Code("a:p", "p:", "q:p")
         code.runs["p"] = Runs(true, listOf("q"), 0, 0)
@@ -207,5 +248,5 @@ class WalkTest {
     }
 
     @Test
-    fun `there is no walk from what is gone`() = assertNull(runBlocking { Walk.from("a", Code()) { true } })
+    fun `there is no walk from what is gone`() = assertNull(runBlocking { Walk.from("a", Code(), { true }) })
 }

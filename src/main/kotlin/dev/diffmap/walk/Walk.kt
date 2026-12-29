@@ -36,6 +36,7 @@ internal class Runs(val hasBody: Boolean, val others: List<String>, val inTests:
  * [choice] is set while the next call may lead to several methods. The walk is then still in the caller.
  * [passed] counts the calls of this method to what is not shown, such as getters. Calls to libraries and calls that could not
  * be followed are counted too, because they are not stops.
+ * [outside] counts the calls of this method to what the walk has to keep out of, and [othersOutside] what else may run there.
  */
 data class Stop(
     val path: List<String>,
@@ -46,12 +47,15 @@ data class Stop(
     val choice: Choice? = null,
     val passed: Int = 0, val library: Int = 0, val unresolved: Int = 0,
     val ended: Boolean = false,
+    val outside: Int = 0, val othersOutside: Int = 0,
 ) {
     val id: String get() = path.last()
 }
 
-/** [unknown] counts what may also run but cannot be gone into. */
-data class Choice(val called: List<String>, val options: List<String>, val line: Int, val context: String?, val unknown: Int = 0, val notOffered: Int = 0)
+/** [unknown] counts what may also run but cannot be gone into, and [outside] what the walk has to keep out of. */
+data class Choice(
+    val called: List<String>, val options: List<String>, val line: Int, val context: String?, val unknown: Int = 0, val notOffered: Int = 0, val outside: Int = 0,
+)
 
 /**
  * Follows the calls of a method one at a time, as a debugger would step, but only from reading the code. So it goes into every
@@ -59,11 +63,14 @@ data class Choice(val called: List<String>, val options: List<String>, val line:
  *
  * It is always at a [stop]. Every press that changes it returns true and can be undone with [back]. A press that is cancelled
  * changes nothing, and neither does [lookAhead]. Only one may run at once. [stopsAt] says which kinds of members are stops.
+ * With [within], only the members it accepts are. It may accept more later, and the next press then goes by that.
  */
-class Walk private constructor(private val source: WalkSource, private val stopsAt: (MemberKind) -> Boolean, start: String) {
-    /** [next] is the number of its calls that are behind us. */
+class Walk private constructor(
+    private val source: WalkSource, private val stopsAt: (MemberKind) -> Boolean, private val within: ((String) -> Boolean)?, start: String,
+) {
+    /** [next] is the number of its calls that are behind us, with those that are no stops. */
     private data class Frame(
-        val id: String, val next: Int = 0, val call: Int? = null, val by: CallTo? = null, val through: String? = null, val notOffered: Int = 0, val again: Boolean = false,
+        val id: String, val next: Int = 0, val by: CallTo? = null, val through: String? = null, val notOffered: Int = 0, val outside: Int = 0, val again: Boolean = false,
     )
 
     private data class State(val frames: List<Frame>, val stop: Stop)
@@ -100,7 +107,7 @@ class Walk private constructor(private val source: WalkSource, private val stops
     /** Goes into one of the options of [Stop.choice]. */
     suspend fun choose(id: String): Boolean {
         val choice = stop.choice?.takeIf { id in it.options } ?: return false
-        return go(into(now.frames, id, choice.called.singleOrNull()?.takeIf { it != id }, choice.notOffered))
+        return go(into(now.frames, id, choice.called.singleOrNull()?.takeIf { it != id }, choice.notOffered, choice.outside))
     }
 
     fun back(): Boolean {
@@ -117,7 +124,7 @@ class Walk private constructor(private val source: WalkSource, private val stops
         return when {
             stop.ended -> emptyList()
             choice == null -> listOf(onFrom(now.frames, null).stop)
-            else -> choice.options.take(MAX_AHEAD).map { into(now.frames, it, null, 0).stop }
+            else -> choice.options.take(MAX_AHEAD).map { into(now.frames, it, null, 0, 0).stop }
         }
     }
 
@@ -148,18 +155,23 @@ class Walk private constructor(private val source: WalkSource, private val stops
 
     private suspend fun runsOf(id: String) = knownRuns[id] ?: source.runs(id).also { knownRuns[id] = it }
 
-    private fun CallTo.stops() = targets.filter { stopsAt(it.kind) }
-    private suspend fun callsOf(frame: Frame) = inside(frame).calls.filter { it.stops().isNotEmpty() }
+    private fun isWithin(id: String) = within?.invoke(id) != false
+    private fun CallTo.shown() = targets.filter { stopsAt(it.kind) }
+    private fun CallTo.stops() = shown().filter { isWithin(it.id) }
+    private fun List<CallTo>.countStops() = count { it.stops().isNotEmpty() }
 
     private suspend fun at(frames: List<Frame>, backIn: String? = null, choice: Choice? = null, ended: Boolean = false): State {
         val frame = frames.last()
         val inside = inside(frame)
-        val of = if (frames.size > 1) callsOf(frames[frames.size - 2]).size else null
+        val caller = frames.getOrNull(frames.size - 2)
+        val beside = caller?.let { inside(it).calls }
+        val shown = inside.calls.filter { it.shown().isNotEmpty() }
         return State(
             frames,
             Stop(
-                frames.map { it.id }, frame.call, of, frame.by?.line, frame.by?.context, frame.through, frame.notOffered, backIn, frame.again, choice,
-                inside.calls.count { it.stops().isEmpty() } + inside.unwritten, inside.library, inside.unresolved, ended,
+                frames.map { it.id }, beside?.take(caller.next)?.countStops(), beside?.countStops(), frame.by?.line, frame.by?.context, frame.through, frame.notOffered, backIn, frame.again, choice,
+                inside.calls.size - shown.size + inside.unwritten, inside.library, inside.unresolved, ended,
+                shown.size - shown.countStops(), frame.outside,
             ),
         )
     }
@@ -170,8 +182,9 @@ class Walk private constructor(private val source: WalkSource, private val stops
         var backIn = returned
         while (true) {
             val frame = frames.last()
-            val call = callsOf(frame).getOrNull(frame.next)
-            if (call != null) return follow(frames.dropLast(1) + frame.copy(next = frame.next + 1), call, backIn)
+            val calls = inside(frame).calls
+            val next = (frame.next until calls.size).firstOrNull { calls[it].stops().isNotEmpty() }
+            if (next != null) return follow(frames.dropLast(1) + frame.copy(next = next + 1), calls[next], backIn)
             if (frames.size == 1) return at(frames, backIn, ended = true)
             frames = frames.dropLast(1)
             backIn = frames.last().id
@@ -184,27 +197,31 @@ class Walk private constructor(private val source: WalkSource, private val stops
         val options = LinkedHashSet<String>()
         var unknown = 0
         var inTests = 0
+        var outside = 0
         for (id in called) {
             val runs = runsOf(id)
             // `super.save()` always runs the parent's method, although the caller overrides it.
             val passedUp = frames.last().id in runs.others && runs.hasBody
             if (runs.hasBody) options += id
             if (passedUp) continue
-            options += runs.others
-            unknown += runs.unknown
+            val (kept, left) = runs.others.partition(::isWithin)
+            options += kept
+            outside += left.size
+            // These have no box, so they cannot be part of what the walk stays within.
+            if (within == null) unknown += runs.unknown else outside += runs.unknown
             inTests += runs.inTests
         }
         // Without any code to go into, such as a repository that a framework writes, the method itself is the stop.
         if (options.isEmpty()) options += called
-        if (options.size > 1 || unknown > 0) return at(frames, backIn, Choice(called, options.toList(), call.line, call.context, unknown, inTests))
+        if (options.size > 1 || unknown > 0) return at(frames, backIn, Choice(called, options.toList(), call.line, call.context, unknown, inTests, outside))
         val only = options.single()
-        return into(frames, only, called.single().takeIf { it != only }, inTests, backIn)
+        return into(frames, only, called.single().takeIf { it != only }, inTests, outside, backIn)
     }
 
-    private suspend fun into(frames: List<Frame>, id: String, through: String?, notOffered: Int, backIn: String? = null): State {
+    private suspend fun into(frames: List<Frame>, id: String, through: String?, notOffered: Int, outside: Int, backIn: String? = null): State {
         val caller = frames.last()
-        val by = callsOf(caller)[caller.next - 1]
-        return at(frames + Frame(id, 0, caller.next, by, through, notOffered, frames.any { it.id == id }), backIn)
+        val by = inside(caller).calls[caller.next - 1]
+        return at(frames + Frame(id, 0, by, through, notOffered, outside, frames.any { it.id == id }), backIn)
     }
 
     internal companion object {
@@ -212,9 +229,9 @@ class Walk private constructor(private val source: WalkSource, private val stops
         private const val MAX_AHEAD = 5
 
         /** Null when the member is not in the working code, as when it was deleted. */
-        suspend fun from(start: String, source: WalkSource, stopsAt: (MemberKind) -> Boolean): Walk? {
+        suspend fun from(start: String, source: WalkSource, stopsAt: (MemberKind) -> Boolean, within: ((String) -> Boolean)? = null): Walk? {
             val inside = source.callsIn(start) ?: return null
-            return Walk(source, stopsAt, start).apply {
+            return Walk(source, stopsAt, within, start).apply {
                 known[start] = inside
                 now = at(now.frames)
             }

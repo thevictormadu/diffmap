@@ -78,6 +78,14 @@ class ExplainTest {
         }
     }
 
+    @Test fun `a very long text is masked too`() {
+        for (long in listOf("x".repeat(19_000), "\\n".repeat(9_000))) {
+            val masked = mask("String token = \"$long\"; int kept = 1;")
+            assertEquals("String token = \"***\"; int kept = 1;", masked.text)
+            assertEquals(1, masked.count)
+        }
+    }
+
     @Test fun `ordinary code is left alone`() {
         for (code in listOf(
             """if (request.lines().isEmpty()) throw new IllegalArgumentException("An order needs at least one line");""",

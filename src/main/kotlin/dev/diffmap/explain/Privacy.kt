@@ -41,10 +41,13 @@ class Masked(val text: String, val count: Int)
 private const val MASK = "***"
 private const val NAMES = """(?:password|passwd|passphrase|pwd|secret|token|api_?-?key|credential|private_?-?key|access_?-?key)"""
 
-/** Each pattern keeps its first group, if it has one, and hides the rest. */
+/**
+ * Each pattern keeps its first group, if it has one, and hides the rest. A choice that repeats has to be possessive, `(?:a|b)++`:
+ * otherwise Java goes one call deeper for each character, and a long text ends in a stack overflow.
+ */
 private val SECRETS = listOf(
     // A name that says so, followed by a text: `password = "…"`, `setApiKey("…")`, `put("secret", "…")`
-    Regex("(?i)($NAMES\\w*\"?\\s*(?:=|,|:|\\()\\s*)(?:\"\"\"[\\s\\S]*?\"\"\"|\"(?:[^\"\\\\\\n]|\\\\.)+\")"),
+    Regex("(?i)($NAMES\\w*\"?\\s*(?:=|,|:|\\()\\s*)(?:\"\"\"[\\s\\S]*?\"\"\"|\"(?:[^\"\\\\\\n]++|\\\\.)++\")"),
     Regex("""-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"""),
     Regex("""(://[^\s:/"@]+:)[^\s/"@]+(?=@)"""),
     Regex("""(?i)(\b(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]{6,}"""),

@@ -162,7 +162,7 @@ internal fun DiffMapService.walkCard(): WalkCard? {
             }
         },
         place = if (lookingUp) LOOKING_UP else inShort(stop, ::nameOf),
-        notEntered = stop.passed + stop.library + stop.unresolved,
+        notEntered = stop.passed + stop.outside + stop.library + stop.unresolved,
         details = describe(stop, ::nameOf).split(" · ").joinToString("\n"),
         options = walking.options.mapIndexed { i, (id, name) -> Crumb(if (i < 9) "${i + 1}. $name" else name, name, id) },
         buttons = if (lookingUp) cancelOnly() else Press.entries.map { WalkButton(it.name, "${it.text}: ${it.does.replaceFirstChar(Char::lowercase)} (${it.keyName})", it.enabled(walking)) },
@@ -202,20 +202,23 @@ internal fun crumbs(size: Int): List<List<Int>> =
 internal fun describe(stop: Stop, nameOf: (String) -> String): String {
     val choice = stop.choice
     val where = when {
-        stop.ended -> listOf("The end: every call from ${nameOf(stop.id)} has been walked")
+        stop.ended -> listOf("The end: every ${if (stop.outside > 0) "call in this flow" else "call"} from ${nameOf(stop.id)} has been walked")
         choice != null -> listOfNotNull(
             "Which one runs for ${choice.called.joinToString(" or ", transform = nameOf)}?", choice.context, "line ${choice.line}".takeIf { choice.line > 0 },
             "${choice.unknown} more cannot be shown".takeIf { choice.unknown > 0 }, "${choice.notOffered} more only in tests".takeIf { choice.notOffered > 0 },
+            "${choice.outside} more outside this flow".takeIf { choice.outside > 0 },
         )
         else -> listOfNotNull(
             stop.backIn?.let { "back in ${brief(nameOf(it))}" },
             if (stop.call == null) "Start" else "call ${stop.call} of ${stop.of}", stop.context, stop.line?.takeIf { it > 0 }?.let { "line $it" },
             stop.through?.let { "through ${nameOf(it)}" }, "${stop.notOffered} more only in tests".takeIf { stop.notOffered > 0 },
+            "${stop.othersOutside} more outside this flow".takeIf { stop.othersOutside > 0 },
             "already on the way here, so not gone into again".takeIf { stop.again },
         )
     }
     val passed = listOfNotNull(
         stop.passed.takeIf { it > 0 }?.let { "${count(it, "call")} to what the view hides" },
+        stop.outside.takeIf { it > 0 }?.let { "${count(it, "call")} outside this flow" },
         stop.library.takeIf { it > 0 }?.let { count(it, "library call") },
         stop.unresolved.takeIf { it > 0 }?.let { count(it, "unresolved call") },
     )

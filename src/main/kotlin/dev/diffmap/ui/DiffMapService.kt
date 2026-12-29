@@ -617,12 +617,16 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     /** So that a step of a walk that has ended cannot bring it back. */
     private var walks = 0
 
+    /** In a chosen flow, a walk from one of its methods keeps to them and to what was added there. */
     override fun walkFrom(id: String) {
         val target = open ?: return
         endWalk()
         val toggles = target.options.toggles
+        val steps = target.model.flows.firstOrNull { it.id == target.options.flow }?.steps?.toSet()
+        val inFlow = { it: String -> steps != null && it in steps || it in target.options.flowAdded }
+        val within = inFlow.takeIf { steps != null && inFlow(id) }
         step(target) { show ->
-            val walk = target.map.walkFrom(id, toggles::shows)
+            val walk = target.map.walkFrom(id, toggles::shows, within)
             if (walk == null) withContext(Dispatchers.EDT) { notThere() }
             else show(Walking(walk, listOf(target.map.walkedTo(walk.stop)), setOf(id))) {}
         }
@@ -1141,7 +1145,8 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         if (wanted.isEmpty || explainingNow || waitsForLoading) return
         used()
         val keep = if (target.mayMissCalls) target.unsaved else explanations
-        val model = target.model
+        // With what a walk brought there, because that is in view too.
+        val model = target.shown
         val members = model.members.associateBy { it.id }
         val fileOf = model.fileOfAnchor()
         val excludes = settings.excludes
@@ -1189,7 +1194,8 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
                 if (error == null || error is CancellationException) onEdt { listener?.stateChanged() }
                 else {
                     LOG.error("The AI tool could not be asked", error)
-                    onEdt { fail(title, "$title. ${error.message.orEmpty()}") }
+                    val what = error.message?.trim()?.trimEnd('.')?.ifEmpty { null } ?: error.javaClass.simpleName
+                    onEdt { fail(title, "$title, because of an error in DiffMap: $what. Help > Show Log has the details.") }
                 }
             }
         }

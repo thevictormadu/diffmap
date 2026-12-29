@@ -1298,6 +1298,58 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertEquals(listOf("1/3", "2/3", "3/3"), all.drop(1).filter { it.startsWith("  ") && it[2] != ' ' }.map { it.split(", ")[1] })
     }
 
+    fun `test a walk in a flow opens nothing new, and one without a flow can be explained`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean = { true }) =
+            PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && !service.explainingNow && done() }, 30)
+        service.connect = { Connection(FakeProvider("good", mutableListOf()), Tool("fake")) }
+        service.confirm = { _, _ -> true }
+        service.notify = { _, _ -> }
+        service.forgetExplanations()
+        service.attach(window)
+        settle("No map") { window.methods.size == 16 && service.model!!.flowsSearched }
+
+        var outside = 0
+        for (flow in service.model!!.flows) {
+            service.chooseFlow(flow.id)
+            settle("No flow") { flow.steps.first() in window.methods }
+            val alone = window.methods.toSet()
+            service.walkFrom(flow.steps.first())
+            settle("No walk") { service.walking != null }
+            while (!service.walking!!.stop.ended) {
+                val stop = service.walking!!.stop
+                assertTrue("${stop.id} in ${flow.label}", stop.id in flow.steps)
+                assertEquals(flow.label, alone, window.methods.toSet())
+                outside += stop.outside + stop.othersOutside
+                val options = service.walking!!.options
+                assertTrue(options.all { it.first in flow.steps })
+                if (options.isEmpty()) service.walkNext() else service.walkChoose(options.first().first)
+                settle("Next did nothing")
+            }
+            service.endWalk()
+        }
+        assertTrue("What is left out is counted", outside > 0)
+
+        // Without a flow, the walk brings methods that are not on the map itself.
+        val post = service.model!!.flows.single { it.label == "POST /orders" }.steps.first()
+        service.chooseFlow(null)
+        settle("Still in the flow") { post !in window.methods }
+        service.walkFrom(post)
+        settle("No walk") { service.walking != null }
+        repeat(2) { service.walkNext() }
+        settle("Not two calls on")
+        val connections = service.unexplained.connections.map { "${it.from} -> ${it.to}" }
+        assertTrue(connections.toString(), connections.any { it.startsWith(post) })
+        service.explainView()
+        settle("Not explained") { service.unexplained.isEmpty }
+        assertNull(service.explainNote)
+        assertTrue(post in window.explained)
+        service.endWalk()
+    }
+
     fun `test POST orders is walked with the buttons, and the map is the same afterwards`() {
         val service = DiffMapService.of(project)
         val window = Window()

@@ -407,11 +407,11 @@ class MapBuilder(private val project: Project) {
         private suspend fun walkedCallsOf(from: Handle) = walkedCalls[from.id] ?: sources.of(from).calls(from)?.also { walkedCalls[from.id] = it }
         private fun handleOf(id: String) = handles[id] ?: walked[id] ?: parts[id]?.step?.handle
 
-        override suspend fun walkFrom(id: String, stopsAt: (MemberKind) -> Boolean): Walk? {
+        override suspend fun walkFrom(id: String, stopsAt: (MemberKind) -> Boolean, within: ((String) -> Boolean)?): Walk? {
             val start = handleOf(id) ?: return null
             walkedCalls.clear()
             val inTest = sources.of(start).box(start)?.file?.test == true
-            return Walk.from(id, WalkedCode(inTest), stopsAt)
+            return Walk.from(id, WalkedCode(inTest), stopsAt, within)
         }
 
         override suspend fun walkedTo(stop: Stop): Walked {
