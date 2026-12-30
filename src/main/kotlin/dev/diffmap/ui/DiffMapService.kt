@@ -72,10 +72,13 @@ import dev.diffmap.explain.MethodSource
 import dev.diffmap.explain.Outcome
 import dev.diffmap.explain.Preview
 import dev.diffmap.explain.Skipped
+import dev.diffmap.explain.Summary
+import dev.diffmap.explain.SummaryStore
 import dev.diffmap.explain.countMasks
 import dev.diffmap.explain.mask
 import dev.diffmap.explain.prepare
 import dev.diffmap.explain.prepareComparison
+import dev.diffmap.explain.prepareSummary
 import dev.diffmap.loading.LoadState
 import dev.diffmap.loading.Loaded
 import dev.diffmap.loading.ProjectLoading
@@ -126,6 +129,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -281,6 +285,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     private var reading = false
     private val settings = ExplainSettings.get()
     private val explanations = ExplanationStore(PathManager.getSystemDir().resolve("code-map/explanations/${project.locationHash}.json"))
+    private val summaries = SummaryStore(PathManager.getSystemDir().resolve("code-map/explanations/${project.locationHash}-summaries.json"))
     private var explaining: Job? = null
     private val review = ReviewState.of(project)
     private var toReview = emptyMap<String, Reviewable>()
@@ -451,6 +456,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         if (open == null) say("Reading the code…")
         launchWork {
             explanations.load()
+            summaries.load()
             // Saving can itself edit, such as removing spaces at the ends of lines. From here on, an edit may be missed by the reading.
             val (editsBefore, gitChangesBefore) = withContext(Dispatchers.EDT) {
                 FileDocumentManager.getInstance().saveAllDocuments()
@@ -1247,25 +1253,10 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         task = askTask(task, connection.provider.name) ?: return
         val task = task
         val model = target.model
-        val fileOf = model.fileOfAnchor()
         val changed = toReview.values.toSet()
-        val statuses = model.members.associate { it.id to it.status } + model.classes.associate { it.id to it.status }
-        val changes = changed.groupBy({ fileOf.getValue(it.id).path }) { it.id }
         val excludes = settings.excludes
         askTool("The task was not compared") {
-            val files = target.changes.files.map { change ->
-                val now = when (val version = change.new) {
-                    null -> ""
-                    is Version.Text -> version.text
-                    Version.Working -> textOf(target.changes.root, change.newPath)
-                }
-                // Hidden before the lines are cut out, because a secret can run over several.
-                val (before, after) = mask(change.old?.text.orEmpty()) to mask(now)
-                val lines = changedLines(before.text, after.text)
-                val status = fileStatus(change)
-                val ids = changes[change.newPath].orEmpty().associateWith { statuses.getValue(it).name.lowercase() }
-                ChangedFile(change.newPath, status, lines, if (before.count + after.count > 0) countMasks(lines) else 0, ids, change.oldPath)
-            }.filter { it.lines.isNotEmpty() }.sortedBy { file -> fileOf.values.any { it.path == file.path && it.test } }
+            val files = changedFiles(target, changed)
             val prepared = prepareComparison(task, files, excludes)
             // What was allowed before was about explaining methods, so this is always shown first.
             val compared = explainer(connection, "Comparing the task with ${connection.provider.name}", "Comparing the change with its task…", always = true).compare(connection, prepared) ?: return@askTool
@@ -1279,11 +1270,32 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         }
     }
 
+    /** The lines of the whole change that differ, with their secrets hidden. Tests come last, so they are left out first when there is too much. */
+    private suspend fun changedFiles(target: Open, changed: Collection<Reviewable>): List<ChangedFile> {
+        val model = target.model
+        val fileOf = model.fileOfAnchor()
+        val statuses = model.members.associate { it.id to it.status } + model.classes.associate { it.id to it.status }
+        val changes = changed.groupBy({ fileOf.getValue(it.id).path }) { it.id }
+        return target.changes.files.map { change ->
+            val now = when (val version = change.new) {
+                null -> ""
+                is Version.Text -> version.text
+                Version.Working -> textOf(target.changes.root, change.newPath)
+            }
+            // Hidden before the lines are cut out, because a secret can run over several.
+            val (before, after) = mask(change.old?.text.orEmpty()) to mask(now)
+            val lines = changedLines(before.text, after.text)
+            val status = fileStatus(change)
+            val ids = changes[change.newPath].orEmpty().associateWith { statuses.getValue(it).name.lowercase() }
+            ChangedFile(change.newPath, status, lines, if (before.count + after.count > 0) countMasks(lines) else 0, ids, change.oldPath)
+        }.filter { it.lines.isNotEmpty() }.sortedBy { file -> fileOf.values.any { it.path == file.path && it.test } }
+    }
+
     private fun fileStatus(change: FileChange) = if (change.old == null) "new" else if (change.new == null) "deleted" else "changed"
 
     private suspend fun textOf(root: VirtualFile, path: String): String = readAction {
         root.findFileByRelativePath(path)?.let { FileDocumentManager.getInstance().getDocument(it) }?.text
-    } ?: throw ExplanationException("The code has changed since this map was drawn. Refresh it, then compare again.")
+    } ?: throw ExplanationException("The code has changed since this map was drawn. Refresh it, then ask again.")
 
     fun showLastComparison() {
         taskResult?.let(showTaskResult)
@@ -1299,6 +1311,92 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
             open(id, focus = false)
         }
         taskPopup = popup
+        Disposer.register(this, popup)
+        toolWindow()?.component?.let(popup::showInCenterOf)
+    }
+
+    // A summary of the whole change
+
+    internal var showSummary: (SummaryView) -> Unit = ::showPopup
+    private var summaryPopup: JBPopup? = null
+
+    /** What the current choice of changes is called when its summary is kept. Null for a map from the caret. */
+    private fun summaryKey(open: Open): String? {
+        val what = when (val scope = (open.start as? Start.Changes)?.scope) {
+            null -> return null
+            Scope.Uncommitted -> "uncommitted"
+            Scope.Staged -> "staged"
+            is Scope.Branch -> "branch ${open.changes.branch} since ${open.changes.base}" + if (scope.includeUncommitted) ", with uncommitted" else ""
+        }
+        return "${open.changes.root.path} $what"
+    }
+
+    /** The same for the same code, whether that is committed or not. */
+    private fun hashOf(changed: Collection<Reviewable>) = MessageDigest.getInstance("SHA-256")
+        .digest(changed.map { "${it.id} ${it.hash}" }.sorted().joinToString("\n").toByteArray()).joinToString("") { "%02x".format(it) }
+
+    /** The kept summary of these changes. One that is out of date and shares no code with them was about something else. */
+    internal fun summary(): SummaryView? {
+        val kept = open?.takeIf { explanationsOn }?.let(::summaryKey)?.let(summaries::find) ?: return null
+        val same = kept.hash == hashOf(toReview.values)
+        return if (same || kept.items.any { item -> item.ids.any { it in toReview } }) SummaryView(kept, outOfDate = stale || !same) else null
+    }
+
+    /** Why the change cannot be summed up now, or null. */
+    internal fun whyNotSummary(): String? = when {
+        open?.start is Start.Caret -> "Only a map of changes can be summarised"
+        busy -> "Waits until the map is drawn"
+        else -> whyNotNow() ?: when {
+            stale -> "The code has changed. Refresh the map first"
+            progress.total == 0 -> "Nothing on this map has changed"
+            else -> null
+        }
+    }
+
+    /** Shows the kept summary, or asks for one. */
+    fun openSummary() {
+        val kept = summary() ?: return summarise()
+        showSummary(kept)
+    }
+
+    /** Asks what the whole change did, whatever part of it is in view. */
+    fun summarise() {
+        whyNotSummary()?.let { return note(ExplainNote("$it.")) }
+        val target = open ?: return
+        val key = summaryKey(target) ?: return
+        val connection = connect() ?: return openSettings()
+        val changed = toReview.values.toList()
+        val model = target.model
+        val excludes = settings.excludes
+        used()
+        askTool("The change was not summarised") {
+            val prepared = prepareSummary(changedFiles(target, changed), target.changes.commits, excludes)
+            // What was allowed before was about explaining methods, so this is always shown first.
+            val said = explainer(connection, "Summarising with ${connection.provider.name}", "Summarising the change…", always = true).summarise(connection, prepared) ?: return@askTool
+            val names = said.items.flatMap { it.ids }.distinct().associateWith { nameOf(it, model) }
+            val made = Summary(hashOf(changed), connection.provider.name, said.overview, said.items, names, notSeen(prepared.skipped, target.changes.otherFiles, said.rejected))
+            withContext(Dispatchers.IO) { summaries.add(key, made) }
+            withContext(Dispatchers.EDT) {
+                // Another map may have been opened meanwhile.
+                val here = open?.let(::summaryKey) == key
+                if (here && isWindowOpen(project)) summary()?.let(showSummary) else notify("The summary is ready", made.overview)
+            }
+        }
+    }
+
+    private fun showPopup(view: SummaryView) {
+        summaryPopup?.cancel()
+        lateinit var popup: JBPopup
+        val content = summaryPanel(view, { it in toReview && it !in options.absent }, again = {
+            popup.cancel()
+            summarise()
+        }) { id ->
+            if (id in options.absent || id !in toReview) return@summaryPanel
+            reveal(id)
+            open(id, focus = false)
+        }
+        popup = createResultPopup("Summary of the Change", content)
+        summaryPopup = popup
         Disposer.register(this, popup)
         toolWindow()?.component?.let(popup::showInCenterOf)
     }
@@ -1355,7 +1453,10 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     fun forgetExplanations() {
         scope.launch {
             withContext(Dispatchers.EDT) { (history + listOfNotNull(open)).forEach { it.unsaved.clear() } }
-            withContext(Dispatchers.IO) { explanations.clear() }
+            withContext(Dispatchers.IO) {
+                explanations.clear()
+                summaries.clear()
+            }
             withContext(Dispatchers.EDT) { redraw() }
         }
     }

@@ -42,6 +42,8 @@ class GitChangeReader(private val project: Project, private val root: VirtualFil
     suspend fun read(scope: Scope, handles: (path: String) -> Boolean): ChangeSet = withContext(Dispatchers.IO) {
         val head = if (run(GitCommand.REV_PARSE, "--verify", "--quiet", "HEAD").success()) "HEAD" else EMPTY_TREE
         var base: String? = null
+        var branch: String? = null
+        var commits = emptyList<String>()
         var alsoUnstaged = emptySet<String>()
         val oldRevision: String
         val newRevision: String?
@@ -62,6 +64,9 @@ class GitChangeReader(private val project: Project, private val root: VirtualFil
                 base = scope.base ?: detectBase()
                 oldRevision = splitPoint(base)
                 newRevision = if (scope.includeUncommitted) null else "HEAD"
+                branch = currentBranch()
+                // Only the first line of each message, and never who wrote it.
+                commits = output(GitCommand.LOG, "--reverse", "--no-merges", "--format=%s", "$oldRevision..HEAD").lines().filter { it.isNotBlank() }
                 entries = if (scope.includeUncommitted) withUntracked(diff(oldRevision)) else diff(oldRevision, "HEAD")
             }
         }
@@ -86,18 +91,20 @@ class GitChangeReader(private val project: Project, private val root: VirtualFil
                 alsoUnstaged = entry.newPath in alsoUnstaged,
             )
         }
-        ChangeSet(root, files, others.size, base)
+        ChangeSet(root, files, others.size, base, branch, commits)
     }
 
     /** The branch this one most likely started from. */
     suspend fun detectBase(): String = withContext(Dispatchers.IO) {
-        val current = run(GitCommand.REV_PARSE, "--abbrev-ref", "HEAD").outputAsJoinedString.trim()
+        val current = currentBranch()
         val remoteDefault = run(GitCommand.REV_PARSE, "--abbrev-ref", "origin/HEAD")
             .takeIf { it.success() }?.outputAsJoinedString?.trim()
         (listOfNotNull(remoteDefault) + BASE_CANDIDATES)
             .firstOrNull { it != current && run(GitCommand.REV_PARSE, "--verify", "--quiet", "$it^{commit}").success() }
             ?: throw ChangesException("No base branch was found for $current. Choose the branch to compare with.")
     }
+
+    private fun currentBranch() = run(GitCommand.REV_PARSE, "--abbrev-ref", "HEAD").outputAsJoinedString.trim()
 
     /** Every branch the current one can be compared with. */
     suspend fun branches(): List<String> = withContext(Dispatchers.IO) {

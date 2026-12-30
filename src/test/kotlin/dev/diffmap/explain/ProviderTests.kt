@@ -36,6 +36,11 @@ class FakeProvider(private val mode: String, private val prompts: MutableList<St
         }
         if (mode == "fails") throw ExplanationException("The service is not available")
         if (mode == "broken" || (mode == "broken-once" && prompts.size == 1)) return "Sorry"
+        if ("\n### Change to summarise\n" in prompt) {
+            val changed = Regex("^id: (.+)$", RegexOption.MULTILINE).findAll(prompt).map { it.groupValues[1] }.toList()
+            val made = if (mode == "invented") """,{"text":"Not real.","ids":["shop.Made#up()"]}""" else ""
+            return """{"overview":"Changes ${changed.size} things.","items":[{"text":"Does it.","ids":[${changed.joinToString(",") { "\"$it\"" }}]}$made]}"""
+        }
         if ("\n### Task\n" in prompt) {
             val task = prompt.substringAfter("\n### Task\n").substringBefore("\n")
             val changed = Regex("^id: (.+)$", RegexOption.MULTILINE).findAll(prompt).map { it.groupValues[1] } + if (mode == "invented") sequenceOf("shop.Made#up()") else emptySequence()

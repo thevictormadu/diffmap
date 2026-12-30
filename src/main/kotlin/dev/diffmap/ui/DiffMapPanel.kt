@@ -176,7 +176,7 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
 
     /** The width left when the menus have these names and every button is only an icon. */
     private fun leftOver(names: List<String>): Int {
-        val icons = 3 + (if (search.isVisible) -1 else 0) + (if (service.canGoBack) 1 else 0)
+        val icons = 3 + (if (service.offersInMenus) 1 else 0) + (if (search.isVisible) -1 else 0) + (if (service.canGoBack) 1 else 0)
         val find = if (search.isVisible) search.preferredSize.width else 0
         return width - find - JBUI.scale(icons * 26 + names.size * 40 + 24) - names.sumOf(::widthOf)
     }

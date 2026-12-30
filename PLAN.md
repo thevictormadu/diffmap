@@ -1047,6 +1047,24 @@ masking, the exclude list and the cache stay as they are. Pointing at a method n
 - [x] **Turning it off.** The settings have **Offer explanations on the map**. Turned off for one project, the bulb goes and the menu items stay, so it can be used again.
   With no tool chosen, the bulb leads to the settings, as the button did.
 
+## A summary of the whole change
+
+Asked for on 30 December 2026: a button that says what the changes on the map did, whichever changes those are.
+
+- [x] **A Summary button** above the map, for uncommitted, staged and branch maps. It shows the kept summary, or asks for one when there is none.
+  A map from the caret has no change to sum up, so there the button is grey and says why. **Offer explanations on the map** hides it too.
+- [x] **What it says.** One or two sentences on the whole change, then the features or tasks it did. Each has links to its methods on the map.
+  An id that is not in the change is rejected and counted, and so is an item that has no other id. It never adds or changes an arrow.
+- [x] **What is sent.** The changed lines of the whole change, as for the task comparison, with the same masking, exclude list and size limit.
+  For a branch, also the first line of each commit message, because a diff does not say why. Never who wrote a commit. The preview is shown every time.
+- [x] **What it did not see** is said below it: files left out, and changed files in other languages.
+- [x] **Kept on this machine**, one for each choice of changes, branch and base. It is marked out of date when the change differs, and can be made again.
+  One about code that is no longer part of the change is not shown. **Forget This Project's Explanations** deletes them too.
+- [ ] Try it with a real AI tool, and look at the button in a running IDE.
+
+Next, not started: a setting, off at first, that asks for the summary, the explanations or both when a map opens. It needs its own consent for each project,
+because agreeing so far was about what the developer asks for.
+
 ## Testing, risks and open decisions
 
 The plugin succeeds if it helps you review real changes faster without missing more. Everything else supports that test.

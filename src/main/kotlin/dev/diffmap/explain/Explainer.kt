@@ -40,6 +40,14 @@ class Explainer(
         }
     }
 
+    /** Asks what a whole change did. Returns null when the developer said no. */
+    suspend fun summarise(connection: Connection, prepared: PreparedSummary): Summarised? {
+        if (prepared.ids.isEmpty()) throw ExplanationException("There is nothing to summarise: ${prepared.skipped.map { it.reason }.distinct().joinToString(" or ").ifEmpty { "no changes" }}.")
+        return agreed(Preview(connection, listOf(prepared.prompt), prepared.skipped, prepared.masked)) {
+            twice(connection, prepared.prompt, SUMMARY_SCHEMA) { readSummary(it, prepared.ids) }
+        }
+    }
+
     private suspend fun <T : Any> agreed(preview: Preview, send: suspend () -> T): T? {
         if (always || !consent.givenTo(preview.connection)) {
             if (!confirm(preview)) return null

@@ -27,8 +27,13 @@ data class FileChange(
     val alsoUnstaged: Boolean = false,
 )
 
-/** Paths are relative to [root]. [base] is the branch that a [Scope.Branch] was compared with. */
-data class ChangeSet(val root: VirtualFile, val files: List<FileChange>, val otherFiles: Int, val base: String? = null)
+/**
+ * Paths are relative to [root]. For a [Scope.Branch], [base] is the branch it was compared with, [branch] its own name,
+ * and [commits] the first line of each commit message since the split, oldest first.
+ */
+data class ChangeSet(
+    val root: VirtualFile, val files: List<FileChange>, val otherFiles: Int, val base: String? = null, val branch: String? = null, val commits: List<String> = emptyList(),
+)
 
 /** The changes could not be read. The message is written for the developer. */
 class ChangesException(message: String) : Exception(message)

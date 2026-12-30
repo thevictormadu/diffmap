@@ -1,5 +1,6 @@
 package dev.diffmap.explain
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -44,11 +45,7 @@ class ExplanationStore(private val file: Path?) {
             kept[id] = explanation
         }
         while (kept.size > MAX_KEPT) kept.remove(kept.keys.first())
-        if (file == null) return
-        file.parent.createDirectories()
-        val next = Files.createTempFile(file.parent, "explanations", ".json")
-        next.writeText(Json.encodeToString(Saved.serializer(), Saved(kept)))
-        Files.move(next, file, StandardCopyOption.REPLACE_EXISTING)
+        file?.save(Saved.serializer(), Saved(kept))
     }
 
     @Synchronized
@@ -57,11 +54,22 @@ class ExplanationStore(private val file: Path?) {
         file?.deleteIfExists()
     }
 
-    private fun read(): LinkedHashMap<String, Explanation> = try {
-        if (file != null && file.exists()) LinkedHashMap(Json.decodeFromString(Saved.serializer(), file.readText()).explanations) else LinkedHashMap()
-    } catch (_: SerializationException) {
-        LinkedHashMap()
-    } catch (_: IOException) {
-        LinkedHashMap()
-    }
+    private fun read() = LinkedHashMap(file?.load(Saved.serializer())?.explanations.orEmpty())
+}
+
+/** Written beside the file first, so that nobody finds half of it. */
+internal fun <T> Path.save(serializer: KSerializer<T>, value: T) {
+    parent.createDirectories()
+    val next = Files.createTempFile(parent, "explanations", ".json")
+    next.writeText(Json.encodeToString(serializer, value))
+    Files.move(next, this, StandardCopyOption.REPLACE_EXISTING)
+}
+
+/** Null when there is no such file or it is damaged. */
+internal fun <T> Path.load(serializer: KSerializer<T>): T? = try {
+    if (exists()) Json.decodeFromString(serializer, readText()) else null
+} catch (_: SerializationException) {
+    null
+} catch (_: IOException) {
+    null
 }

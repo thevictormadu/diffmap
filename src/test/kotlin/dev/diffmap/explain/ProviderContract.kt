@@ -92,6 +92,18 @@ abstract class ProviderContract {
         assertEquals(listOf(asked.prompt), received())
     }
 
+    @Test fun `a change is summarised, and an invented id is not shown`() {
+        val asked = prepareSummary(listOf(ChangedFile("src/shop/A.java", "changed", "+int g() { }", 0, mapOf(method.id to "changed"))), listOf("Add g"), Excludes(""))
+        fun summarise(mode: String, yes: Boolean) = runBlocking { Explainer(consent, always = true) { yes }.summarise(connect(mode), asked) }
+        assertEquals("No without a yes", null, summarise("good", false))
+        assertEquals(emptyList<String>(), received())
+        val said = summarise("invented", true)!!
+        assertEquals("Changes 1 things.", said.overview)
+        assertEquals(listOf(listOf(method.id)), said.items.map { it.ids })
+        assertEquals(1, said.rejected)
+        assertEquals(listOf(asked.prompt), received())
+    }
+
     @Test fun `a request can be cancelled`() = runBlocking {
         val job = CoroutineScope(Dispatchers.Default).launch {
             Explainer(consent) { true }.explain(connect("slow"), prepare(listOf(method), null, Excludes(""))) { }

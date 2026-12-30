@@ -43,6 +43,16 @@ private val INSTRUCTIONS = """
 fun prepareComparison(task: String, files: List<ChangedFile>, excludes: Excludes): PreparedComparison {
     val hidden = mask(task.trim())
     if (hidden.text.length > MAX_TASK) throw ExplanationException("The task is too long to send. Paste the part that matters, up to $MAX_TASK characters.")
+    val (sent, skipped) = whatMayBeSent(files, excludes)
+    val prompt = buildString {
+        append(INSTRUCTIONS).append("\n\n### Task\n").append(hidden.text).append('\n')
+        appendFiles(sent)
+    }
+    return PreparedComparison(prompt, hidden.text, sent.flatMap { it.changes.keys }.toSet(), skipped, hidden.count + sent.sumOf { it.masked })
+}
+
+/** Files that match the exclude list are never sent, and those that no longer fit are left out. */
+internal fun whatMayBeSent(files: List<ChangedFile>, excludes: Excludes): Pair<List<ChangedFile>, List<Skipped>> {
     val skipped = mutableListOf<Skipped>()
     var room = MAX_CHANGE
     val sent = files.filter { file ->
@@ -50,16 +60,16 @@ fun prepareComparison(task: String, files: List<ChangedFile>, excludes: Excludes
         if (reason == null) room -= file.lines.length else skipped += Skipped(file.path, reason)
         reason == null
     }
-    val prompt = buildString {
-        append(INSTRUCTIONS).append("\n\n### Task\n").append(hidden.text).append('\n')
-        for (file in sent) {
-            append("\n### File: ${file.path} (${file.status})\n")
-            // Nothing may follow the id on its line, because tools copy the whole line.
-            file.changes.entries.groupBy({ it.value }, { it.key }).forEach { (how, ids) -> append("Ids of what is $how:\n").append(ids.joinToString("") { "id: $it\n" }) }
-            append(file.lines).append('\n')
-        }
+    return sent to skipped
+}
+
+internal fun StringBuilder.appendFiles(files: List<ChangedFile>) {
+    for (file in files) {
+        append("\n### File: ${file.path} (${file.status})\n")
+        // Nothing may follow the id on its line, because tools copy the whole line.
+        file.changes.entries.groupBy({ it.value }, { it.key }).forEach { (how, ids) -> append("Ids of what is $how:\n").append(ids.joinToString("") { "id: $it\n" }) }
+        append(file.lines).append('\n')
     }
-    return PreparedComparison(prompt, hidden.text, sent.flatMap { it.changes.keys }.toSet(), skipped, hidden.count + sent.sumOf { it.masked })
 }
 
 /** [quote] is null when those words are not in the task. */

@@ -53,7 +53,8 @@ These are off until you agree to them. They use a command-line AI tool you alrea
 
 - **Everything in view:** point at a method and click the bulb. It says how many methods it will explain.
 - **One method:** right-click it and choose **Explain Only This Method**.
-- **To hide the bulb,** switch off **Offer explanations on the map** in the settings.
+- **The whole change:** click the document button above the map for a summary of what your uncommitted, staged or branch changes did, with links to the methods. It is kept until you ask again, and says when it is out of date. You see what is sent every time.
+- **To hide the bulb and that button,** switch off **Offer explanations on the map** in the settings.
 
 Then rest on a method or an arrow to read what it does.
 

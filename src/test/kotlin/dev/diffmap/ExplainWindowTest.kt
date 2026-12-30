@@ -12,14 +12,18 @@ import dev.diffmap.explain.Connection
 import dev.diffmap.explain.FakeProvider
 import dev.diffmap.explain.Missing
 import dev.diffmap.explain.Skipped
+import dev.diffmap.explain.Summary
+import dev.diffmap.explain.SummaryItem
 import dev.diffmap.explain.Tool
 import dev.diffmap.explain.Unasked
 import dev.diffmap.explain.tryOut
 import dev.diffmap.ui.ExplainConfigurable
 import dev.diffmap.ui.ExplainSettings
 import dev.diffmap.ui.Pick
+import dev.diffmap.ui.SummaryView
 import dev.diffmap.ui.TaskResult
 import dev.diffmap.ui.resultPanel
+import dev.diffmap.ui.summaryPanel
 import kotlinx.coroutines.runBlocking
 import java.io.File
 
@@ -141,5 +145,23 @@ class ExplainWindowTest : BasePlatformTestCase() {
         }
         UIUtil.findComponentOfType(panel, com.intellij.ui.components.ActionLink::class.java)!!.doClick()
         assertEquals(listOf("A#a()"), opened)
+    }
+
+    fun `test a summary links to its code, and says when it is out of date and what was not seen`() {
+        val ids = (1..5).map { "A#m$it()" }
+        val summary = Summary("h", "Fake", "Adds limits.", listOf(SummaryItem("Limits orders.", ids)), ids.associateWith { it.replace('#', '.') }, "2 changed files not sent.")
+        val opened = mutableListOf<String>()
+        var again = 0
+        val panel = summaryPanel(SummaryView(summary, outOfDate = true), { it != ids[1] }, { again++ }) { opened += it }
+        val text = UIUtil.findComponentsOfType(panel, javax.swing.JTextArea::class.java).joinToString("\n") { it.text }
+        for (part in listOf("AI summary · Fake", "Out of date", "Adds limits.", "Limits orders.", "2 changed files not sent.")) assertTrue("$part in $text", part in text)
+        fun links() = UIUtil.findComponentsOfType(panel, com.intellij.ui.components.ActionLink::class.java).filter { it.isVisible }
+        assertEquals("What left the map is no link", listOf("A.m1()", "A.m3()", "Show 2 more", "Summarise again"), links().map { it.text })
+        links().first().doClick()
+        links().single { it.text == "Show 2 more" }.doClick()
+        assertEquals(listOf("A.m1()", "A.m3()", "A.m4()", "A.m5()", "Summarise again"), links().map { it.text })
+        links().last().doClick()
+        assertEquals(listOf(ids[0]), opened)
+        assertEquals(1, again)
     }
 }

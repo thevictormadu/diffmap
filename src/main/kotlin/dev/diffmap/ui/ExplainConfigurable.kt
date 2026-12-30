@@ -81,7 +81,7 @@ class ExplainConfigurable : Configurable {
 
         val component = panel {
             group("Explanations") {
-                row { cell(offer).comment("Shows a bulb on methods that have no explanation, and the menu items to explain them.") }
+                row { cell(offer).comment("Shows a bulb on methods that have no explanation, the menu items to explain them, and the button for a summary of the change.") }
                 row("Explain with:") { cell(tool) }
                 row("Program:") { cell(path).align(AlignX.FILL).comment("The full path. It is started directly, not through a shell.") }
                 row("Arguments:") {

@@ -202,4 +202,40 @@ class ExplainTest {
         assertNull("Both lists are needed", readComparison("{\"askedNotFound\":[]}", asked, "Fake"))
         assertNull(readComparison("No idea", asked, "Fake"))
     }
+
+    // Summaries
+
+    @Test fun `a summary leaves out excluded files and secrets, and says how many commits it does not list`() {
+        val files = listOf(changed("src/A.java", "+int a;", "A#a"), changed("vault/V.java", "+int v;", "V#v"))
+        val asked = prepareSummary(files, (1..101).map { "Step $it" } + "Use token = \"abc123\"", Excludes("vault/"))
+        assertFalse(asked.prompt, "abc123" in asked.prompt || "V#v" in asked.prompt)
+        assertEquals(setOf("A#a"), asked.ids)
+        assertEquals(1, asked.masked)
+        assertEquals(listOf("vault/V.java"), asked.skipped.map { it.id })
+        assertFalse("- Step 2" in asked.prompt.lines())
+        assertTrue("- Step 3" in asked.prompt.lines() && "(2 earlier ones left out)" in asked.prompt.lines())
+        assertFalse("Commit messages, oldest" in prepareSummary(files, emptyList(), Excludes("")).prompt)
+    }
+
+    @Test fun `a summary only keeps ids that are in the change`() {
+        fun read(items: String, overview: String = "All.") = readSummary("Sure: {\"overview\":\"$overview\",\"items\":[$items]}", setOf("a", "b"))
+        val said = read("""{"text":"One.","ids":["a","x","a"]},{"text":"Made up.","ids":["y"]},{"text":"Imports.","ids":[]},{"text":" ","ids":["b"]}""")!!
+        assertEquals(listOf("One." to listOf("a"), "Imports." to emptyList()), said.items.map { it.text to it.ids })
+        assertEquals(2, said.rejected)
+        assertNull("It has to say something", read("", overview = " "))
+        for (text in listOf("No idea", "{}", "{\"overview\":\"x\"}")) assertNull(text, readSummary(text, setOf("a")))
+    }
+
+    @Test fun `summaries are kept for each choice of changes`() {
+        val file = folder.root.toPath().resolve("cache/s.json")
+        fun summary(text: String) = Summary("h", "Fake", text, listOf(SummaryItem("One.", listOf("a"))), mapOf("a" to "A.a()"), null)
+        SummaryStore(file).apply { add("staged", summary("S")); add("uncommitted", summary("U")) }
+        val again = SummaryStore(file)
+        assertEquals(listOf("S", "U", null), listOf("staged", "uncommitted", "branch").map { again.find(it)?.overview })
+        assertEquals("A.a()", again.find("staged")!!.names["a"])
+        again.clear()
+        assertNull(SummaryStore(file).find("staged"))
+        file.toFile().writeText("{ nonsense")
+        assertNull(SummaryStore(file).find("staged"))
+    }
 }

@@ -45,6 +45,10 @@ if mode == "broken" or (mode == "broken-once" and runs == 0): finish("Sorry, I c
 ids = re.findall(r"^### (?:Method|Connection|Flow): (.+)$", prompt, re.M)
 answers = [{"id": i, "summary": f"Explains {i}.", "warning": None} for i in ids]
 if mode == "invented": answers.append({"id": "shop.Made#up()", "summary": "Not real.", "warning": None})
+if re.search(r"^### Change to summarise$", prompt, re.M):
+    ids = re.findall(r"^id: (.+)$", prompt, re.M)
+    items = [{"text": "Does it.", "ids": ids}] + ([{"text": "Not real.", "ids": ["shop.Made#up()"]}] if mode == "invented" else [])
+    finish(json.dumps({"overview": f"Changes {len(ids)} things.", "items": items}))
 if re.search(r"^### Task$", prompt, re.M):
     task = prompt.split("\n### Task\n")[1].split("\n")[0]
     ids = re.findall(r"^id: (.+)$", prompt, re.M) + (["shop.Made#up()"] if mode == "invented" else [])

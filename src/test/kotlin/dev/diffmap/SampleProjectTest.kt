@@ -66,6 +66,7 @@ import dev.diffmap.ui.explainItems
 import dev.diffmap.ui.HintLink
 import dev.diffmap.ui.ReviewState
 import dev.diffmap.ui.Start
+import dev.diffmap.ui.SummaryView
 import dev.diffmap.view.Picture
 import dev.diffmap.view.Projection
 import dev.diffmap.view.Toggles
@@ -936,6 +937,93 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         service.turnExplanationsOff()
         assertEmpty(window.explained.values)
         assertFalse(service.explanationsOn)
+    }
+
+    fun `test the summary covers the whole change of each scope, and is kept`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        val settings = ExplainSettings.get()
+        Disposer.register(testRootDisposable) { settings.loadState(ExplainSettings.Values()) }
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) =
+            PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && !service.explainingNow && done() }, 30)
+        fun git(vararg arguments: String) = ProcessBuilder(listOf("git") + arguments).directory(File(root.path)).start().inputStream.bufferedReader().readText()
+        val sent = mutableListOf<String>()
+        val previews = mutableListOf<Preview>()
+        val told = mutableListOf<Pair<String, String>>()
+        val shown = mutableListOf<SummaryView>()
+        service.connect = { Connection(FakeProvider("invented", sent), Tool("fake")) }
+        service.confirm = { preview, _ -> previews += preview; false }
+        service.notify = { title, text -> told += title to text }
+        service.showSummary = { shown += it }
+        service.forgetExplanations()
+        assertEquals("There is no map to explain", service.whyNotSummary())
+        service.attach(window)
+        settle("No map") { window.methods.size == 16 && service.model!!.flowsSearched }
+
+        // Nothing goes without a yes, and that is asked every time.
+        assertNull(service.summary())
+        assertNull(service.whyNotSummary())
+        service.openSummary()
+        settle("Not asked") { previews.size == 1 }
+        assertEmpty(sent)
+        assertNull(service.summary())
+        service.confirm = { preview, _ -> previews += preview; true }
+        service.openSummary()
+        settle("Not summarised") { service.summary() != null }
+        assertEquals(previews.last().prompts, sent)
+        assertFalse("Only a branch has commits of its own", "Commit messages, oldest" in sent.single())
+        val made = service.summary()!!
+        assertFalse(made.outOfDate)
+        assertEquals(reviewablesOf(service.model!!).map { it.id }.toSet(), made.summary.items.single().ids.toSet())
+        assertTrue(made.summary.notSeen!!, "1 answer about code that is not in the change" in made.summary.notSeen!!)
+        assertEquals("The summary is ready" to made.summary.overview, told.last())
+
+        // The kept one is shown without asking again.
+        service.openSummary()
+        assertFalse(service.explainingNow)
+        assertSame(made.summary, shown.single().summary)
+        assertEquals(1, sent.size)
+
+        // Each choice of changes has its own. A branch also sends what its commits say, and never who made them.
+        service.mapChanges(Scope.Branch())
+        settle("No branch map") { service.base != null && service.model!!.flowsSearched }
+        assertNull(service.summary())
+        service.openSummary()
+        settle("The branch is not summarised") { service.summary() != null }
+        val subjects = git("log", "--reverse", "--format=%s", "${service.base}..HEAD").lines().filter { it.isNotBlank() }
+        assertFalse(subjects.isEmpty())
+        for (subject in subjects) assertTrue(sent.last(), "- $subject" in sent.last().lines())
+        for (author in git("log", "--format=%an%n%ae").lines().filter { it.isNotBlank() }.toSet()) assertFalse(author, author in sent.last())
+        service.mapChanges(Scope.Uncommitted)
+        settle("Not back") { service.base == null && service.model!!.flowsSearched }
+        assertSame(made.summary, service.summary()!!.summary)
+
+        // An edit puts it out of date. It can still be read, and made again after a refresh.
+        val file = file("src/main/java/shop/order/service/OrderService.java")
+        WriteCommandAction.runWriteCommandAction(project) {
+            val document = FileDocumentManager.getInstance().getDocument(file)!!
+            document.insertString(document.text.indexOf("reserve(line)"), "/* later */ ")
+        }
+        assertTrue(service.summary()!!.outOfDate)
+        assertEquals("The code has changed. Refresh the map first", service.whyNotSummary())
+        service.summarise()
+        assertFalse(service.explainingNow)
+        service.refresh()
+        settle("Not refreshed") { !service.stale && service.model!!.flowsSearched }
+        assertTrue(service.summary()!!.outOfDate)
+        service.summarise()
+        settle("Not made again") { service.summary()?.outOfDate == false }
+        assertTrue("later" in sent.last())
+
+        // Turning explanations off hides it, and forgetting them deletes it.
+        service.turnExplanationsOff()
+        assertNull(service.summary())
+        settings.consentOf(project).give(service.connect()!!)
+        assertNotNull(service.summary())
+        service.forgetExplanations()
+        PlatformTestUtil.waitWithEventsDispatching("Not forgotten", { service.summary() == null }, 30)
     }
 
     fun `test the bulb offers the view, and the menu one method`() {

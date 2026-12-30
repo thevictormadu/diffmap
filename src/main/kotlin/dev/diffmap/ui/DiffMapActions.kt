@@ -241,7 +241,21 @@ internal fun createButtons(service: DiffMapService, find: AnAction): ActionGroup
         templatePresentation.description = "What is shown, and how it is grouped"
         templatePresentation.icon = AllIcons.Actions.Show
     }
-    return DefaultActionGroup(refresh, view, find)
+    // A kept summary can always be read. Only asking for one has conditions.
+    val summary = object : DumbAwareAction(AllIcons.Toolwindows.Documentation) {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+        override fun update(event: AnActionEvent) {
+            val kept = service.summary()
+            val reason = if (kept == null) service.whyNotSummary() else null
+            event.presentation.isVisible = service.offersInMenus
+            event.presentation.isEnabled = reason == null
+            event.presentation.text = if (kept == null) "Summarise the Change with AI" else if (kept.outOfDate) "Summary of the Change (Out of Date)" else "Summary of the Change"
+            event.presentation.description = reason
+        }
+
+        override fun actionPerformed(event: AnActionEvent) = service.openSummary()
+    }
+    return DefaultActionGroup(summary, refresh, view, find)
 }
 
 /** In the title bar of the tool window. */
