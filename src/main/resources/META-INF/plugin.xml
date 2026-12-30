@@ -11,15 +11,22 @@
       <li><b>Know where to look hard.</b> Fixed rules mark methods to check, such as an empty catch block, a changed access rule or a missing test. Each mark gives its reason.</li>
       <li><b>Start from any method.</b> Right-click it to see what calls it and what it calls, then add more callers.</li>
       <li><b>Keep track of a review.</b> Tick methods as you go. A tick clears when that method's code changes.</li>
-      <li><b>Go to the code.</b> Double-click a method to open it, or click an arrow to go to the call.</li>
+      <li><b>Go to the code.</b> Double-click a method to open it, or click an arrow to go to the call. It can open in the IDE's diff too.</li>
     </ul>
     <p>Arrows come only from code analysis. A solid arrow is a certain call, and a dashed one is possible, such as a call through an interface.</p>
     <p><b>Languages:</b> Java, Kotlin, Groovy, JavaScript, TypeScript, Python and C#, where the IDE supports them. Python in IntelliJ IDEA needs JetBrains' Python plugin. C# is mapped in Rider only.</p>
-    <p><b>Privacy:</b> maps are made on your computer. Optional explanations, from the bulb on a method, use a command-line AI tool you already have, and send code only after you see it and agree. Without them, DiffMap makes no network requests.
+    <p><b>Privacy:</b> maps are made on your computer. Optional explanations and summaries use a command-line AI tool you already have. Nothing is sent until you see it and agree. They can also start by themselves, but only if you switch that on and agree to it. Without them, DiffMap makes no network requests.
       <a href="https://github.com/thevictormadu/diffmap/blob/main/PRIVACY.md">Privacy</a></p>
     <p><a href="https://github.com/thevictormadu/diffmap#readme">Guide and known limits</a> · <a href="https://github.com/thevictormadu/diffmap/issues">Report a problem</a></p>
   ]]></description>
   <change-notes><![CDATA[
+    <p><b>1.2.0</b></p>
+    <ul>
+      <li>Code opened from the map is easy to find: its whole line is coloured and brought to the middle, until you click in the editor, type or go elsewhere.</li>
+      <li>Open code in the IDE's diff instead of the file. Tick <b>Open Code in the Diff</b> in the first menu above a map of changes.</li>
+      <li>Summarise the whole change with your AI tool: what your uncommitted, staged or branch changes did, with links to the methods. You see what is sent every time you ask.</li>
+      <li>If you choose to, summaries and explanations start when a map opens. This is off at first and asks once for each project. After that, code is sent without being shown first.</li>
+    </ul>
     <p><b>1.1.0</b></p>
     <ul>
       <li>Walk through the calls of a method, one at a time, like stepping in the debugger but without running anything. In a chosen flow, the walk keeps to the methods of that flow.</li>
