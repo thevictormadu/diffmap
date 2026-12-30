@@ -76,6 +76,8 @@ class ExplainConfigurable : Configurable {
         private val excludes = JBTextArea(5, 40)
         private val alwaysShow = JBCheckBox("Show what will be sent every time")
         private val offer = JBCheckBox("Offer explanations on the map")
+        private val autoSummary = JBCheckBox("Summarise the change when a map opens")
+        private val autoMethods = JBCheckBox("Explain changed methods when a map opens")
         private val testButton = JButton("Test Connection")
         private val result = WrappingText()
 
@@ -92,6 +94,12 @@ class ExplainConfigurable : Configurable {
                 }
                 row { cell(result).align(AlignX.FILL) }
             }
+            group("Start Automatically") {
+                row { cell(autoSummary) }
+                row {
+                    cell(autoMethods).comment("At most $MAX_AUTOMATIC methods for each map. Only what is missing is asked for, when a map of changes opens or is refreshed. Each project asks once first. Not possible while everything is shown before it is sent.")
+                }
+            }
             group("What May Be Sent") {
                 row { cell(alwaysShow) }
                 row { label("Never send files that match:") }
@@ -107,9 +115,13 @@ class ExplainConfigurable : Configurable {
 
         init {
             tool.addActionListener { show((tool.selectedItem as Choice).provider) }
+            alwaysShow.addActionListener { updateAutomatic() }
+            offer.addActionListener { updateAutomatic() }
             testButton.addActionListener { if (test?.isActive == true) test?.cancel() else runTest() }
             reset()
         }
+
+        private fun updateAutomatic() = listOf(autoSummary, autoMethods).forEach { it.isEnabled = offer.isSelected && !alwaysShow.isSelected }
 
         /** Each tool keeps its own path. One that was found is filled in, but only once its tool is chosen. */
         private fun show(provider: ExplanationProvider?) {
@@ -137,13 +149,19 @@ class ExplainConfigurable : Configurable {
             it.offer = offer.isSelected
             // Switching it on again is for every project.
             it.offIn = if (offer.isSelected && !settings.state.offer) mutableSetOf() else settings.state.offIn
+            it.autoSummary = autoSummary.isSelected
+            it.autoMethods = autoMethods.isSelected
+            it.autoConsents = settings.state.autoConsents
+            val switchedOn = it.autoSummary && !settings.state.autoSummary || it.autoMethods && !settings.state.autoMethods
+            it.autoOffIn = if (switchedOn) mutableSetOf() else settings.state.autoOffIn
         }
 
         fun isModified(): Boolean {
             val new = edited()
             val old = settings.state
             return new.provider != old.provider || new.paths != old.paths || new.arguments != old.arguments ||
-                new.excludes != old.excludes || new.alwaysShow != old.alwaysShow || new.offer != old.offer
+                new.excludes != old.excludes || new.alwaysShow != old.alwaysShow || new.offer != old.offer ||
+                new.autoSummary != old.autoSummary || new.autoMethods != old.autoMethods
         }
 
         fun reset() {
@@ -155,6 +173,9 @@ class ExplainConfigurable : Configurable {
             excludes.text = values.excludes
             alwaysShow.isSelected = values.alwaysShow
             offer.isSelected = values.offer
+            autoSummary.isSelected = values.autoSummary
+            autoMethods.isSelected = values.autoMethods
+            updateAutomatic()
             tool.selectedIndex = PROVIDERS.indexOfFirst { it.id == values.provider } + 1
             show((tool.selectedItem as Choice).provider)
         }

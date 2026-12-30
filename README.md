@@ -54,11 +54,12 @@ These are off until you agree to them. They use a command-line AI tool you alrea
 - **Everything in view:** point at a method and click the bulb. It says how many methods it will explain.
 - **One method:** right-click it and choose **Explain Only This Method**.
 - **The whole change:** click the document button above the map for a summary of what your uncommitted, staged or branch changes did, with links to the methods. It is kept until you ask again, and says when it is out of date. You see what is sent every time.
+- **Automatically:** in the settings, choose to summarise the change, explain changed methods, or both, when a map of changes opens. Both are off at first. A bar above the map asks once for each project and shows what is sent. After that, only what is missing is asked for, at most 25 methods for each map. To end it for one project, use the **⋮** menu.
 - **To hide the bulb and that button,** switch off **Offer explanations on the map** in the settings.
 
 Then rest on a method or an arrow to read what it does.
 
-- Before anything is sent for the first time, you see exactly what it is and have to agree.
+- Before anything is sent for the first time, you see exactly what it is and have to agree. Starting automatically needs a second yes.
 - Paths you exclude under **Settings > Tools > DiffMap** are never sent. The list starts empty, so fill it in first.
 - Obvious secrets are masked, but not every kind can be recognised.
 - AI text always carries the logo or name of the tool that wrote it, can be wrong, and never adds or changes an arrow.

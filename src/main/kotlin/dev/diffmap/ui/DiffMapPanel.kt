@@ -65,6 +65,11 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
     private val loadBar = EditorNotificationPanel(EditorNotificationPanel.Status.Warning).apply { isVisible = false }
     private val loadLink = loadBar.createActionLabel("Refresh") { service.refresh() }
     private val explainBar = ExplainBar(service)
+    private val automaticBar = EditorNotificationPanel(EditorNotificationPanel.Status.Info).apply {
+        createActionLabel("See What Is Sent") { service.agreeToAutomatic() }
+        createActionLabel("Not for This Project") { service.stopAutomatic() }
+        isVisible = false
+    }
     private val workBar = WorkBar(service)
     private val walkBar = WalkBar(service)
     private val summary = StatusLine()
@@ -150,7 +155,10 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
             add(JPanel(BorderLayout()).apply {
                 add(loadBar, BorderLayout.NORTH)
                 add(staleBar, BorderLayout.CENTER)
-                add(explainBar, BorderLayout.SOUTH)
+                add(JPanel(BorderLayout()).apply {
+                    add(automaticBar, BorderLayout.NORTH)
+                    add(explainBar, BorderLayout.SOUTH)
+                }, BorderLayout.SOUTH)
             }, BorderLayout.CENTER)
         }, BorderLayout.NORTH)
         add(JPanel(BorderLayout()).apply {
@@ -249,6 +257,9 @@ internal class DiffMapPanel(private val service: DiffMapService, parent: Disposa
         loadBar.text = load?.text.orEmpty()
         loadLink.isVisible = load?.canRefresh == true
         view.component.accessibleContext.accessibleDescription = load?.text
+        val question = service.automaticQuestion
+        automaticBar.isVisible = question != null
+        automaticBar.text = question.orEmpty()
         explainBar.update()
         workBar.update()
         walkBar.update(onMap = view.walk(service.walkCard()))

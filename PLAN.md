@@ -1063,8 +1063,20 @@ Asked for on 30 December 2026: a button that says what the changes on the map di
 - [x] **Tried with a real AI tool** in IntelliJ IDEA 2026.3.2, on a branch with 30 changes. The window opened at its end instead of its top, and long names
   were cut off with no way to read them. Now it opens at the top, and pointing at a name shows it in full. The task comparison had both faults too.
 
-Next, not started: a setting, off at first, that asks for the summary, the explanations or both when a map opens. It needs its own consent for each project,
-because agreeing so far was about what the developer asks for.
+## Starting the AI tool automatically
+
+Asked for with the summary. Two settings, both off at first: one for the summary, one for explanations of changed methods.
+
+- [x] **When.** Only once a map of changes has been opened or refreshed and is complete, never while typing. A map from the caret starts nothing.
+- [x] **Its own consent**, for each project, tool and kind of request. Agreeing before was about what the developer asks for. A bar above the map asks, and only a click
+  on it opens the preview, because a map can also open by itself when the IDE starts. **Not for This Project** ends the asking until the setting is switched on again.
+- [x] **Only what is missing.** A summary is asked for when there is none, and a method when it was never explained. What is out of date is marked and left alone,
+  so editing and refreshing does not use up what the developer may ask of the tool.
+- [x] **A limit.** At most 25 changed methods in view are explained, those to look hard at first. The rest is counted, and refreshing does not go past the limit.
+- [x] **Never past the preview.** With **Show what will be sent every time** on, nothing starts by itself.
+- [x] **Quiet.** A notification says when it is done. No window opens by itself. After **Stop**, those changes are left alone until the IDE is started again.
+- [x] **Taking it back.** The window's menu has **Stop Starting Automatically in This Project**, and turning explanations off ends it too.
+- [x] **Tried by hand** in IntelliJ IDEA 2026.3.2.
 
 ## Testing, risks and open decisions
 

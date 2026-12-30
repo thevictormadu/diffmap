@@ -15,6 +15,9 @@ import dev.diffmap.explain.Tool
 import dev.diffmap.explain.providers.PROVIDERS
 import java.security.MessageDigest
 
+/** What can start by itself when a map of changes opens. */
+internal enum class Automatic { SUMMARY, METHODS }
+
 /**
  * Which tool explains code, and which projects may send code to it. Kept with the IDE on this machine and not synced,
  * so that nothing in a project can choose the program to run or give consent.
@@ -35,6 +38,12 @@ class ExplainSettings : PersistentStateComponent<ExplainSettings.Values> {
         var offer = true
         /** The projects in which explanations were turned off. */
         var offIn: MutableSet<String> = mutableSetOf()
+        var autoSummary = false
+        var autoMethods = false
+        /** Agreeing to what starts by itself is separate from agreeing to what the developer asks for. */
+        var autoConsents: MutableSet<String> = mutableSetOf()
+        /** The projects in which nothing may start by itself. */
+        var autoOffIn: MutableSet<String> = mutableSetOf()
     }
 
     private var values = Values()
@@ -65,7 +74,34 @@ class ExplainSettings : PersistentStateComponent<ExplainSettings.Values> {
 
     fun offers(project: Project) = values.offer && project.locationHash !in values.offIn
 
+    /** What should start by itself in this project, whether or not that was agreed to yet. Nothing can when everything is to be shown first. */
+    internal fun automaticIn(project: Project): Set<Automatic> =
+        if (values.alwaysShow || !offers(project) || project.locationHash in values.autoOffIn) emptySet()
+        else setOfNotNull(Automatic.SUMMARY.takeIf { values.autoSummary }, Automatic.METHODS.takeIf { values.autoMethods })
+
+    /** Consent to start [kinds] without asking. Giving it also allows what the developer asks for, which is less. */
+    internal fun automaticConsentOf(project: Project, kinds: Set<Automatic>) = object : Consent {
+        private fun keys(connection: Connection) = kinds.map { "${key(project, connection)}:$it" }
+        override fun givenTo(connection: Connection) = kinds.isNotEmpty() && values.autoConsents.containsAll(keys(connection))
+        override fun give(connection: Connection) {
+            consentOf(project).give(connection)
+            values.autoConsents = (values.autoConsents + keys(connection)).toMutableSet()
+        }
+    }
+
+    internal fun isAutomatic(project: Project) = automaticIn(project).isNotEmpty() && values.autoConsents.any { it.startsWith("${project.locationHash}:") }
+
+    internal fun stopAutomatic(project: Project) {
+        values.autoOffIn = (values.autoOffIn + project.locationHash).toMutableSet()
+        forgetAutomatic(project)
+    }
+
+    private fun forgetAutomatic(project: Project) {
+        values.autoConsents = values.autoConsents.filterNot { it.startsWith("${project.locationHash}:") }.toMutableSet()
+    }
+
     fun turnOff(project: Project) {
+        forgetAutomatic(project)
         values.offIn = (values.offIn + project.locationHash).toMutableSet()
         values.consents = values.consents.filterNot { it.startsWith("${project.locationHash}:") }.toMutableSet()
     }

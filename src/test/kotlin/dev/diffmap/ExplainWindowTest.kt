@@ -19,6 +19,7 @@ import dev.diffmap.explain.SummaryItem
 import dev.diffmap.explain.Tool
 import dev.diffmap.explain.Unasked
 import dev.diffmap.explain.tryOut
+import dev.diffmap.ui.Automatic
 import dev.diffmap.ui.ExplainConfigurable
 import dev.diffmap.ui.ExplainSettings
 import dev.diffmap.ui.Pick
@@ -109,6 +110,45 @@ class ExplainWindowTest : BasePlatformTestCase() {
         box.isSelected = true
         page.apply()
         assertTrue("Switching it on is for every project", settings.offers(project))
+        page.disposeUIResources()
+    }
+
+    fun `test starting automatically has its own consent, which survives a restart and can be taken back`() {
+        val connection = Connection(FakeProvider("good", mutableListOf()), Tool("x"))
+        val page = ExplainConfigurable()
+        val boxes = UIUtil.findComponentsOfType(page.createComponent(), javax.swing.JCheckBox::class.java)
+        fun box(start: String) = boxes.single { it.text.startsWith(start) }
+        assertFalse("Off until it is chosen", box("Summarise").isSelected || box("Explain changed").isSelected)
+        box("Summarise").isSelected = true
+        assertTrue(page.isModified)
+        page.apply()
+        assertEquals(setOf(Automatic.SUMMARY), settings.automaticIn(project))
+
+        settings.consentOf(project).give(connection)
+        val summary = settings.automaticConsentOf(project, setOf(Automatic.SUMMARY))
+        assertFalse(summary.givenTo(connection))
+        summary.give(connection)
+        val restarted = ExplainSettings().apply { loadState(XmlSerializer.deserialize(XmlSerializer.serialize(settings.state), ExplainSettings.Values::class.java)) }
+        assertTrue(restarted.automaticConsentOf(project, setOf(Automatic.SUMMARY)).givenTo(connection))
+        assertFalse("Each kind is agreed to on its own", restarted.automaticConsentOf(project, Automatic.entries.toSet()).givenTo(connection))
+        assertFalse("And each tool", summary.givenTo(Connection(connection.provider, Tool("y"))))
+
+        settings.stopAutomatic(project)
+        assertFalse(summary.givenTo(connection))
+        assertEmpty(settings.automaticIn(project))
+        assertTrue("What the developer asks for is another matter", settings.consentOf(project).givenTo(connection))
+        box("Explain changed").isSelected = true
+        page.apply()
+        assertEquals("Switching one on is for every project", Automatic.entries.toSet(), settings.automaticIn(project))
+        summary.give(connection)
+        settings.turnOff(project)
+        assertFalse(summary.givenTo(connection))
+
+        box("Show what").doClick()
+        assertFalse(box("Summarise").isEnabled)
+        page.apply()
+        settings.consentOf(project).give(connection)
+        assertEmpty("Everything is shown first", settings.automaticIn(project))
         page.disposeUIResources()
     }
 

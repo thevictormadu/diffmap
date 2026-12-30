@@ -57,6 +57,7 @@ import dev.diffmap.explain.Preview
 import dev.diffmap.explain.Tool
 import dev.diffmap.view.PictureExplanation
 import dev.diffmap.ui.DiffMapListener
+import dev.diffmap.ui.Automatic
 import dev.diffmap.ui.DiffMapService
 import dev.diffmap.ui.WalkBar
 import dev.diffmap.ui.walkCard
@@ -1024,6 +1025,164 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertNotNull(service.summary())
         service.forgetExplanations()
         PlatformTestUtil.waitWithEventsDispatching("Not forgotten", { service.summary() == null }, 30)
+    }
+
+    fun `test what starts by itself needs its own consent, and only asks for what is missing`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        val settings = ExplainSettings.get()
+        Disposer.register(testRootDisposable) { settings.loadState(ExplainSettings.Values()) }
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        fun settle(what: String, done: () -> Boolean) =
+            PlatformTestUtil.waitWithEventsDispatching(what, { !service.busy && !service.explainingNow && done() }, 30)
+        fun refresh() {
+            service.refresh()
+            settle("Not refreshed") { !service.stale && service.model!!.flowsSearched }
+            // What starts by itself comes just after the map.
+            repeat(5) { PlatformTestUtil.dispatchAllEventsInIdeEventQueue(); Thread.sleep(50) }
+            settle("Still at work") { true }
+        }
+        val sent = mutableListOf<String>()
+        val told = mutableListOf<Pair<String, String>>()
+        val connection = Connection(FakeProvider("good", sent), Tool("fake"))
+        service.connect = { connection }
+        service.confirm = { _, _ -> throw AssertionError("This is not what is asked") }
+        service.confirmAutomatic = { _, _ -> throw AssertionError("Only a click on the bar shows a preview") }
+        service.showSummary = { throw AssertionError("No window opens by itself") }
+        service.notify = { title, text -> told += title to text }
+        service.forgetExplanations()
+        service.attach(window)
+        settle("No map") { window.methods.size == 16 && service.model!!.flowsSearched }
+        refresh()
+        assertNull("Off until it is switched on", service.automaticQuestion)
+
+        // What was allowed for explanations the developer asks for is not enough.
+        settings.consentOf(project).give(connection)
+        settings.state.autoSummary = true
+        settings.state.autoMethods = true
+        refresh()
+        assertEquals("Let Fake summarise changes and explain changed methods automatically?", service.automaticQuestion)
+        assertEmpty(sent)
+
+        val previews = mutableListOf<Preview>()
+        service.confirmAutomatic = { preview, kinds -> assertEquals(Automatic.entries.toSet(), kinds); previews += preview; false }
+        service.agreeToAutomatic()
+        settle("Not asked") { previews.size == 1 }
+        assertEmpty("Nothing is sent without a yes", sent)
+        assertNotNull(service.automaticQuestion)
+        assertFalse(service.isAutomatic)
+
+        service.confirmAutomatic = { preview, _ -> previews += preview; true }
+        service.agreeToAutomatic()
+        settle("Not started") { service.summary() != null && window.explained.isNotEmpty() }
+        assertEquals("Exactly what was shown", previews.last().prompts, sent)
+        assertNull(service.automaticQuestion)
+        assertTrue(service.isAutomatic)
+        val changed = service.model!!.members.filter { it.status != Status.EXISTING && it.status != Status.DELETED }.map { it.id }.toSet()
+        assertTrue("Only changed methods", changed.containsAll(window.explained.keys))
+        assertEmpty(window.explainedArrows)
+        assertEquals(listOf("The summary is ready", "Explanations are ready"), told.map { it.first })
+
+        // Nothing is missing now, also not after an edit. That only puts things out of date.
+        val before = sent.size
+        refresh()
+        assertEquals(before, sent.size)
+        val file = file("src/main/java/shop/order/service/OrderService.java")
+        fun edit(at: String) = WriteCommandAction.runWriteCommandAction(project) {
+            val document = FileDocumentManager.getInstance().getDocument(file)!!
+            document.insertString(document.text.indexOf(at), "/* later */ ")
+        }
+        edit("throw new IllegalArgumentException")
+        refresh()
+        assertTrue(service.summary()!!.outOfDate)
+        assertEquals(setOf("shop.order.service.OrderService#validate(OrderRequest)"), window.outOfDate)
+        assertEquals(before, sent.size)
+
+        // A method that was not part of the change before has no explanation yet.
+        edit("reserve(line)")
+        refresh()
+        assertEquals(before + 1, sent.size)
+        assertEquals(listOf("shop.order.service.OrderService#placeOrder(OrderRequest)"), Regex("^### Method: (.+)$", RegexOption.MULTILINE).findAll(sent.last()).map { it.groupValues[1] }.toList())
+
+        // Another choice of changes has no summary yet, and needs no other question.
+        service.mapChanges(Scope.Staged)
+        settle("The staged changes are not summarised") { (service.start as Start.Changes).scope == Scope.Staged && service.summary() != null }
+        assertTrue(sent.size > before)
+
+        // The limit counts what is explained already, so refreshing does not go past it.
+        service.mapChanges(Scope.Uncommitted)
+        settle("Not back") { (service.start as Start.Changes).scope == Scope.Uncommitted && service.model!!.flowsSearched }
+        service.forgetExplanations()
+        PlatformTestUtil.waitWithEventsDispatching("Not forgotten", { service.summary() == null }, 30)
+        service.automaticLimit = 2
+        refresh()
+        settle("Not explained up to the limit") { window.explained.size == 2 }
+        assertTrue(told.last().second, "more changed methods in view left for you" in told.last().second)
+        val limited = sent.size
+        refresh()
+        assertEquals(limited, sent.size)
+        assertEquals(2, window.explained.size)
+        service.automaticLimit = 25
+
+        // A map that is opened while the tool is at work gets its turn afterwards.
+        service.forgetExplanations()
+        PlatformTestUtil.waitWithEventsDispatching("Not forgotten", { service.summary() == null }, 30)
+        val gate = CompletableDeferred<Unit>()
+        var waiting = false
+        val fake = connection.provider
+        service.connect = { Connection(object : ExplanationProvider by fake {
+            override suspend fun ask(tool: Tool, prompt: String, schema: String): String {
+                waiting = true
+                gate.await()
+                return fake.ask(tool, prompt, schema)
+            }
+        }, connection.tool) }
+        service.refresh()
+        PlatformTestUtil.waitWithEventsDispatching("Not started", { waiting && !service.busy }, 30)
+        service.mapChanges(Scope.Staged)
+        PlatformTestUtil.waitWithEventsDispatching("No staged map", { !service.busy && service.model!!.flowsSearched }, 30)
+        repeat(5) { PlatformTestUtil.dispatchAllEventsInIdeEventQueue(); Thread.sleep(50) }
+        assertNull(service.summary())
+        gate.complete(Unit)
+        settle("The staged changes had no turn") { service.summary() != null }
+        service.connect = { connection }
+        service.mapChanges(Scope.Uncommitted)
+        settle("Not back") { (service.start as Start.Changes).scope == Scope.Uncommitted && service.model!!.flowsSearched }
+        assertNotNull("The first map got its summary too", service.summary())
+
+        // With everything shown first, nothing starts by itself.
+        service.forgetExplanations()
+        PlatformTestUtil.waitWithEventsDispatching("Not forgotten", { service.summary() == null }, 30)
+        val quiet = sent.size
+        settings.state.alwaysShow = true
+        refresh()
+        assertEquals(quiet, sent.size)
+        settings.state.alwaysShow = false
+
+        // After Stop, these changes are left alone.
+        val slow = FakeProvider("slow", mutableListOf())
+        service.connect = { Connection(slow, Tool("fake")) }
+        service.refresh()
+        PlatformTestUtil.waitWithEventsDispatching("Not started", { slow.running }, 30)
+        service.stopExplaining()
+        settle("Not stopped") { service.working == null }
+        service.connect = { connection }
+        refresh()
+        assertEquals(quiet, sent.size)
+
+        // Taken back, it is not asked again either, and what the developer asks for still works.
+        service.mapChanges(Scope.Branch())
+        settle("The branch is not summarised") { service.base != null && service.summary() != null }
+        service.stopAutomatic()
+        assertFalse(service.isAutomatic)
+        service.forgetExplanations()
+        PlatformTestUtil.waitWithEventsDispatching("Not forgotten", { service.summary() == null }, 30)
+        val last = sent.size
+        refresh()
+        assertNull(service.automaticQuestion)
+        assertEquals(last, sent.size)
+        assertTrue(settings.consentOf(project).givenTo(connection))
     }
 
     fun `test the bulb offers the view, and the menu one method`() {

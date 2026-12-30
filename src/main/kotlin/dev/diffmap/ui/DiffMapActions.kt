@@ -144,6 +144,7 @@ private fun flowItems(service: DiffMapService): List<AnAction> {
 /** In the menu of the tool window, because these are needed rarely. */
 internal fun createWindowMenu(service: DiffMapService): ActionGroup = DefaultActionGroup(
     Do("Turn Off Explanations for This Project", enabled = { service.offersExplanations }) { service.turnExplanationsOff() },
+    Do("Stop Starting Automatically in This Project", enabled = { service.isAutomatic }) { service.stopAutomatic() },
     Do("Forget This Project’s Explanations") { service.forgetExplanations() },
     Do("DiffMap Settings…") { service.openSettings() },
 )

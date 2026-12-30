@@ -63,6 +63,8 @@ import dev.diffmap.explain.Called
 import dev.diffmap.explain.ChangedFile
 import dev.diffmap.explain.Connection
 import dev.diffmap.explain.ConnectionSource
+import dev.diffmap.explain.Consent
+import dev.diffmap.explain.Excludes
 import dev.diffmap.explain.Explainer
 import dev.diffmap.explain.ExplanationException
 import dev.diffmap.explain.ExplanationStore
@@ -70,6 +72,8 @@ import dev.diffmap.explain.FlowSource
 import dev.diffmap.explain.Found
 import dev.diffmap.explain.MethodSource
 import dev.diffmap.explain.Outcome
+import dev.diffmap.explain.Prepared
+import dev.diffmap.explain.PreparedSummary
 import dev.diffmap.explain.Preview
 import dev.diffmap.explain.Skipped
 import dev.diffmap.explain.Summary
@@ -153,6 +157,9 @@ private const val MAX_HISTORY = 20
 
 /** Why the map may not be complete, and whether drawing it again helps. */
 class LoadNote(val text: String, val canRefresh: Boolean)
+
+/** How many methods of one map are explained without being asked for. They fit in one or two requests. */
+internal const val MAX_AUTOMATIC = 25
 
 /** How long a press of a walk may take, in milliseconds, before the window says that it is still looking. */
 private const val PATIENCE = 300L
@@ -506,7 +513,10 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
             }
             if (findFlows) searchFlows(next)
             // It may have ended while the code was being read.
-            onEdt { loadingChanged() }
+            onEdt {
+                loadingChanged()
+                if (open === next) startAutomatically()
+            }
         }
     }
 
@@ -1070,7 +1080,8 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     val explanationsOn get() = connect() != null && settings.isOn(project)
     val explainingNow get() = explaining?.isActive == true
 
-    private fun explanationOf(what: Explainable): Found? = if (explanationsOn) open?.unsaved?.find(what.id, what.hash) ?: explanations.find(what.id, what.hash) else null
+    private fun explanationOf(what: Explainable): Found? = if (explanationsOn) keptOf(what) else null
+    private fun keptOf(what: Explainable): Found? = open?.unsaved?.find(what.id, what.hash) ?: explanations.find(what.id, what.hash)
 
     /** What the current view shows that has no explanation of its current code: its methods, the calls between them, and the chosen flow. */
     internal class Unexplained(val methods: List<MapMember>, val connections: List<MapEdge>, val flow: MapFlow?, val leftOut: Int = 0) {
@@ -1150,38 +1161,48 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         val connection = connect() ?: return openSettings()
         if (wanted.isEmpty || explainingNow || waitsForLoading) return
         used()
-        val keep = if (target.mayMissCalls) target.unsaved else explanations
+        val excludes = settings.excludes
         // With what a walk brought there, because that is in view too.
         val model = target.shown
+        askTool("The code was not explained") {
+            val prepared = prepared(target, model, wanted, excludes)
+            val sent = wanted.without(prepared.skipped.map { it.id }.toSet())
+            explain(target, wanted, prepared, connection, explainer(connection, "Explaining with ${connection.provider.name}", "Explaining $sent…", settings.state.alwaysShow))
+        }
+    }
+
+    /** Reads the code of what is [wanted]. */
+    private suspend fun prepared(target: Open, model: MapModel, wanted: Unexplained, excludes: Excludes): Prepared {
         val members = model.members.associateBy { it.id }
         val fileOf = model.fileOfAnchor()
-        val excludes = settings.excludes
-        askTool("The code was not explained") {
-                // A connection is explained from the code of its caller, and a flow from that of its steps.
-                val needed = (wanted.flow?.steps.orEmpty().filter { members[it]?.status != Status.DELETED } + wanted.methods.map { it.id } + wanted.connections.map { it.from }).distinct()
-                // One read for each, so none holds up typing.
-                val sources = needed.associateWith { target.map.sourceOf(it) }
-                if (null in sources.values) throw ExplanationException("The code has changed since this map was drawn. Refresh it, then ask again.")
-                val methods = sources.map { (id, source) ->
-                    val connections = wanted.connections.filter { it.from == id }.map { edge ->
-                        val text = listOfNotNull("${nameOf(edge.from, model)} calls ${nameOf(edge.to, model)}", edge.context?.let { "inside $it" }).joinToString(", ")
-                        val what = edge.explainable(members)!!
-                        ConnectionSource(what.id, fileOf.getValue(edge.to).path, what.hash, text)
-                    }
-                    source!!.toMethod(id, wanted.methods.any { it.id == id }, connections)
-                }
-                val prepared = prepare(methods, wanted.flow?.let { source(it, model, sources) }, excludes)
-                withContext(Dispatchers.EDT) { leaveOut(wanted, members, prepared.skipped) }
-                val sent = wanted.without(prepared.skipped.map { it.id }.toSet())
-                val explainer = explainer(connection, "Explaining with ${connection.provider.name}", "Explaining $sent…", settings.state.alwaysShow)
-                val done = mutableSetOf<String>()
-                val outcome = explainer.explain(connection, prepared) { found ->
-                    keep.add(found)
-                    done += found.keys
-                    withContext(Dispatchers.EDT) { redraw() }
-                }
-                if (outcome != null) withContext(Dispatchers.EDT) { say(outcome, wanted.only(done)) }
+        // A connection is explained from the code of its caller, and a flow from that of its steps.
+        val needed = (wanted.flow?.steps.orEmpty().filter { members[it]?.status != Status.DELETED } + wanted.methods.map { it.id } + wanted.connections.map { it.from }).distinct()
+        // One read for each, so none holds up typing.
+        val sources = needed.associateWith { target.map.sourceOf(it) }
+        if (null in sources.values) throw ExplanationException("The code has changed since this map was drawn. Refresh it, then ask again.")
+        val methods = sources.map { (id, source) ->
+            val connections = wanted.connections.filter { it.from == id }.map { edge ->
+                val text = listOfNotNull("${nameOf(edge.from, model)} calls ${nameOf(edge.to, model)}", edge.context?.let { "inside $it" }).joinToString(", ")
+                val what = edge.explainable(members)!!
+                ConnectionSource(what.id, fileOf.getValue(edge.to).path, what.hash, text)
+            }
+            source!!.toMethod(id, wanted.methods.any { it.id == id }, connections)
         }
+        val prepared = prepare(methods, wanted.flow?.let { source(it, model, sources) }, excludes)
+        withContext(Dispatchers.EDT) { leaveOut(wanted, members, prepared.skipped) }
+        return prepared
+    }
+
+    /** [over] counts what was left to the developer. */
+    private suspend fun explain(target: Open, wanted: Unexplained, prepared: Prepared, connection: Connection, explainer: Explainer, over: Int = 0) {
+        val keep = if (target.mayMissCalls) target.unsaved else explanations
+        val done = mutableSetOf<String>()
+        val outcome = explainer.explain(connection, prepared) { found ->
+            keep.add(found)
+            done += found.keys
+            withContext(Dispatchers.EDT) { redraw() }
+        }
+        if (outcome != null) withContext(Dispatchers.EDT) { say(outcome, wanted.only(done), over) }
     }
 
     /** One request at a time, whatever it is for. [title] says what did not happen when it fails. */
@@ -1197,6 +1218,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
             withContext(Dispatchers.EDT) { if (end == null) note(null) else fail(title, end) }
         }.also { job ->
             job.invokeOnCompletion { error ->
+                onEdt { toolFinished(stopped = error is CancellationException) }
                 if (error == null || error is CancellationException) onEdt { listener?.stateChanged() }
                 else {
                     LOG.error("The AI tool could not be asked", error)
@@ -1217,8 +1239,8 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         listener?.stateChanged()
     }
 
-    private fun explainer(connection: Connection, title: String, doing: String, always: Boolean): Explainer {
-        val consent = settings.consentOf(project)
+    private fun explainer(connection: Connection, title: String, doing: String, always: Boolean, automatic: Consent? = null): Explainer {
+        val consent = automatic ?: settings.consentOf(project)
         val first = !consent.givenTo(connection)
         return Explainer(consent, always, during = { ask ->
             work(doing)
@@ -1228,7 +1250,8 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
                 work(null)
             }
         }) { preview ->
-            withContext(Dispatchers.EDT) { confirm(preview, first) }
+            // What starts by itself was agreed to before, or is not sent.
+            automatic == null && withContext(Dispatchers.EDT) { confirm(preview, first) }
         }
     }
 
@@ -1336,8 +1359,10 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         .digest(changed.map { "${it.id} ${it.hash}" }.sorted().joinToString("\n").toByteArray()).joinToString("") { "%02x".format(it) }
 
     /** The kept summary of these changes. One that is out of date and shares no code with them was about something else. */
-    internal fun summary(): SummaryView? {
-        val kept = open?.takeIf { explanationsOn }?.let(::summaryKey)?.let(summaries::find) ?: return null
+    internal fun summary(): SummaryView? = if (explanationsOn) keptSummary() else null
+
+    private fun keptSummary(): SummaryView? {
+        val kept = open?.let(::summaryKey)?.let(summaries::find) ?: return null
         val same = kept.hash == hashOf(toReview.values)
         return if (same || kept.items.any { item -> item.ids.any { it in toReview } }) SummaryView(kept, outOfDate = stale || !same) else null
     }
@@ -1366,22 +1391,148 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         val key = summaryKey(target) ?: return
         val connection = connect() ?: return openSettings()
         val changed = toReview.values.toList()
-        val model = target.model
         val excludes = settings.excludes
         used()
         askTool("The change was not summarised") {
             val prepared = prepareSummary(changedFiles(target, changed), target.changes.commits, excludes)
             // What was allowed before was about explaining methods, so this is always shown first.
-            val said = explainer(connection, "Summarising with ${connection.provider.name}", "Summarising the change…", always = true).summarise(connection, prepared) ?: return@askTool
-            val names = said.items.flatMap { it.ids }.distinct().associateWith { nameOf(it, model) }
-            val made = Summary(hashOf(changed), connection.provider.name, said.overview, said.items, names, notSeen(prepared.skipped, target.changes.otherFiles, said.rejected))
-            withContext(Dispatchers.IO) { summaries.add(key, made) }
+            val made = summarise(target, key, changed, prepared, connection, summariser(connection)) ?: return@askTool
             withContext(Dispatchers.EDT) {
                 // Another map may have been opened meanwhile.
                 val here = open?.let(::summaryKey) == key
                 if (here && isWindowOpen(project)) summary()?.let(showSummary) else notify("The summary is ready", made.overview)
             }
         }
+    }
+
+    private fun summariser(connection: Connection, automatic: Consent? = null) =
+        explainer(connection, "Summarising with ${connection.provider.name}", "Summarising the change…", always = automatic == null, automatic)
+
+    private suspend fun summarise(target: Open, key: String, changed: List<Reviewable>, prepared: PreparedSummary, connection: Connection, explainer: Explainer): Summary? {
+        val model = target.model
+        val said = explainer.summarise(connection, prepared) ?: return null
+        val names = said.items.flatMap { it.ids }.distinct().associateWith { nameOf(it, model) }
+        val made = Summary(hashOf(changed), connection.provider.name, said.overview, said.items, names, notSeen(prepared.skipped, target.changes.otherFiles, said.rejected))
+        withContext(Dispatchers.IO) { summaries.add(key, made) }
+        withContext(Dispatchers.EDT) { listener?.stateChanged() }
+        return made
+    }
+
+    // Starting by itself
+
+    /** Replaced in tests. */
+    internal var confirmAutomatic: (Preview, Set<Automatic>) -> Boolean = { preview, kinds -> PreviewDialog(project, preview, first = false, kinds).showAndGet() }
+
+    internal var automaticLimit = MAX_AUTOMATIC
+
+    /** What this map would start by itself, once the developer has agreed to it. */
+    private var unasked = emptySet<Automatic>()
+
+    /** The changes that something was started for by itself and is running now. */
+    private var automaticFor: String? = null
+
+    /** Those for which the developer stopped it. */
+    private val stoppedFor = mutableSetOf<String>()
+
+    /** A map was opened while the tool was at work on something else. */
+    private var startsLater = false
+
+    internal val isAutomatic get() = settings.isAutomatic(project)
+
+    internal val automaticQuestion: String?
+        get() {
+            val kinds = (unasked intersect settings.automaticIn(project)).ifEmpty { return null }
+            val tool = connect()?.provider?.name?.takeIf { !explainingNow } ?: return null
+            val what = kinds.joinToString(" and ") { if (it == Automatic.SUMMARY) "summarise changes" else "explain changed methods" }
+            return "Let $tool $what automatically?"
+        }
+
+    /** The changed methods in view that were never explained, up to the limit, and how many more there are. */
+    private fun automaticMethods(target: Open): kotlin.Pair<Unexplained, Int> {
+        val members = target.model.members.associateBy { it.id }
+        val inView = projection?.picture?.members.orEmpty().mapNotNull { members[it.id] }.filter { it.status != Status.EXISTING && it.canBeExplained() }
+        val (known, new) = inView.partition { keptOf(it.explainable()) != null }
+        val open = new.filter { it.explainable() !in leftOut }.sortedByDescending { toReview[it.id]?.lookHard == true }
+        // What has an explanation counts too, so that refreshing does not go past the limit.
+        val chosen = open.take((automaticLimit - known.size).coerceAtLeast(0))
+        return Unexplained(chosen, emptyList(), null) to open.size - chosen.size
+    }
+
+    /** Asks for what is missing on a map of changes that was just drawn, as far as the developer agreed to that. */
+    private fun startAutomatically() {
+        unasked = emptySet()
+        val target = open ?: return
+        val connection = connect() ?: return
+        val wanted = settings.automaticIn(project)
+        val key = summaryKey(target)
+        if (wanted.isEmpty() || key == null || key in stoppedFor || busy && reading || waitsForLoading || stale) return
+        if (explainingNow) {
+            startsLater = true
+            return
+        }
+        val missing = wanted.filter { if (it == Automatic.SUMMARY) progress.total > 0 && keptSummary() == null else !automaticMethods(target).first.isEmpty }.toSet()
+        val (agreed, open) = missing.partition { settings.automaticConsentOf(project, setOf(it)).givenTo(connection) }
+        unasked = open.toSet()
+        if (agreed.isEmpty()) listener?.stateChanged() else startAutomatically(target, key, connection, agreed.toSet(), ask = false)
+    }
+
+    /** From the bar above the map: shows what would be sent now, and asks whether to go on doing this. */
+    fun agreeToAutomatic() {
+        val target = open ?: return
+        val key = summaryKey(target) ?: return
+        val connection = connect() ?: return openSettings()
+        whyNotSummary()?.let { return note(ExplainNote("$it.")) }
+        val kinds = unasked intersect settings.automaticIn(project)
+        if (kinds.isNotEmpty()) startAutomatically(target, key, connection, kinds, ask = true)
+    }
+
+    fun stopAutomatic() {
+        if (automaticFor != null) stopExplaining()
+        settings.stopAutomatic(project)
+        listener?.stateChanged()
+    }
+
+    private fun startAutomatically(target: Open, key: String, connection: Connection, kinds: Set<Automatic>, ask: Boolean) {
+        val changed = toReview.values.toList()
+        val (methods, over) = automaticMethods(target)
+        val model = target.model
+        val excludes = settings.excludes
+        automaticFor = key
+        askTool("The AI tool could not be started automatically") {
+            // What may not be sent at all is no error here, because nobody asked for it.
+            val summary = if (Automatic.SUMMARY in kinds) prepareSummary(changedFiles(target, changed), target.changes.commits, excludes).takeIf { it.ids.isNotEmpty() } else null
+            val code = if (Automatic.METHODS in kinds && !methods.isEmpty) prepared(target, model, methods, excludes).takeIf { it.batches.isNotEmpty() } else null
+            // Only what is shown is agreed to.
+            val shown = setOfNotNull(Automatic.SUMMARY.takeIf { summary != null }, Automatic.METHODS.takeIf { code != null })
+            if (shown.isEmpty()) return@askTool
+            val consent = settings.automaticConsentOf(project, shown)
+            if (ask) {
+                val preview = Preview(
+                    connection, listOfNotNull(summary?.prompt) + code?.batches.orEmpty().map { it.prompt },
+                    summary?.skipped.orEmpty() + code?.skipped.orEmpty(), (summary?.masked ?: 0) + (code?.masked ?: 0),
+                )
+                val yes = withContext(Dispatchers.EDT) { confirmAutomatic(preview, shown).also { if (it) unasked = unasked - shown } }
+                if (!yes) return@askTool
+                consent.give(connection)
+            }
+            if (summary != null) {
+                val made = summarise(target, key, changed, summary, connection, summariser(connection, consent))
+                if (made != null) withContext(Dispatchers.EDT) { notify("The summary is ready", made.overview) }
+            }
+            if (code != null) {
+                val sent = methods.without(code.skipped.map { it.id }.toSet())
+                explain(target, methods, code, connection, explainer(connection, "Explaining with ${connection.provider.name}", "Explaining $sent…", always = false, consent), over)
+            }
+        }
+    }
+
+    private fun toolFinished(stopped: Boolean) {
+        val automatic = automaticFor
+        automaticFor = null
+        val next = startsLater && !stopped
+        startsLater = false
+        if (stopped && automatic != null) stoppedFor += automatic
+        if (next) startAutomatically()
     }
 
     private fun showPopup(view: SummaryView) {
@@ -1422,9 +1573,10 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     )
 
     /** Says only what the developer would not see for themselves on the map. */
-    private fun say(outcome: Outcome, explained: Unexplained) {
+    private fun say(outcome: Outcome, explained: Unexplained, over: Int) {
         val parts = listOfNotNull(
             if (explained.isEmpty) null else "Explained $explained. Rest the pointer on one to read it.",
+            over.takeIf { it > 0 }?.let { "${count(it, "more changed method")} in view left for you to explain with the bulb." },
             skippedText(outcome.skipped),
             outcome.missing.takeIf { it > 0 }?.let { "$it got no answer." },
             outcome.rejected.takeIf { it > 0 }?.let { "${count(it, "answer")} about something else ignored." },
