@@ -1078,6 +1078,17 @@ Asked for with the summary. Two settings, both off at first: one for the summary
 - [x] **Taking it back.** The window's menu has **Stop Starting Automatically in This Project**, and turning explanations off ends it too.
 - [x] **Tried by hand** in IntelliJ IDEA 2026.3.2.
 
+## Seeing the line that was opened
+
+Asked for on 30 December 2026, because the caret alone was easy to miss when code is opened from the map.
+
+- [x] **The whole line is coloured**, for a method the one with its name and for an arrow the one with the call. It is amber, because green, blue and grey mark changes
+  in the editor, and it is brought to the middle. Everything that opens a line of code from the map does this.
+- [x] **One at a time.** It goes with a click in that editor, an edit, or when the caret leaves the line. Nothing is selected, so typing replaces nothing.
+- [x] **Looked at** in IntelliJ IDEA 2026.3.2.
+
+A line with two calls is coloured as a whole, because the map only knows the line of a call.
+
 ## Testing, risks and open decisions
 
 The plugin succeeds if it helps you review real changes faster without missing more. Everything else supports that test.

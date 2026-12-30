@@ -58,6 +58,10 @@ import dev.diffmap.explain.Tool
 import dev.diffmap.view.PictureExplanation
 import dev.diffmap.ui.DiffMapListener
 import dev.diffmap.ui.Automatic
+import com.intellij.openapi.editor.markup.HighlighterLayer
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.TextEditor
+import com.intellij.openapi.util.TextRange
 import dev.diffmap.ui.DiffMapService
 import dev.diffmap.ui.WalkBar
 import dev.diffmap.ui.walkCard
@@ -1025,6 +1029,28 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         assertNotNull(service.summary())
         service.forgetExplanations()
         PlatformTestUtil.waitWithEventsDispatching("Not forgotten", { service.summary() == null }, 30)
+    }
+
+    fun `test code opened from the map has its line coloured`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        service.attach(window)
+        PlatformTestUtil.waitWithEventsDispatching("No map", { !service.busy && window.methods.size == 16 && service.model!!.flowsSearched }, 30)
+        fun lines() = FileEditorManager.getInstance(project).allEditors.filterIsInstance<TextEditor>().map { it.editor }.flatMap { editor ->
+            editor.markupModel.allHighlighters.filter { it.layer == HighlighterLayer.SELECTION - 1 }
+                .map { mark -> editor.document.run { getLineNumber(mark.startOffset).let { getText(TextRange(getLineStartOffset(it), getLineEndOffset(it))) } }.trim() }
+        }
+        service.open("shop.order.service.OrderService#cancel(long)", focus = false)
+        PlatformTestUtil.waitWithEventsDispatching("The method is not coloured", { lines() == listOf("public void cancel(long id) {") }, 30)
+
+        // An arrow goes to the call, in another file, and takes the colour with it.
+        val call = service.projection!!.arrows.entries.single { (_, calls) ->
+            calls.any { it.from == "shop.order.controller.OrderController#cancel(long)" && it.to == "shop.order.service.OrderService#cancel(long)" }
+        }
+        service.openArrow(call.key, RelativePoint(JPanel(), Point()))
+        PlatformTestUtil.waitWithEventsDispatching("The call is not coloured: ${lines()}", { lines().singleOrNull()?.contains(".cancel(id)") == true }, 30)
     }
 
     fun `test what starts by itself needs its own consent, and only asks for what is missing`() {

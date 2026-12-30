@@ -18,6 +18,7 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.editor.ScrollType
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
 import com.intellij.openapi.fileEditor.FileDocumentManager
@@ -969,9 +970,15 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         }
     }
 
+    private val lineMark = LineMark(this)
+
+    /** Opens the code and colours its line. The keyboard can stay on the map, so the caret alone is easy to miss. */
     private fun navigate(to: OpenFileDescriptor, focus: Boolean) {
         shrink()
-        to.navigate(focus)
+        val editor = FileEditorManager.getInstance(project).openTextEditor(to, focus) ?: return to.navigate(focus)
+        val line = if (to.offset >= 0) editor.document.getLineNumber(to.offset.coerceAtMost(editor.document.textLength)) else to.line
+        editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+        lineMark.show(editor, line)
     }
 
     private fun openCall(edge: MapEdge, line: Int?) {
