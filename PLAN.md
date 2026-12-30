@@ -1089,6 +1089,20 @@ Asked for on 30 December 2026, because the caret alone was easy to miss when cod
 
 A line with two calls is coloured as a whole, because the map only knows the line of a call.
 
+## Opening code in the diff
+
+Asked for on 30 December 2026: while reviewing, the change is often more useful than the file.
+
+- [x] **Open Code in the Diff**, a tick in the first menu under the chosen changes: uncommitted, staged or branch. It is off at first, and kept for every project.
+  A map from the caret does not have it.
+- [x] **What it changes.** A method, an arrow, the next one to review and the links of a summary go to the IDE's own before-and-after view, at the line, which is coloured
+  there too. Where the staged version differs from the file, the line is looked up by its text.
+- [x] **What it does not.** A file that is not in the change has nothing to compare, so it opens as usual. A walk keeps to the files, because it goes through many
+  quickly. **Open Code** in the menu always opens the file.
+- [x] **One diff tab.** The next one takes its place. Where the IDE is set to show diffs in windows, those stay until they are closed.
+- [x] **Tried by hand** in IntelliJ IDEA 2026.3.2. The first try showed no colour in a unified diff, which has a
+  text of its own. The viewer is now asked where the line is in it.
+
 ## Testing, risks and open decisions
 
 The plugin succeeds if it helps you review real changes faster without missing more. Everything else supports that test.

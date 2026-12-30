@@ -61,6 +61,7 @@
   </extensionPoints>
 
   <extensions defaultExtensionNs="com.intellij">
+    <diff.DiffExtension implementation="dev.diffmap.ui.MapDiffExtension"/>
     <toolWindow id="DiffMap" anchor="right" icon="/icons/toolWindow.svg"
                 factoryClass="dev.diffmap.ui.DiffMapToolWindowFactory"/>
     <notificationGroup id="DiffMap" displayType="BALLOON"/>

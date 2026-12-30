@@ -62,6 +62,12 @@ import com.intellij.openapi.editor.markup.HighlighterLayer
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.TextEditor
 import com.intellij.openapi.util.TextRange
+import com.intellij.diff.contents.DocumentContent
+import com.intellij.diff.requests.SimpleDiffRequest
+import com.intellij.diff.util.DiffUserDataKeys
+import com.intellij.diff.util.Side
+import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.editor.EditorKind
 import dev.diffmap.ui.DiffMapService
 import dev.diffmap.ui.WalkBar
 import dev.diffmap.ui.walkCard
@@ -1051,6 +1057,70 @@ class SampleProjectTest : HeavyPlatformTestCase() {
         }
         service.openArrow(call.key, RelativePoint(JPanel(), Point()))
         PlatformTestUtil.waitWithEventsDispatching("The call is not coloured: ${lines()}", { lines().singleOrNull()?.contains(".cancel(id)") == true }, 30)
+    }
+
+    fun `test code opens in the diff when that is chosen`() {
+        val service = DiffMapService.of(project)
+        val window = Window()
+        Disposer.register(testRootDisposable) { service.opensInDiff = false }
+        ProjectLevelVcsManager.getInstance(project).setDirectoryMappings(listOf(VcsDirectoryMapping(root.path, "Git")))
+        background { GitRepositoryManager.getInstance(project).updateAllRepositories() }
+        service.attach(window)
+        fun settle(scope: Scope) = PlatformTestUtil.waitWithEventsDispatching("No map", { !service.busy && (service.start as Start.Changes).scope == scope && service.model?.flowsSearched == true }, 30)
+        settle(Scope.Uncommitted)
+        val shown = mutableListOf<SimpleDiffRequest>()
+        service.showDiff = { shown += it }
+        val files = FileEditorManager.getInstance(project)
+        /** The line a diff goes to, with its side. */
+        fun line(request: SimpleDiffRequest) = request.getUserData(DiffUserDataKeys.SCROLL_TO_LINE)!!.let { at ->
+            at.first to (at.first.select(request.contents) as DocumentContent).document.text.lines()[at.second].trim()
+        }
+        fun next(what: () -> Unit): SimpleDiffRequest {
+            val before = shown.size
+            what()
+            PlatformTestUtil.waitWithEventsDispatching("No diff", { shown.size == before + 1 }, 30)
+            return shown.last()
+        }
+        val cancel = "shop.order.service.OrderService#cancel(long)"
+        val unchanged = "shop.payment.CardPayment#pay(long)"
+        assertFalse("Off until it is chosen", service.opensInDiff)
+        service.open(cancel, focus = false)
+        PlatformTestUtil.waitWithEventsDispatching("Not opened", { files.openFiles.any { it.name == "OrderService.java" } }, 30)
+        assertEmpty(shown)
+
+        service.opensInDiff = true
+        assertEquals(Side.RIGHT to "public void cancel(long id) {", line(next { service.open(cancel, focus = false) }))
+        // An arrow goes to the line of the call.
+        val call = service.projection!!.arrows.entries.single { (_, calls) -> calls.any { it.from == "shop.order.controller.OrderController#cancel(long)" && it.to == cancel } }
+        assertTrue(line(next { service.openArrow(call.key, RelativePoint(JPanel(), Point())) }).second.contains(".cancel(id)"))
+        // The colour is put on the editor that the IDE makes for that side.
+        val request = next { service.open(cancel, focus = false) }
+        val document = (request.contents[1] as DocumentContent).document
+        val editor = EditorFactory.getInstance().createEditor(document, project, EditorKind.DIFF)
+        try {
+            assertEquals(listOf("public void cancel(long id) {"), editor.markupModel.allHighlighters.map { document.text.lines()[document.getLineNumber(it.startOffset)].trim() })
+        } finally {
+            EditorFactory.getInstance().releaseEditor(editor)
+        }
+
+        // What did not change has no diff, and the menu can still open the file.
+        val count = shown.size
+        service.open(unchanged, focus = false)
+        PlatformTestUtil.waitWithEventsDispatching("Not opened as a file", { files.openFiles.any { it.name == "CardPayment.java" } }, 30)
+        files.openFiles.forEach(files::closeFile)
+        service.openCode(cancel, focus = false)
+        PlatformTestUtil.waitWithEventsDispatching("Not opened as a file", { files.openFiles.any { it.name == "OrderService.java" } }, 30)
+        assertEquals(count, shown.size)
+
+        // The staged version has other line numbers than the file. A branch has a diff too.
+        service.mapChanges(Scope.Staged)
+        settle(Scope.Staged)
+        val staged = next { service.open(cancel, focus = false) }
+        assertEquals("Staged", staged.contentTitles[1])
+        assertEquals(Side.RIGHT to "public void cancel(long id) {", line(staged))
+        service.mapChanges(Scope.Branch())
+        settle(Scope.Branch())
+        assertTrue(next { service.open(cancel, focus = false) }.contentTitles[0].startsWith("Where the branch split"))
     }
 
     fun `test what starts by itself needs its own consent, and only asks for what is missing`() {

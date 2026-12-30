@@ -1,11 +1,18 @@
 package dev.diffmap
 
+import com.intellij.diff.DiffContentFactory
+import com.intellij.diff.requests.SimpleDiffRequest
+import com.intellij.diff.util.Side
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.impl.EditorImpl
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.fixtures.EditorMouseFixture
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.testFramework.LightVirtualFile
+import dev.diffmap.ui.InDiff
 import dev.diffmap.ui.LineMark
+import dev.diffmap.ui.lineIn
 
 class LineMarkTest : BasePlatformTestCase() {
     private val editor get() = myFixture.editor
@@ -60,5 +67,28 @@ class LineMarkTest : BasePlatformTestCase() {
         other.show(editor, 1)
         Disposer.dispose(owner)
         assertEmpty(marked)
+    }
+
+    fun `test a line is found again in another version of the file`() {
+        assertEquals("Moved down", 2, lineIn("new\nzero\n  one\ntwo", "zero\none\ntwo", 1))
+        assertEquals("The nearest of several", 3, lineIn("}\na\nb\n}\nc", "a\nb\nx\nd\n}", 4))
+        assertEquals("Not there any more", 1, lineIn("a\nb", "a\nx\nc", 1))
+        assertEquals("Past the end", 1, lineIn("a\nb", "1\n2\n3\n4", 3))
+        assertEquals("An empty line says nothing", 2, lineIn("\na\nb", "x\ny\n\nz", 2))
+    }
+
+    fun `test the next diff takes the place of the last one`() {
+        val files = FileEditorManager.getInstance(project)
+        val inDiff = InDiff(project, testRootDisposable)
+        fun open(name: String, replace: Boolean = true) = inDiff.open(
+            SimpleDiffRequest(name, DiffContentFactory.getInstance().createEmpty(), DiffContentFactory.getInstance().createEmpty(), "", ""), Side.RIGHT, null, replace,
+        ) { files.openFile(LightVirtualFile(name, "x"), false) }
+        fun open() = files.openFiles.map { it.name }.toSet()
+        open("first.diff.txt")
+        open("second.diff.txt")
+        assertEquals("Only its own tabs are closed", setOf("a.txt", "second.diff.txt"), open())
+        open("kept.txt", replace = false)
+        open("third.diff.txt")
+        assertEquals(setOf("a.txt", "kept.txt", "third.diff.txt"), open())
     }
 }

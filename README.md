@@ -27,6 +27,7 @@ If you have Code Map, as DiffMap was called before, uninstall it first. The IDE 
 | Zoom to an area | Hold Shift and drag over it, or use the button with the dashed frame |
 | Move the map | Scroll, or drag an empty part of it. To drag from anywhere, click the map once, then hold Space |
 | Open the code | Double-click a method, or click an arrow to go to the call. The line is coloured until you click in the editor, type or go elsewhere. One click on a method only selects |
+| Open the code in the IDE’s diff instead | In the first menu above the map, tick **Open Code in the Diff**. Files that are not part of the change still open as usual, and so does every step of a walk. **Open Code** in the menu of a method always opens the file |
 | See more options | Right-click a box |
 | Follow one request | Choose it under **All flows**. Only its steps are shown. **Show whole map** below the map goes back, and the eye button can keep the rest in view, dimmed |
 | Walk through the calls of a method | Select it and click the small arrow on its upper edge, or right-click and choose **Walk from Here**. **N** goes on to the next call, **S** skips the rest of a method, **O** goes out to its caller, **B** goes back, and **Esc** ends the walk. In a chosen flow, it keeps to the methods of that flow and counts the calls that lead out of it. Click **+** on a method to add more. Without a flow, it goes into every call. It is a likely path, read from the code. Nothing is run. If a call takes long to look up, **Esc** cancels that and the walk stays where it is |

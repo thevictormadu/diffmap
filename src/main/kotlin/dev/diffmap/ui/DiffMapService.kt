@@ -11,6 +11,7 @@ import com.intellij.dvcs.repo.VcsRepositoryManager
 import com.intellij.dvcs.repo.VcsRepositoryMappingListener
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.EDT
+import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.components.Service
@@ -161,6 +162,8 @@ class LoadNote(val text: String, val canRefresh: Boolean)
 
 /** How many methods of one map are explained without being asked for. They fit in one or two requests. */
 internal const val MAX_AUTOMATIC = 25
+
+private const val OPEN_IN_DIFF = "dev.diffmap.open.in.diff"
 
 /** How long a press of a walk may take, in milliseconds, before the window says that it is still looking. */
 private const val PATIENCE = 300L
@@ -759,7 +762,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         val stop = walking?.stop ?: return
         val from = stop.path.getOrNull(stop.path.size - 2)
         val line = stop.line?.takeIf { it > 0 }
-        if (from == null || line == null) open(stop.id, focus = false) else openLine(from, line)
+        if (from == null || line == null) openCode(stop.id, focus = false) else openLine(from, line)
     }
 
     internal fun explanationOf(id: String): PictureExplanation? = projection?.picture?.members?.firstOrNull { it.id == id }?.explanation
@@ -956,7 +959,22 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     internal fun offersCallers(id: String) = projection?.picture?.members?.any { it.id == id && it.moreCallers } == true
     internal fun offersCallees(id: String) = projection?.picture?.members?.any { it.id == id && it.moreCallees } == true
 
+    /** Whether code opens in the IDE's diff instead of the file. Kept for every project, because it is a way of working. */
+    var opensInDiff: Boolean
+        get() = PropertiesComponent.getInstance().getBoolean(OPEN_IN_DIFF)
+        set(value) = PropertiesComponent.getInstance().setValue(OPEN_IN_DIFF, value)
+
+    /** Only what is in the change has two versions. A map from the caret is about the code as it is. */
+    private fun goesToDiff(id: String) = opensInDiff && open?.start is Start.Changes && differenceFile(id) != null
+
     override fun open(id: String, focus: Boolean) {
+        if (!goesToDiff(id)) return openCode(id, focus)
+        used()
+        showDifference(id, replace = true)
+    }
+
+    /** Opens the file itself, whatever was chosen for the map. */
+    fun openCode(id: String, focus: Boolean) {
         val map = open?.map ?: return
         val model = open?.model ?: return
         used()
@@ -982,7 +1000,7 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
     }
 
     private fun openCall(edge: MapEdge, line: Int?) {
-        if (line == null) open(edge.to, focus = false) else openLine(edge.from, line)
+        if (line == null) open(edge.to, focus = false) else if (goesToDiff(edge.from)) showDifference(edge.from, line - 1, replace = true) else openLine(edge.from, line)
     }
 
     /** A line of the file that [id] is in. */
@@ -1634,7 +1652,12 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
         open.changes.files.firstOrNull { it.newPath == path }
     }
 
-    fun showDifference(id: String) {
+    /** Replaced in tests. */
+    internal var showDiff: (SimpleDiffRequest) -> Unit = { DiffManager.getInstance().showDiff(project, it) }
+    private val inDiff = InDiff(project, this)
+
+    /** Goes to [line] of the code on disk, or else to where [id] is. With [replace], the last diff opened that way makes room. */
+    fun showDifference(id: String, line: Int? = null, replace: Boolean = false) {
         val open = open ?: return
         val change = differenceFile(id) ?: return
         val changeScope = (open.start as? Start.Changes)?.scope
@@ -1651,10 +1674,16 @@ class DiffMapService(private val project: Project, private val scope: CoroutineS
                 val before = if (changeScope is Scope.Branch) "Where the branch split from ${open.changes.base}" else "Last commit"
                 val after = if (changeScope is Scope.Staged) "Staged" else "Now"
                 val request = SimpleDiffRequest(change.newPath.substringAfterLast('/'), content(change.old), content(change.new), before, after)
-                val line = at?.let { FileDocumentManager.getInstance().getDocument(it.file)?.getLineNumber(it.offset) }
-                if (line != null) request.putUserData(DiffUserDataKeys.SCROLL_TO_LINE, Pair.create(Side.RIGHT, line))
-                else oldLine(change.old, id)?.let { request.putUserData(DiffUserDataKeys.SCROLL_TO_LINE, Pair.create(Side.LEFT, it)) }
-                DiffManager.getInstance().showDiff(project, request)
+                val onDisk = at?.let { FileDocumentManager.getInstance().getDocument(it.file) }
+                val now = onDisk?.let {
+                    val there = line ?: it.getLineNumber(at.offset)
+                    (change.new as? Version.Text)?.let { version -> lineIn(version.text, it.text, there) } ?: there
+                }
+                val (side, target) = if (now != null) Side.RIGHT to now else Side.LEFT to oldLine(change.old, id)
+                if (target != null) request.putUserData(DiffUserDataKeys.SCROLL_TO_LINE, Pair.create(side, target))
+                shrink()
+                lineMark.clear()
+                inDiff.open(request, side, target, replace) { showDiff(request) }
             }
         }
     }

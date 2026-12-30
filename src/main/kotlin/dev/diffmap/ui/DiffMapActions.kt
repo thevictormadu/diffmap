@@ -180,8 +180,15 @@ internal fun createMenus(service: DiffMapService, room: Room): ActionGroup {
             Pick("This Branch", { scope() is Scope.Branch }) { service.mapChanges(Scope.Branch()) },
             Pick("From Caret", { scope() == null }) { service.mapFromCaret() },
         )
-        val branch = branch() ?: return@Dropdown scopes
-        scopes + Separator.create("This branch") +
+        val inDiff = Check("Open Code in the Diff", { service.opensInDiff }) { service.opensInDiff = it }
+        val name = when (scope()) {
+            null -> return@Dropdown scopes
+            Scope.Uncommitted -> "All uncommitted"
+            Scope.Staged -> "Staged only"
+            is Scope.Branch -> "This branch"
+        }
+        val branch = branch() ?: return@Dropdown scopes + Separator.create(name) + inDiff
+        scopes + Separator.create(name) + inDiff +
             Check("Include Uncommitted Work", { branch()?.includeUncommitted ?: true }) { service.mapChanges(Scope.Branch(service.base, it)) } +
             Separator.create("Compare with") +
             service.branches.map { name -> Pick(name, { name == service.base }) { service.mapChanges(Scope.Branch(name, branch.includeUncommitted)) } }
@@ -317,7 +324,7 @@ internal fun showMapMenu(service: DiffMapService, id: String, at: RelativePoint)
         if (enabled) group.add(Do(text, run = run))
     }
     val gone = member?.status == Status.DELETED
-    if (!gone) group.add(Do("Open Code") { service.open(id, focus = true) })
+    if (!gone) group.add(Do("Open Code") { service.openCode(id, focus = true) })
     add("Show Before and After", service.hasDifference(id)) { service.showDifference(id) }
     service.reviewed(id)?.let { done -> group.add(Do(if (done) "Mark as Not Reviewed" else "Mark as Reviewed") { service.toggleReviewed(id) }) }
     if (member != null && !gone) {
