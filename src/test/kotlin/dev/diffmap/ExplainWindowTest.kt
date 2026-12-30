@@ -3,7 +3,9 @@ package dev.diffmap
 import com.intellij.openapi.actionSystem.KeepPopupOnPerform
 import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.ui.ComboBox
+import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.UIUtil
 import com.intellij.util.xmlb.XmlSerializer
 import dev.diffmap.changes.changedLines
@@ -25,6 +27,8 @@ import dev.diffmap.ui.TaskResult
 import dev.diffmap.ui.resultPanel
 import dev.diffmap.ui.summaryPanel
 import kotlinx.coroutines.runBlocking
+import java.awt.Component
+import java.awt.Container
 import java.io.File
 
 class ExplainWindowTest : BasePlatformTestCase() {
@@ -157,11 +161,27 @@ class ExplainWindowTest : BasePlatformTestCase() {
         for (part in listOf("AI summary · Fake", "Out of date", "Adds limits.", "Limits orders.", "2 changed files not sent.")) assertTrue("$part in $text", part in text)
         fun links() = UIUtil.findComponentsOfType(panel, com.intellij.ui.components.ActionLink::class.java).filter { it.isVisible }
         assertEquals("What left the map is no link", listOf("A.m1()", "A.m3()", "Show 2 more", "Summarise again"), links().map { it.text })
+        assertEquals("A name that is cut off can be read", listOf("A.m1()", "A.m3()", null, null), links().map { it.toolTipText })
         links().first().doClick()
         links().single { it.text == "Show 2 more" }.doClick()
         assertEquals(listOf("A.m1()", "A.m3()", "A.m4()", "A.m5()", "Summarise again"), links().map { it.text })
         links().last().doClick()
         assertEquals(listOf(ids[0]), opened)
         assertEquals(1, again)
+    }
+
+    fun `test a long summary opens at its top`() {
+        val items = (1..30).map { SummaryItem("Does thing $it.", emptyList()) }
+        val panel = summaryPanel(SummaryView(Summary("h", "Fake", "Does a lot.", items, emptyMap(), "2 changed files not sent."), outOfDate = false), { true }, { }) { }
+        val scroll = JBScrollPane(panel).apply { setSize(420, 380) }
+        fun layOut(part: Component) {
+            part.doLayout()
+            (part as? Container)?.components?.forEach(::layOut)
+        }
+        layOut(scroll)
+        // What the texts do once they have a size comes later.
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertTrue("It is long enough to scroll", panel.height > scroll.viewport.height)
+        assertEquals(0, scroll.viewport.viewPosition.y)
     }
 }

@@ -33,7 +33,9 @@ internal fun summaryPanel(view: SummaryView, onMap: (String) -> Boolean, again: 
         text(item.text, 8)
         val links = item.ids.map { id ->
             val name = summary.names[id] ?: id
-            if (onMap(id)) ActionLink(name) { open(id) } else JBLabel(name).apply { foreground = UIUtil.getContextHelpForeground() }
+            val link = if (onMap(id)) ActionLink(name) { open(id) } else JBLabel(name).apply { foreground = UIUtil.getContextHelpForeground() }
+            // A long name is cut off at the edge of the window.
+            link.apply { toolTipText = name }
         }
         links.forEach { row(it, 1) }
         val rest = links.drop(MAX_LINKS)

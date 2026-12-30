@@ -1060,7 +1060,8 @@ Asked for on 30 December 2026: a button that says what the changes on the map di
 - [x] **What it did not see** is said below it: files left out, and changed files in other languages.
 - [x] **Kept on this machine**, one for each choice of changes, branch and base. It is marked out of date when the change differs, and can be made again.
   One about code that is no longer part of the change is not shown. **Forget This Project's Explanations** deletes them too.
-- [ ] Try it with a real AI tool, and look at the button in a running IDE.
+- [x] **Tried with a real AI tool** in IntelliJ IDEA 2026.3.2, on a branch with 30 changes. The window opened at its end instead of its top, and long names
+  were cut off with no way to read them. Now it opens at the top, and pointing at a name shows it in full. The task comparison had both faults too.
 
 Next, not started: a setting, off at first, that asks for the summary, the explanations or both when a map opens. It needs its own consent for each project,
 because agreeing so far was about what the developer asks for.

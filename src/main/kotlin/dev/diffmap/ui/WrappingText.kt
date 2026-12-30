@@ -5,6 +5,7 @@ import com.intellij.util.ui.UIUtil
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import javax.swing.JTextArea
+import javax.swing.text.DefaultCaret
 
 /** Text that looks like a label, but wraps to the width it is given and can be selected. Never read as HTML. */
 internal open class WrappingText : JTextArea() {
@@ -15,6 +16,8 @@ internal open class WrappingText : JTextArea() {
         wrapStyleWord = true
         border = JBUI.Borders.empty()
         font = UIUtil.getLabelFont()
+        // Otherwise setting the text moves the caret to its end, and whatever it is in scrolls there.
+        (caret as? DefaultCaret)?.updatePolicy = DefaultCaret.NEVER_UPDATE
         addComponentListener(object : ComponentAdapter() {
             private var width = 0
 

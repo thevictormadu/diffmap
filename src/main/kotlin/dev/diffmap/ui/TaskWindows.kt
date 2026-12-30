@@ -107,7 +107,8 @@ internal fun resultPanel(result: TaskResult, outOfDate: Boolean, open: (String) 
     if (compared.foundNotAsked.isEmpty()) text("Nothing to check.", 4, faint = true)
     for (extra in compared.foundNotAsked) {
         text(extra.question, 6)
-        row(ActionLink(result.names[extra.id] ?: extra.id) { open(extra.id) }, 1)
+        val name = result.names[extra.id] ?: extra.id
+        row(ActionLink(name) { open(extra.id) }.apply { toolTipText = name }, 1)
     }
     notSeen(compared.skipped, result.others, compared.rejected)?.let { text(it, 14, faint = true) }
 }
