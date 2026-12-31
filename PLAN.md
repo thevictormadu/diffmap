@@ -1103,6 +1103,17 @@ Asked for on 30 December 2026: while reviewing, the change is often more useful 
 - [x] **Tried by hand** in IntelliJ IDEA 2026.3.2. The first try showed no colour in a unified diff, which has a
   text of its own. The viewer is now asked where the line is in it.
 
+## Publishing from GitHub
+
+A version tag sends the plugin to JetBrains Marketplace. The steps are in `docs/marketplace/README.md`.
+
+- [x] Build, test and verify on every push to `main` and every pull request, with the C# part, against a real Rider.
+- [x] On a version tag, send the ZIP that was tested. Only the job that uploads can read the token.
+- [x] A dry run that does everything except the upload.
+- [ ] A first build on GitHub that passes.
+- [x] The environment and its token, set by the owner.
+- [ ] A first version published this way.
+
 ## Testing, risks and open decisions
 
 The plugin succeeds if it helps you review real changes faster without missing more. Everything else supports that test.
