@@ -75,7 +75,7 @@ jobs:
 
       - name: Look for Rider in the cache
         id: rider
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ~/rider
           key: rider-${{ runner.os }}-${{ env.RIDER_SHA256 }}
@@ -93,6 +93,14 @@ jobs:
             '*/lib' '*/product-info.json'
           rm "$archive"
           test -d ~/rider/lib/ReSharperHost
+
+      # At once, so that a build that fails later does not download it again.
+      - name: Keep Rider for later builds
+        if: steps.rider.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/rider
+          key: ${{ steps.rider.outputs.cache-primary-key }}
 
       - name: Test and build
         run: xvfb-run -a ./gradlew check buildPlugin -PriderHome="$HOME/rider" --console=plain --stacktrace
